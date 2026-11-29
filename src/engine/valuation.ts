@@ -13,7 +13,7 @@ export function normalizedEbitda(history: Cents[], window: number): Cents {
 
 export function valueFirm(
   balance: Balance,
-  firm: Pick<FirmState, 'id' | 'ppe' | 'arrears' | 'inventory' | 'ebitdaHistory' | 'condition'>,
+  firm: Pick<FirmState, 'id' | 'ppe' | 'arrears' | 'inventory' | 'ebitdaHistory' | 'condition' | 'repairDue'>,
   cash: Cents,
 ): Valuation {
   const { ebitdaWindow, ebitdaMultiple, ppeFloor, floorBasis, inventoryHaircut } = balance.valuation;
@@ -23,9 +23,10 @@ export function valueFirm(
   const earningsValue = ebitdaMultiple * Math.max(0, ebitda);
   const enterpriseValue = Math.max(floorValue, earningsValue);
   const inventory = Math.round(inventoryHaircut * inventoryValue(firm.inventory));
-  const backlog = balance.maintenance.enabled
-    ? restoreCost(balance, firm.id, FULL_CONDITION - firm.condition)
-    : 0;
+  // Neglected upkeep and unpaid repair bills are both owed before shareholders.
+  const backlog =
+    (balance.maintenance.enabled ? restoreCost(balance, firm.id, FULL_CONDITION - firm.condition) : 0) +
+    (firm.repairDue ?? 0);
   // Eligible receivables are zero until contracts and credit exist (M2).
   const equity = Math.max(0, enterpriseValue + cash + inventory - firm.arrears - backlog);
   return {

@@ -1,14 +1,16 @@
 /** Registry of balance configurations a game can be started or resumed with. */
 import { BAL01 } from './bal01';
 import { CLASSIC, type Balance } from './balance';
+import { DOM01 } from './dom01';
 
 const registry = new Map<string, Balance>([
   [CLASSIC.version, CLASSIC],
   [BAL01.version, BAL01],
+  [DOM01.version, DOM01],
 ]);
 
 /** Balance of newly started games. */
-export const DEFAULT_BALANCE_VERSION = BAL01.version;
+export const DEFAULT_BALANCE_VERSION = DOM01.version;
 
 /** Used by the balance laboratory to try configurations that are not published. */
 export function registerBalance(balance: Balance): void {

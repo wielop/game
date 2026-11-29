@@ -109,10 +109,20 @@ export function settleTrades(
   const sales = trades('sell');
   const owed = sum(sales.map((s) => sellProceeds(market, quotes[s.order.firmId].price, s.shares)));
   const fundCash = state.accounts.marketFund;
-  for (const sale of sales) {
-    const shares = owed <= fundCash ? sale.shares : Math.floor((sale.shares * fundCash) / owed);
-    record(sale.investorId, sale.order, shares);
+  const scaled = sales.map((s) => (owed <= fundCash ? s.shares : Math.floor((s.shares * fundCash) / owed)));
+  // A smaller block fetches a better price per share, so the scaled blocks can
+  // still cost too much: then the largest block gives up shares until they fit.
+  const cost = () =>
+    sum(sales.map((s, i) => sellProceeds(market, quotes[s.order.firmId].price, scaled[i])));
+  while (cost() > fundCash) {
+    let largest = 0;
+    for (let i = 1; i < sales.length; i++) {
+      const ahead = scaled[i] - scaled[largest] || sales[largest].investorId.localeCompare(sales[i].investorId);
+      if (ahead > 0) largest = i;
+    }
+    scaled[largest] -= 1;
   }
+  sales.forEach((sale, i) => record(sale.investorId, sale.order, scaled[i]));
 
   const purchases = trades('buy');
   const firmIds = [...new Set(purchases.map((p) => p.order.firmId))];

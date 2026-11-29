@@ -2,8 +2,8 @@
 
 Nadrzędny dokument: `CODEX_SPEC.md`. **Gra jest karierą bez limitu czasu** (decyzja właściciela) — nie dodawaj
 trybów o ustalonej długości. `createGame({ turns: liczba })` istnieje tylko dla referencji, zgodności i laboratorium.
-Stan: M0, M1 i BAL-01 gotowe (0.1.1). Następne zadanie: DOM-01
-(`docs/ROADMAP.md`) — **nie zaczynaj bez polecenia właściciela**. Otwarte decyzje: `docs/DECISION_LOG.md`.
+Stan: M0, M1, BAL-01 i DOM-01 gotowe (0.1.2). Następne zadanie wg `docs/ROADMAP.md` (MKT-01) —
+**nie zaczynaj bez polecenia właściciela**. Otwarte decyzje: `docs/DECISION_LOG.md`.
 
 ## Polecenia
 
@@ -25,6 +25,10 @@ npx tsx scripts/lab/survival.ts 0.5 520                # czy spółki przeżywaj
 npx tsx scripts/lab/zombies.ts 0.5 260                 # nadużywający właściciel: trwała niewypłacalność
 npx tsx scripts/lab/dividends.ts bal01 30              # badanie dywidend
 npx tsx scripts/lab/diagnose.ts bal01                  # kursy, rentowność, koszt przejęcia
+npx tsx scripts/lab/domino.ts --configs 'dom01;calm={"preset":"calm"}' --weeks 156 --seeds 24 --prefix tune
+npx tsx scripts/lab/maintenance.ts dom01 156 8 tune    # czy zaniedbanie się opłaca
+npm run sim:balance -- --scenario living-economy --configs dom01 --strategies analystLive,analystBlind,rebound
+bash scripts/lab/dom01-validation.sh                   # pełna walidacja DOM-01 (ok. godziny)
 ```
 
 Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
@@ -44,11 +48,13 @@ Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
 - Pieniądze wyłącznie przez `ledger.transfer`; stan gry zmienia tylko `turn.ts` (i `exchange.settleTrades`).
 - AI i narzędzia analizy dostają tylko `PublicView`. Żadnej wiedzy o przyszłości.
 - Gracz i AI przez tę samą `checkOrders`.
-- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`) nie zmieniaj** — utwórz nową przez
+- Zdarzenia losowe tylko przez `engine/domino`; każde losowanie z własnym kluczem `rngFor`. `state.world` nigdy
+  nie trafia do `PublicView`, UI ani AI.
+- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`, `dom01`) nie zmieniaj** — utwórz nową przez
   `deriveBalance`, zarejestruj w `versions.ts`, porównaj w laboratorium na tych samych seedach i opisz.
   Stare zapisy grają dalej na swojej konfiguracji.
 - Zmiana kształtu stanu: podnieś `SCHEMA_VERSION`, dopisz migrację w `migration.ts` i test na starym zapisie.
-- Testy `compatibility` porównują z odciskami wygenerowanymi przez tag `v0.1.0`. Nie regeneruj ich.
+- Testy `compatibility` porównują z odciskami wygenerowanymi przez wydania 0.1.0 i 0.1.1. Nie regeneruj ich.
 - Wszystko, co rośnie z czasem, musi mieć okno w `retention.ts` albo sumę w stanie. Nie indeksuj historii numerem
   tygodnia bez `historyStart`.
 - Każdą zmianę ekonomii sprawdź w karierze (`longrun`, `survival`, `zombies`), nie tylko w 12 tygodniach.

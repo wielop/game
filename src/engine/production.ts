@@ -43,6 +43,10 @@ export interface FirmInput {
   stock: Partial<BySector<Qty>>;
   /** Holding cost of the stock carried into this week. */
   storageDue: Cents;
+  /** Multiplier of the labour cost (events); 1 when absent. */
+  wageFactor?: number;
+  /** Cash set aside this week for a repair bill, ahead of overheads. */
+  reserved?: Cents;
 }
 
 export interface MarketSnapshot {
@@ -101,21 +105,37 @@ export interface Solution {
 const recipeEntries = (balance: Balance, sector: SectorId): [SectorId, number][] =>
   Object.entries(balance.sectors[sector].recipe) as [SectorId, number][];
 
-export function unitVariableCost(balance: Balance, sector: SectorId, prices: BySector<Cents>): Cents {
+/** Labour cost per unit of output, after any event. */
+export function wageOf(balance: Balance, sector: SectorId, wageFactor = 1): Cents {
+  return wageFactor === 1 ? balance.sectors[sector].wage : Math.round(balance.sectors[sector].wage * wageFactor);
+}
+
+export function unitVariableCost(
+  balance: Balance,
+  sector: SectorId,
+  prices: BySector<Cents>,
+  wageFactor = 1,
+): Cents {
   return recipeEntries(balance, sector).reduce(
     (total, [input, perMille]) => total + Math.ceil((prices[input] * perMille) / 1000),
-    balance.sectors[sector].wage,
+    wageOf(balance, sector, wageFactor),
   );
 }
 
 /** Inputs and wages of one week at the given output, without using stock. */
-export function workingCapital(balance: Balance, sector: SectorId, output: Qty, prices: BySector<Cents>): Cents {
-  return costOf(output, unitVariableCost(balance, sector, prices));
+export function workingCapital(
+  balance: Balance,
+  sector: SectorId,
+  output: Qty,
+  prices: BySector<Cents>,
+  wageFactor = 1,
+): Cents {
+  return costOf(output, unitVariableCost(balance, sector, prices, wageFactor));
 }
 
 /** Cash needed to buy missing inputs and pay wages for `output`. */
 function cashNeeded(balance: Balance, firm: FirmInput, output: Qty, prices: BySector<Cents>): Cents {
-  let total = costOf(output, balance.sectors[firm.sector].wage);
+  let total = costOf(output, wageOf(balance, firm.sector, firm.wageFactor));
   for (const [input, perMille] of recipeEntries(balance, firm.sector)) {
     const buy = Math.max(0, inputNeeded(output, perMille) - (firm.stock[input] ?? 0));
     total += costOf(buy, prices[input]);
@@ -168,14 +188,15 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
   // Obligations come before production.
   for (const firm of firms) {
     const fixedCost = balance.sectors[firm.sector].fixedCost;
-    const free = Math.max(0, firm.cash - workingCapital(balance, firm.sector, firm.capacity, prices));
+    const keep = workingCapital(balance, firm.sector, firm.capacity, prices, firm.wageFactor);
+    const free = Math.max(0, firm.cash - keep - (firm.reserved ?? 0));
     const forBills = balance.rules.protectWorkingCapital ? free : firm.cash;
     const arrearsPaid = Math.min(forBills, firm.arrears);
     const fixedPaid = Math.min(forBills - arrearsPaid, fixedCost);
     const storagePaid = Math.min(forBills - arrearsPaid - fixedPaid, firm.storageDue);
     const cashLeft = firm.cash - arrearsPaid - fixedPaid - storagePaid;
 
-    const profitable = prices[firm.sector] > unitVariableCost(balance, firm.sector, prices);
+    const profitable = prices[firm.sector] > unitVariableCost(balance, firm.sector, prices, firm.wageFactor);
     const affordable = profitable ? affordableOutput(balance, firm, cashLeft, firm.capacity, prices) : 0;
     limits[firm.id] = {
       qty: affordable,
@@ -252,7 +273,7 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
         }
       }
       plan.output = output;
-      plan.wages = valueOf(output, balance.sectors[sector].wage);
+      plan.wages = valueOf(output, wageOf(balance, sector, firm.wageFactor));
       for (const [input, perMille] of recipeEntries(balance, sector)) {
         const available = (firm.stock[input] ?? 0) + (plan.received[input] ?? 0);
         const used = Math.min(available, inputNeeded(output, perMille));

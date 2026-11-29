@@ -23,6 +23,8 @@ export function buildSnapshot(input: {
   demand: FinalDemand;
   storageEnabled: boolean;
   expected?: Partial<BySector<Qty>>;
+  wageFactor?: Partial<Record<FirmId, number>>;
+  reserved?: Partial<Record<FirmId, Cents>>;
 }): MarketSnapshot {
   const { balance } = input;
   return {
@@ -50,6 +52,8 @@ export function buildSnapshot(input: {
         arrears: firm.arrears,
         stock,
         storageDue,
+        wageFactor: input.wageFactor?.[firm.id],
+        reserved: input.reserved?.[firm.id],
       };
     }),
   };

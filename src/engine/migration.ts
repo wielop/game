@@ -88,6 +88,19 @@ function rebuildTotals(state: GameState): GameState['totals'] {
   return totals;
 }
 
+/**
+ * Schema 2 (game 0.1.1) -> 3: optional state of the living economy. Older careers
+ * keep their balance and scenario, so nothing about their course changes.
+ */
+function fromSchema2(data: SaveData): SaveData {
+  const copy = JSON.parse(JSON.stringify(data)) as SaveData;
+  copy.state.schemaVersion = 3;
+  return copy;
+}
+
 export function migrateSave(data: SaveData): SaveData {
-  return data.state.schemaVersion === 1 ? fromSchema1(data) : data;
+  let current = data;
+  if (current.state.schemaVersion === 1) current = fromSchema1(current);
+  if (current.state.schemaVersion === 2) current = fromSchema2(current);
+  return current;
 }

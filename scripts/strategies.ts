@@ -5,11 +5,13 @@
 import { assess } from '../src/engine/ai/decide';
 import { PERSONALITIES } from '../src/engine/ai/personalities';
 import { getBalance } from '../src/engine/config/versions';
+import { isFavourable } from '../src/engine/domino/bulletins';
+import { threats } from '../src/engine/domino/outlook';
 import { FIRMS } from '../src/engine/config/world';
 import { buyCost, holding } from '../src/engine/exchange';
 import { checkOrders } from '../src/engine/orders';
 import { rngFor } from '../src/engine/random';
-import type { GameState, Order } from '../src/engine/types';
+import type { GameState, MaintenanceLevel, Order } from '../src/engine/types';
 import { publicView, type PublicView } from '../src/engine/view';
 
 export type Strategy = (view: PublicView, seed: string) => Order[];
@@ -223,5 +225,94 @@ export const STRATEGIES: Record<string, { label: string; run: Strategy }> = {
     },
   },
 };
+
+/* Strategies for the living economy (DOM-01). All of them use public news only. */
+
+const sellAll = (view: PublicView, targets: string[]) =>
+  targets.filter((id) => owned(view, id) > 0).map((id) => sell(id, owned(view, id)));
+
+/** Companies named by a bad signal of at least the given odds. */
+function threatenedFirms(view: PublicView, odds: number): Set<string> {
+  const balance = rulesOf(view);
+  const result = new Set<string>();
+  for (const threat of threats(balance, view)) {
+    if (threat.probability < odds) continue;
+    const good =
+      threat.type !== 'failure' && isFavourable(balance.dynamics!.shocks[threat.type]);
+    if (!good) threat.concerned.forEach((id) => result.add(id));
+  }
+  return result;
+}
+
+/** Firms whose failure ended in the last `back` weeks (0 = just now). */
+const repaired = (view: PublicView, back: number) =>
+  view.news
+    .filter((n) => n.event?.type === 'failure' && n.event.phase === 'resolved' && n.turn === view.turn - back)
+    .map((n) => n.event!.firmIds[0]);
+
+/** The analyst of the supply chain, with a chosen faith in published signals. */
+function analyst(view: PublicView, trust: number): Order[] {
+  const profile = { ...PERSONALITIES.voss, trust: { low: trust, elevated: trust }, forecastError: 0 };
+  const { outlook } = assess(view, profile);
+  const sales = ids
+    .filter((id) => owned(view, id) > 0 && outlook[id].expected < 0)
+    .map((id) => sell(id, owned(view, id)));
+  const { market, ai } = rulesOf(view);
+  const net = (id: string) =>
+    outlook[id].expected - (buyCost(market, quote(view, id), 10) / (10 * quote(view, id)) - 1) - market.halfSpread;
+  const purchases = ranked(net)
+    .filter((id) => net(id) > (0.03 * ai.returnScale) / 0.2 && outlook[id].expected > 0)
+    .map((id) => buy(id, 12));
+  return take(view, [...sales, ...purchases]);
+}
+
+function owner(maintenance: MaintenanceLevel) {
+  return (view: PublicView): Order[] => {
+    const wanted: Order[] = [];
+    for (const id of ['terra', 'titan']) {
+      const firm = view.firms[id];
+      if (firm.controller !== 'player') {
+        wanted.push(buy(id, Math.min(26, rulesOf(view).market.controlThreshold - owned(view, id))));
+      } else if (firm.policy.dividend !== 'maximize' || firm.policy.maintenance !== maintenance) {
+        wanted.push({ type: 'policy', firmId: id, dividend: 'maximize', outputLimitPct: 100, maintenance });
+      }
+    }
+    return take(view, wanted);
+  };
+}
+
+export const LIVING_STRATEGIES: Record<string, { label: string; run: Strategy }> = {
+  analystLive: { label: 'Analityk: prognoza z sygnałami', run: (view) => analyst(view, 0.55) },
+  analystBlind: { label: 'Analityk: prognoza bez sygnałów', run: (view) => analyst(view, 0) },
+  signals: {
+    label: 'Uciekaj przed sygnałami, reszta wg rentowności',
+    run: (view) => {
+      const bad = threatenedFirms(view, 0.3);
+      const struck = new Set(view.events!.filter((e) => e.type === 'failure').map((e) => e.firmIds[0]));
+      const picks = ranked((id) => earningsYield(view, id)).filter((id) => !bad.has(id) && !struck.has(id));
+      return take(view, [...sellAll(view, [...bad]), ...picks.map((id) => buy(id, 8))]);
+    },
+  },
+  rebound: {
+    label: 'Kupuj po naprawie, sprzedaj po 4 tygodniach',
+    run: (view) => {
+      const due = repaired(view, 4);
+      return take(view, [...sellAll(view, due), ...repaired(view, 0).map((id) => buy(id, 20))]);
+    },
+  },
+  reboundControl: {
+    label: 'Kontrola: ten sam rytm, losowa spółka',
+    run: (view, seed) => {
+      const pick = (week: number) => ids[Math.floor(rngFor(seed, 'rebound-control', week)() * ids.length)];
+      const due = repaired(view, 4).map(() => pick(view.turn - 4));
+      return take(view, [...sellAll(view, due), ...repaired(view, 0).map(() => buy(pick(view.turn), 20))]);
+    },
+  },
+  ownerNone: { label: 'Właściciel bez konserwacji', run: owner('none') },
+  ownerReduced: { label: 'Właściciel: konserwacja ograniczona', run: owner('reduced') },
+  ownerStandard: { label: 'Właściciel: konserwacja standardowa', run: owner('standard') },
+  ownerIntensive: { label: 'Właściciel: konserwacja wzmożona', run: owner('intensive') },
+};
+Object.assign(STRATEGIES, LIVING_STRATEGIES);
 
 export const playerOrders = (name: string) => (state: GameState) => STRATEGIES[name].run(publicView(state), state.seed);

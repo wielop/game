@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { Balance } from '../../engine/config/balance';
 import { FIRMS, firmConfig } from '../../engine/config/world';
+import { isFavourable, shockLabel } from '../../engine/domino/bulletins';
+import { openSignals } from '../../engine/domino/outlook';
 import { capacityFactor, FULL_CONDITION } from '../../engine/maintenance';
 import { holding } from '../../engine/exchange';
 import { forecast } from '../../engine/forecast';
@@ -51,7 +53,18 @@ export function EconomicNetwork() {
   const { game, rules, selectedFirm, openFirm } = useUi();
   const [selected, setSelected] = useState(selectedFirm);
   const risk = game.news.filter((n) => n.turn <= game.turn && (n.risk || n.outage)).at(-1);
-  const [shockFirm, setShockFirm] = useState(risk?.risk?.firmId ?? risk?.outage?.firmId ?? 'nord');
+  // Living economy: events in progress and open signals, from public information.
+  const view = publicView(game);
+  const signals = view.events ? openSignals(view) : [];
+  const eventOf = (id: string) =>
+    view.events?.find((e) => e.firmIds.includes(id) && (e.type === 'failure' || !isFavourable(rules.dynamics!.shocks[e.type])));
+  const warnedAbout = (id: string) =>
+    signals.find(
+      (s) => s.signal.firmIds.includes(id) && (s.signal.type === 'failure' || !isFavourable(rules.dynamics!.shocks[s.signal.type])),
+    );
+  const [shockFirm, setShockFirm] = useState(
+    risk?.risk?.firmId ?? risk?.outage?.firmId ?? view.events?.find((e) => e.type === 'failure')?.firmIds[0] ?? 'nord',
+  );
   const [loss, setLoss] = useState(60);
   const [duration, setDuration] = useState(3);
   const [simulated, setSimulated] = useState<{ firm: string; loss: number; duration: number; turn: number } | null>(null);
@@ -156,14 +169,16 @@ export function EconomicNetwork() {
               const status = hit
                 ? `prognoza: ${signedPercent(hit.output, 0)}`
                 : !firm ? 'popyt końcowy'
+                : eventOf(id) ? `⚠ ${shockLabel(rules, eventOf(id)!.type, [id]).startsWith('Awaria') ? 'awaria' : 'zdarzenie'}`
                 : down ? '⚠ ograniczone moce'
                 : starved ? `⚠ brak: ${sectorName(report.limiting as SectorId).toLowerCase()}`
+                : warnedAbout(id) ? '! ostrzeżenie'
                 : report ? `produkcja ${units(report.output)}/${units(report.capacity)}`
                 : `moce ${firmConfig(id).capacity}`;
               return (
                 <g
                   key={id}
-                  className={`node ${id === selected ? 'selected' : ''} ${(hit ? hit.output < -0.02 : down || starved) ? 'trouble' : ''} ${hit && hit.output > 0.02 ? 'gain' : ''} ${related ? '' : 'dim'}`}
+                  className={`node ${id === selected ? 'selected' : ''} ${(hit ? hit.output < -0.02 : down || starved || (firm && eventOf(id))) ? 'trouble' : ''} ${!hit && firm && warnedAbout(id) ? 'warned' : ''} ${hit && hit.output > 0.02 ? 'gain' : ''} ${related ? '' : 'dim'}`}
                   transform={`translate(${COLUMNS[column] - W / 2},${y})`}
                   tabIndex={0}
                   role="button"
@@ -195,6 +210,19 @@ export function EconomicNetwork() {
           {customers.length === 0 ? <p className="muted">Nikomu.</p> : (
             <ul className="plain">{customers.map((e) => <li key={e.to}>{name(e.to)} <span className="muted">{week ? `${units(e.qty)} jedn., ${money(e.amount)}` : ''}</span></li>)}</ul>
           )}
+          {isFirm && (eventOf(selected) || warnedAbout(selected)) && (
+            <>
+              <h3>Zdarzenia i ostrzeżenia</h3>
+              <ul className="plain">
+                {view.events!.filter((e) => e.firmIds.includes(selected)).map((e) => (
+                  <li key={e.shockId}>{shockLabel(rules, e.type, e.firmIds)} — od tygodnia {e.start}</li>
+                ))}
+                {signals.filter((s) => s.signal.firmIds.includes(selected)).map((s) => (
+                  <li key={s.item.id}>{s.item.title} <span className="muted">(ok. {Math.round(s.signal.probability * 100)} na 100)</span></li>
+                ))}
+              </ul>
+            </>
+          )}
           {isFirm && (
             <>
               <h3>Właściciele</h3>
@@ -223,7 +251,7 @@ export function EconomicNetwork() {
               <input type="range" min={10} max={100} step={10} value={loss} onChange={(e) => setLoss(Number(e.target.value))} />
             </label>
             <label>Czas: {duration} tyg.
-              <input type="range" min={1} max={5} value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
+              <input type="range" min={1} max={8} value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
             </label>
             <button type="button" className="primary" disabled={game.status !== 'playing'} onClick={() => setSimulated({ firm: shockFirm, loss, duration, turn: game.turn })} data-testid="simulate">
               Symuluj od tego tygodnia

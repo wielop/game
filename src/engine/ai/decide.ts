@@ -26,7 +26,9 @@ import {
   type Order,
 } from '../types';
 import type { PublicView } from '../view';
-import { beliefs, type Belief } from './beliefs';
+import { beliefs, signalBeliefs, type Belief } from './beliefs';
+import { chanceWithin, failureHazard } from '../domino/hazard';
+import { expectedRepairBill } from '../domino/outlook';
 import { PERSONALITIES, type AiInvestorId, type Personality } from './personalities';
 
 export interface AiDecision {
@@ -70,7 +72,7 @@ export function assess(view: PublicView, p: Personality, judgement?: (firmId: Fi
   const balance = getBalance(view.balanceVersion);
   const horizon = clamp(p.horizon + balance.ai.extraHorizon, 1, weeksLeft);
   const calm = forecast(view, { horizon });
-  const known = beliefs(view.news, view.turn, p);
+  const known = view.events ? signalBeliefs(balance, view, p) : beliefs(view.news, view.turn, p);
   const shocked: { belief: Belief; result: Forecast }[] = known.map((belief) => ({
     belief,
     result: forecast(view, { horizon, shocks: [belief] }),
@@ -84,7 +86,7 @@ export function assess(view: PublicView, p: Personality, judgement?: (firmId: Fi
     let strongest = 0;
     for (const { belief, result } of shocked) {
       // Without second-order analysis only the troubled firm itself is repriced.
-      if (!p.secondOrder && belief.firmId !== id) continue;
+      if (!p.secondOrder && belief.firmId !== id && !belief.firms?.includes(id)) continue;
       const delta = belief.probability * (result.firms[id].totalReturn - base);
       expected += delta;
       if (delta < 0) downside -= delta;
@@ -92,6 +94,14 @@ export function assess(view: PublicView, p: Personality, judgement?: (firmId: Fi
         strongest = Math.abs(delta);
         cause = belief;
       }
+    }
+    if (view.events) {
+      // The technical risk of a plant follows from its public condition and history.
+      const chance = chanceWithin(failureHazard(balance, view.firms[id], view.turn - 1), horizon);
+      const value = view.valuationHistory[view.valuationHistory.length - 1][id].price * balance.market.sharesPerFirm;
+      const loss = chance * clamp(expectedRepairBill(balance, id) / Math.max(1, value), 0, 0.5);
+      expected -= loss;
+      downside += loss;
     }
     const error = judgement ? p.forecastError * scaleOf(balance) * (2 * judgement(id)() - 1) : 0;
     outlook[id] = {
@@ -106,7 +116,12 @@ export function assess(view: PublicView, p: Personality, judgement?: (firmId: Fi
 
 function causeText(cause: Belief | undefined, effect: number): string {
   if (!cause) return '';
-  const name = firmConfig(cause.firmId).name;
+  if (cause.label) {
+    return effect < 0
+      ? ` Ryzyko: ${cause.label.toLowerCase()} (szansa ok. ${share(cause.probability)}).`
+      : ` Gra pod możliwe zdarzenie: ${cause.label.toLowerCase()} (ocena ${share(cause.probability)}).`;
+  }
+  const name = firmConfig(cause.firmId!).name;
   if (cause.status === 'active') {
     return effect < 0
       ? ` Uwzględnia straty z trwającej awarii ${name}.`
@@ -116,6 +131,19 @@ function causeText(cause: Belief | undefined, effect: number): string {
   return effect < 0
     ? ` Ryzyko awarii ${name} ocenia na ${chance}.`
     : ` Gra pod możliwą awarię ${name} (ocena ${chance}).`;
+}
+
+/** Value-weighted downside of the holdings. */
+function exposure(view: PublicView, investorId: InvestorId, assessment: Assessment): number {
+  const quotes = view.valuationHistory[view.valuationHistory.length - 1];
+  let value = 0;
+  let loss = 0;
+  for (const { id } of FIRMS) {
+    const held = holding(view, id, investorId) * quotes[id].price;
+    value += held;
+    loss += held * assessment.outlook[id].downside;
+  }
+  return value > 0 ? loss / value : 0;
 }
 
 /** How far the price is below its recent high, 0..1 (1 = 20% or more). */
@@ -152,8 +180,14 @@ export function decide(
   const { outlook, horizon } = assessment;
   const weeksLeft = weeksRemaining(view);
 
-  const threatened = assessment.beliefs.some((b) => b.status === 'warning' && b.probability >= 0.35);
-  const struck = assessment.beliefs.some((b) => b.status === 'active');
+  // In the living economy there is nearly always some signal somewhere; caution
+  // is for a published recession or a real danger to what the investor holds.
+  const threatened = view.events
+    ? view.economy!.phase === 'recession' || exposure(view, investorId, assessment) > 0.03 * k
+    : assessment.beliefs.some((b) => b.status === 'warning' && b.probability >= 0.35);
+  const struck = view.events
+    ? view.events.some((e) => e.type === 'failure')
+    : assessment.beliefs.some((b) => b.status === 'active');
   next.mode = threatened ? 'defensive' : struck ? 'recovery' : 'accumulate';
 
   const quotes = view.valuationHistory[view.valuationHistory.length - 1];
@@ -171,6 +205,9 @@ export function decide(
   if (policy) {
     decisions.push(policy);
     next.lastBuy[`policy:${policy.order.firmId}`] = view.turn;
+    if (policy.order.type === 'policy' && policy.order.outputLimitPct !== view.firms[policy.order.firmId].policy.outputLimitPct) {
+      next.lastBuy[`limit:${policy.order.firmId}`] = view.turn;
+    }
   }
 
   // Sales first: they fund purchases of the same week.
@@ -317,6 +354,8 @@ export function decide(
   return { decisions, memory: next };
 }
 
+const LIMIT_HOLD_WEEKS = 13;
+
 const UPKEEP_NAMES: Record<MaintenanceLevel, string> = {
   none: 'wstrzymana',
   reduced: 'ograniczona',
@@ -325,10 +364,16 @@ const UPKEEP_NAMES: Record<MaintenanceLevel, string> = {
 };
 
 /** Repairs a worn asset; postpones part of the upkeep only when short of cash. */
-function upkeepChoice(balance: Balance, condition: number, needsCash: boolean): MaintenanceLevel {
+function upkeepChoice(
+  balance: Balance,
+  condition: number,
+  needsCash: boolean,
+  /** The plant failed within the last half year. */
+  failedRecently: boolean,
+): MaintenanceLevel {
   const m = balance.maintenance;
   if (!m.enabled) return 'standard';
-  if (condition < m.intensiveBelow * FULL_CONDITION) return 'intensive';
+  if (condition < m.intensiveBelow * FULL_CONDITION || (failedRecently && !needsCash)) return 'intensive';
   return needsCash ? 'reduced' : 'standard';
 }
 
@@ -358,22 +403,28 @@ function bestPolicy(
       firm.condition < balance.maintenance.fullPerformance * FULL_CONDITION;
     if (!urgent && view.turn - (memory.lastBuy[`policy:${id}`] ?? -99) <= 2) continue;
     const dividend: DividendPolicy = needsCash || p.seeksControl ? 'maximize' : 'standard';
-    const maintenance = upkeepChoice(balance, firm.condition, needsCash);
+    const failedRecently = (firm.failures ?? []).some((week) => week > view.turn - 26);
+    const maintenance = upkeepChoice(balance, firm.condition, needsCash, failedRecently);
     // A worn or cash-starved plant is never throttled: it could not pay for its recovery.
     const fragile =
       balance.maintenance.enabled &&
-      (firm.condition < balance.maintenance.fullPerformance * FULL_CONDITION ||
+      ((firm.repairDue ?? 0) > 0 ||
+        firm.condition < balance.maintenance.fullPerformance * FULL_CONDITION ||
         view.accounts[id] < cashReserve(balance, id, view.prices) / 2);
-    const limits = fragile ? ([100] as const) : OUTPUT_LIMITS;
+    // In the living economy an output decision stands for a quarter.
+    const settled = view.events !== undefined && view.turn - (memory.lastBuy[`limit:${id}`] ?? -99) < LIMIT_HOLD_WEEKS;
+    const limits = fragile ? ([100] as const) : settled ? [firm.policy.outputLimitPct] : OUTPUT_LIMITS;
     const values = limits.map((outputLimitPct) => {
       const candidate: FirmPolicy = { dividend, outputLimitPct, maintenance };
-      const result = forecast(view, { horizon, policies: { [id]: candidate } });
+      // Judged for ordinary conditions: chasing each swing of demand made owners
+      // flip output limits every few weeks and drown real events in their shortages.
+      const result = forecast(view, { horizon, policies: { [id]: candidate }, conditions: 'normal' });
       // With upkeep to pay, a limit that leaves the plant loss-making is not an option.
       const ruinous =
         balance.maintenance.enabled && outputLimitPct < 100 && result.firms[id].ebitda.some((v) => v <= 0);
       return { policy: candidate, value: ruinous ? -Infinity : ownValue(result) };
     });
-    const current = ownValue(forecast(view, { horizon }));
+    const current = ownValue(forecast(view, { horizon, conditions: 'normal' }));
     const best = values.reduce((a, b) => (b.value > a.value ? b : a));
     const changesLimit = best.policy.outputLimitPct !== firm.policy.outputLimitPct;
     // A fragile plant is returned to full output regardless of the forecast gain.

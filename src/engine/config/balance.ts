@@ -6,6 +6,7 @@
  * version and record the change with a before/after comparison in docs/.
  */
 import type { BySector, Cents, DividendPolicy, MaintenanceLevel, SystemAccountId } from '../types';
+import type { DynamicsConfig } from './dynamics';
 
 export interface SectorConfig {
   basePrice: Cents;
@@ -123,7 +124,14 @@ export interface Balance {
      * week of production costs, so an insolvent firm can still work its way out.
      */
     protectWorkingCapital: boolean;
+    /**
+     * A management decision takes effect only if its author still holds control
+     * after the week's trades.
+     */
+    policyNeedsControlAfterTrades?: boolean;
   };
+  /** Living economy (DOM-01); absent in earlier configurations. */
+  dynamics?: DynamicsConfig;
   /** Calibration of AI judgement; not an economic rule. */
   ai: {
     /** A return of this size over the horizon counts as fully attractive. */
@@ -211,7 +219,9 @@ export type BalancePatch = {
   [K in keyof Balance]?: Balance[K] extends object ? Partial<Balance[K]> : Balance[K];
 };
 
-/** A new configuration: groups listed in the patch are merged one level deep. */
+/**
+ * A new configuration: groups listed in the patch are merged one level deep.
+ */
 export function deriveBalance(base: Balance, version: string, label: string, patch: BalancePatch): Balance {
   const result = JSON.parse(JSON.stringify(base)) as Balance;
   for (const [key, value] of Object.entries(patch) as [keyof Balance, unknown][]) {

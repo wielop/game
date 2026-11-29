@@ -1,11 +1,47 @@
 /** Turns published news into assumptions. Uses nothing but the public feed. */
+import type { Balance } from '../config/balance';
+import { threats } from '../domino/outlook';
 import type { ShockAssumption } from '../forecast';
+import { clamp } from '../resources';
 import type { FirmId, NewsItem } from '../types';
+import type { PublicView } from '../view';
 import type { Personality } from './personalities';
 
+/** Average trust of the competitors in an elevated warning. */
+const TYPICAL_TRUST = 0.55;
+
 export interface Belief extends ShockAssumption {
+  firmId?: FirmId;
   probability: number;
   status: 'warning' | 'active';
+  /** Living economy: what the assumption is about. */
+  label?: string;
+}
+
+/** Signals acted upon at once; the rest are too weak to matter. */
+const SIGNALS_CONSIDERED = 4;
+
+/**
+ * Living economy: the published signals, believed more or less according to
+ * character. Events in progress are already part of every projection.
+ */
+export function signalBeliefs(balance: Balance, view: PublicView, p: Personality): Belief[] {
+  const trust = clamp(p.trust.elevated / TYPICAL_TRUST, 0, 1.3);
+  return threats(balance, view)
+    .sort((a, b) => b.probability - a.probability)
+    .slice(0, SIGNALS_CONSIDERED)
+    .map((t) => ({
+      firmId: t.firmId,
+      firms: t.firms ?? t.concerned,
+      capacityLoss: t.capacityLoss,
+      demand: t.demand,
+      wageFactor: t.wageFactor,
+      startIn: t.startIn,
+      duration: t.duration,
+      probability: Math.min(0.95, t.probability * trust),
+      status: 'warning',
+      label: t.label,
+    }));
 }
 
 export function beliefs(news: readonly NewsItem[], turn: number, p: Personality): Belief[] {

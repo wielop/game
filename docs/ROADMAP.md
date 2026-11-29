@@ -7,18 +7,19 @@ Gra jest **karierą bez limitu czasu** (decyzja właściciela, 2026-11-29). Każ
 
 - **M0** silnik, **M1** pierwszy grywalny scenariusz (0.1.0).
 - **BAL-01** (0.1.1): wersjonowany balans, konserwacja, laboratorium, kariera bez limitu ze stabilną gospodarką.
+- **DOM-01** (0.1.2): żywa gospodarka — koniunktura, dynamiczne awarie i naprawy, zdarzenia popytowe i sektorowe,
+  skalibrowane sygnały, reguła uprawnień zarządu. Szczegóły: `DOMINO_SYSTEM.md`, `DOM_01_REPORT.md`.
 
 ## Następne — kolejność wynika z tego, co dziś psuje karierę
 
 | # | Zadanie | Cel | Co rozwiązuje |
 |---|---|---|---|
-| 1 | **DOM-01** dynamiczne kryzysy | powtarzające się, losowe, powiązane ze stanem technicznym i gospodarką; fałszywe alarmy | po tygodniu ok. 10 nic się nie dzieje; strategia „gracz wydarzeń”; brak ryzyka rynkowego |
-| 2 | **MKT-01** rynek udziałów | kurs oddzielny od wartości fundamentalnej, oczekiwania, handel i oferty między inwestorami, wycena pakietów kontrolnych | po ok. 5 latach nie ma czym handlować; zysk z przeszacowań; dyskonto napędzające dywidendy |
-| 3 | **CAP-01** alokacja kapitału spółek | modernizacja, rozbudowa mocy, polityka cenowa, zapasy | brak powodu, by zostawić gotówkę w spółce; kariera bez celów wieloletnich |
-| 4 | **M2** finanse | kredyty, kontrakty dostaw, wierzytelności, upadłość i aukcje | THE CONTRACT; realne bankructwo (zastąpi ochronę gotówki obrotowej). Warunek: rentowność niższa niż koszt kredytu |
+| 1 | **MKT-01** rynek udziałów | kurs oddzielny od wartości fundamentalnej, oczekiwania, handel i oferty między inwestorami, wycena pakietów kontrolnych (bez gwarancji sprzedaży po wartości fundamentalnej bez nabywcy) | wykupione udziały; przewidywalne odbicie po naprawie; zysk z przeszacowań |
+| 2 | **CAP-01** alokacja kapitału spółek | modernizacja, rozbudowa mocy, polityka cenowa, zapasy, przeciwwaga dla monopolu | brak powodu, by zostawić gotówkę w spółce; monopolista na rudzie |
+| 3 | **M2** finanse | kredyty, kontrakty dostaw, wierzytelności, upadłość i aukcje | THE CONTRACT; realne bankructwo (zastąpi ochronę gotówki obrotowej). Warunek: rentowność niższa niż koszt kredytu |
 
-Po CAP-01 i MKT-01 wrócić do daniny od gotówki (D-11): powinna stać się niepotrzebna albo zamienić się w podatki
-z odbiorcą, który wydaje.
+Danina od gotówki to dług projektowy (właściciel jej nie akceptuje jako docelowej): zastąpić naturalnym obiegiem
+kapitału przed ostatecznym balansem finansowania.
 
 ## Dalej (M3)
 

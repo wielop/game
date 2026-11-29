@@ -3,7 +3,9 @@
  * this view only: no seed, no event schedule, no other participant's memory.
  */
 import { scenarioConfig, type ScenarioConfig } from './config/scenarios';
-import type { GameState, InvestorId } from './types';
+import { getBalance } from './config/versions';
+import { publicEvents } from './domino/world';
+import type { ActiveEvent, CyclePhase, GameState, InvestorId } from './types';
 
 export type PublicRules = Pick<
   ScenarioConfig,
@@ -27,7 +29,13 @@ export type PublicView = Readonly<
     | 'news'
     | 'decisions'
     | 'wealthHistory'
-  > & { rules: PublicRules; investors: InvestorId[] }
+  > & {
+    rules: PublicRules;
+    investors: InvestorId[];
+    /** Living economy only: events in progress and the published state of the cycle. */
+    events?: ActiveEvent[];
+    economy?: { phase: CyclePhase; since: number };
+  }
 >;
 
 export function publicView(state: GameState): PublicView {
@@ -54,5 +62,11 @@ export function publicView(state: GameState): PublicView {
       dividendsEnabled: scenario.dividendsEnabled,
     },
     investors: scenario.investors,
+    ...(state.world
+      ? {
+          events: publicEvents(getBalance(state.balanceVersion), state.world, state.turn),
+          economy: { phase: state.world.cycle.published.phase, since: state.world.cycle.published.week },
+        }
+      : {}),
   };
 }

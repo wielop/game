@@ -23,6 +23,17 @@ rywala, tygodnia i spółki.
 
 Każda decyzja ma uzasadnienie złożone z liczb, które ją wywołały; widać je po rozliczeniu tygodnia.
 
+## Żywa gospodarka (DOM-01)
+
+- Prognoza startuje od warunków obserwowanych (`domino/outlook.ts`): zmierzony popyt, trwające zdarzenia
+  z typowym pozostałym czasem, raty napraw i wstrzymane dywidendy.
+- Przekonania: cztery najsilniejsze otwarte sygnały; trafność z wiadomości × ufność osobowości (0,45–1,3).
+- Ryzyko awarii liczone z publicznego stanu zakładu obniża oczekiwany zwrot.
+- Ostrożność: recesja w ogłoszeniu ekonomistów albo duże zagrożenie posiadanych pakietów.
+- Właściciel: pełna produkcja spółki w naprawie; po niedawnej awarii wzmożona konserwacja.
+
+Rywale nie znają `state.world`, seeda ani przyszłych zdarzeń. Architektura oceny nie została przebudowana.
+
 ## Kalibracja do balansu
 
 Progi zwrotu są skalowane przez `balance.ai.returnScale / 0,2`, a horyzont wydłużany o `extraHorizon`

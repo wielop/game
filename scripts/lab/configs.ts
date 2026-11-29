@@ -3,6 +3,8 @@
  * published balances: the published ones live in src/engine/config.
  */
 import { CLASSIC, deriveBalance, type Balance, type BalancePatch } from '../../src/engine/config/balance';
+import { DOM01 } from '../../src/engine/config/dom01';
+import { DYNAMICS_PRESETS } from '../../src/engine/config/dynamics';
 import { hasBalance, registerBalance, getBalance } from '../../src/engine/config/versions';
 
 export interface Experiment {
@@ -21,6 +23,10 @@ export interface Experiment {
   slippage?: number;
   capacityFloor?: number;
   capacityPenalty?: number;
+  /** Living economy: a named dynamics variant. */
+  preset?: keyof typeof DYNAMICS_PRESETS;
+  /** false = no cash levy on investors (analysis of the design debt). */
+  levy?: boolean;
   extra?: BalancePatch;
 }
 
@@ -47,6 +53,8 @@ export function build(name: string, e: Experiment, base: Balance = CLASSIC): Bal
       ...(e.capacityPenalty !== undefined ? { capacityPenalty: e.capacityPenalty } : {}),
     };
   }
+  if (e.preset) patch.dynamics = { ...base.dynamics!, ...DYNAMICS_PRESETS[e.preset] };
+  if (e.levy === false) patch.circulation = { investors: { ...base.circulation.investors, rate: 0 } };
   if (e.slippage !== undefined) patch.market = { slippagePerShare: e.slippage };
   if (e.elasticity !== undefined) {
     const scale = (group: Partial<Record<string, number>>) =>
@@ -69,7 +77,9 @@ export function register(spec: string): string {
   if (hasBalance(spec)) return getBalance(spec).version;
   const [name, json] = spec.split('=', 2);
   if (!json) throw new Error(`Unknown configuration: ${spec}`);
-  const balance = build(name, JSON.parse(spec.slice(name.length + 1)) as Experiment);
+  const experiment = JSON.parse(spec.slice(name.length + 1)) as Experiment;
+  const living = experiment.preset !== undefined || experiment.levy !== undefined;
+  const balance = build(name, experiment, living ? DOM01 : CLASSIC);
   registerBalance(balance);
   return balance.version;
 }

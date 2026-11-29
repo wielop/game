@@ -47,9 +47,11 @@ export function isShortage(desired: number, delivered: number): boolean {
  */
 export function explainShortages(
   solution: Solution,
-  events: CapacityEvent[],
+  events: Pick<CapacityEvent, 'id' | 'name' | 'firmId'>[],
   firms: GameState['firms'],
   capacityByWear: Record<FirmId, boolean> = {},
+  /** Events raising end demand, per sector. */
+  demandCauses: Partial<Record<SectorId, { id: string; name: string }[]>> = {},
 ): Record<SectorId, { causes: string[]; chain: string[] }> {
   const result = {} as Record<SectorId, { causes: string[]; chain: string[] }>;
   for (const sector of PRODUCTION_ORDER) {
@@ -70,7 +72,7 @@ export function explainShortages(
       );
       if (direct.length > 0) {
         direct.forEach((e) => causes.add(e.id));
-        chain = [...direct.map((e) => e.name)];
+        chain = [...new Set(direct.map((e) => e.name))];
       } else if (worn.length > 0) {
         worn.forEach((p) => causes.add(`wear-${p.id}`));
         chain = [`Zużyta infrastruktura: ${worn.map((p) => p.name).join(', ')}`];
@@ -82,7 +84,11 @@ export function explainShortages(
           .map((p) => solution.firms[p.id].limiting)
           .filter((l): l is SectorId => (SECTOR_IDS as readonly string[]).includes(l));
         const upstream = inputs[0] ? result[inputs[0]] : undefined;
-        if (upstream) {
+        const orders = demandCauses[sector] ?? [];
+        if (orders.length > 0 && producers.some((p) => solution.firms[p.id].limiting === 'capacity')) {
+          orders.forEach((c) => causes.add(c.id));
+          chain = [`Wyższy popyt: ${orders.map((c) => c.name).join(', ')}`];
+        } else if (upstream) {
           upstream.causes.forEach((c) => causes.add(c));
           chain = [...upstream.chain];
         } else if (producers.some((p) => solution.firms[p.id].limiting === 'cash')) {
@@ -106,10 +112,16 @@ export function marketNews(
   turn: number,
   reports: BySector<SectorReport>,
   previousPrices: BySector<Cents>,
+  /** Living economy: last week's reports; an unchanged shortage is not news again. */
+  before?: BySector<SectorReport>,
 ): NewsItem[] {
   const news: NewsItem[] = [];
   const shortages = SECTOR_IDS.filter((s) => isShortage(reports[s].desired, reports[s].delivered));
-  if (shortages.length > 0) {
+  const story = (week: BySector<SectorReport>) =>
+    SECTOR_IDS.filter((s) => isShortage(week[s].desired, week[s].delivered))
+      .map((s) => `${s}:${week[s].chain[0]}`)
+      .join('|');
+  if (shortages.length > 0 && (!before || story(before) !== story(reports))) {
     const fill = shortages
       .map((s) => `${SECTOR_NAMES[s]} ${percent(reports[s].delivered / reports[s].desired)}`)
       .join(' · ');
@@ -150,7 +162,9 @@ export function marketNews(
         .map((m) => {
           const r = reports[m.s];
           const why = isShortage(r.desired, r.delivered)
-            ? 'popyt przewyższa dostawy'
+            ? m.change < 0
+              ? 'niedobór maleje'
+              : 'popyt przewyższa dostawy'
             : m.change < 0
               ? 'dostawy wróciły do poziomu popytu, cena schodzi do kosztowej bazy'
               : 'cena wraca do poziomu bazowego';
@@ -218,6 +232,19 @@ export function policyNews(
   });
 }
 
+export function cancelledNews(turn: number, cancelled: { investorId: InvestorId; order: Order }[]): NewsItem[] {
+  return cancelled.map(({ investorId, order }) => ({
+    id: `cancelled-${turn}-${order.firmId}-${investorId}`,
+    turn: turn + 1,
+    kind: 'fact',
+    category: 'ownership',
+    title: `${firmConfig(order.firmId).name}: polecenie zarządu anulowane`,
+    body: `${investorId === 'player' ? 'Twoje polecenie' : `Polecenie: ${INVESTOR_NAMES[investorId]}`} nie zostało wykonane — po rozliczeniu transakcji tygodnia ${turn} autor nie miał już pakietu kontrolnego.`,
+    firmIds: [order.firmId],
+    importance: investorId === 'player' ? 3 : 2,
+  }));
+}
+
 /** Published once, when a firm's condition first starts to cost it capacity. */
 export function wearNews(
   balance: Balance,
@@ -240,9 +267,14 @@ export function wearNews(
     }));
 }
 
-export function arrearsNews(turn: number, firms: GameState['firms']): NewsItem[] {
+export function arrearsNews(
+  turn: number,
+  firms: GameState['firms'],
+  /** Firms already reported; they are not repeated. */
+  known: ReadonlySet<FirmId> = new Set(),
+): NewsItem[] {
   return Object.values(firms)
-    .filter((f) => f.arrears > 0)
+    .filter((f) => f.arrears > 0 && !known.has(f.id))
     .map((f) => ({
       id: `arrears-${turn}-${f.id}`,
       turn: turn + 1,

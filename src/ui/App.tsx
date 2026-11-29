@@ -16,7 +16,7 @@ import { Intelligence } from './screens/Intelligence';
 import { Market } from './screens/Market';
 import { Overview } from './screens/Overview';
 import { StartScreen } from './screens/StartScreen';
-import { useGame } from './useGame';
+import { KEPT_KEY, useGame } from './useGame';
 
 const NAV: { id: ScreenId; label: string }[] = [
   { id: 'overview', label: 'Centrum' },
@@ -29,7 +29,7 @@ const NAV: { id: ScreenId; label: string }[] = [
 ];
 
 const HELP: Record<ScreenId, string> = {
-  overview: 'Tu widzisz wiadomości na bieżący tydzień, ranking, swój portfel i stan sektorów. Zacznij od wiadomości.',
+  overview: 'Tu widzisz sytuację w gospodarce (koniunktura, popyt, zdarzenia, ostrzeżenia), wiadomości, ranking i swój portfel. Zacznij od sytuacji i ostrzeżeń.',
   market: 'Porównuj spółki i dodawaj zlecenia. „Rentowność” to tygodniowy zysk operacyjny na udział wobec kursu. Kolumny można sortować.',
   company: 'Raport jednej spółki: właściciele, wycena, wyniki, dostawcy i odbiorcy. Przy 51 udziałach pojawi się panel zarządu.',
   map: 'Kto od kogo kupuje. Symulator po prawej liczy skutki założonej awarii na tym samym modelu, którym działa gospodarka.',
@@ -52,7 +52,12 @@ export function App() {
         api={{
           ...api,
           start: (seed) => { setScreen('overview'); setReport(false); api.start(seed); },
-          resume: () => { setScreen(api.saved.data?.state.status === 'finished' ? 'summary' : 'overview'); setReport(false); api.resume(); },
+          resume: (key) => {
+            const data = key === KEPT_KEY ? api.kept.data : api.saved.data;
+            setScreen(data?.state.status === 'finished' ? 'summary' : 'overview');
+            setReport(false);
+            api.resume(key);
+          },
         }}
       />
     );

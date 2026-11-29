@@ -6,6 +6,7 @@ import { positionResults } from '../../engine/summary';
 import { INVESTOR_IDS, SECTOR_IDS } from '../../engine/types';
 import { LineChart } from '../components/Charts';
 import { Delta, FirmLink, NewsList, Panel, SectorTag } from '../components/common';
+import { Situation } from '../components/Situation';
 import { useUi } from '../context';
 import { compact, INVESTOR_COLORS, investorName, money, percent, signedMoney } from '../format';
 
@@ -48,6 +49,13 @@ export function Overview() {
           <button type="button" onClick={() => open('market')}>Porównaj wszystkie spółki na rynku →</button>
         </Panel>
       )}
+      {!game.world && (
+        <p className="alert alert-warning" role="status" data-testid="old-career">
+          <b>Ta kariera powstała w starszej wersji</b> i toczy się na dawnych zasadach: po pierwszym kryzysie nie ma nowych
+          zdarzeń. Żywa gospodarka działa tylko w nowej karierze (Menu → Nowa kariera). Ten zapis zostanie zachowany.
+        </p>
+      )}
+      <Situation />
       {alert && (
         <div className={`alert alert-${alert.kind}`} role="status">
           <b>{alert.title}.</b> Zobacz na <button type="button" className="link" onClick={() => open('map')}>mapie gospodarczej</button>,

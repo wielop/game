@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { FIRMS, firmConfig } from '../../engine/config/world';
 import { capacityFactor, FULL_CONDITION, restoreCost } from '../../engine/maintenance';
 import { cashReserve } from '../../engine/dividends';
+import { chanceWithin, failureHazard, hazardInputs } from '../../engine/domino/hazard';
 import { buyCost, holding } from '../../engine/exchange';
 import { inventoryValue, bookEquity } from '../../engine/companies';
 import { checkOrders } from '../../engine/orders';
@@ -45,6 +46,24 @@ function Explanation({ now, before }: { now: FirmReport; before: FirmReport }) {
       <li>Koszty (surowce, płace, straty, stałe, utrzymanie): {signedMoney(-costs)}</li>
       <li>Produkcję ograniczały w tym tygodniu: {limitText(now)}.</li>
     </ul>
+  );
+}
+
+/** Failure risk estimated from public facts: condition, use, upkeep and history. */
+function TechnicalRisk({ firmId }: { firmId: string }) {
+  const { game, rules } = useUi();
+  const firm = game.firms[firmId];
+  const inputs = hazardInputs(rules, firm, game.turn - 1);
+  const chance = chanceWithin(failureHazard(rules, firm, game.turn - 1), 12);
+  const last = (firm.failures ?? []).at(-1);
+  const level = chance < 0.07 ? 'niskie' : chance < 0.15 ? 'umiarkowane' : 'wysokie';
+  return (
+    <p className="muted" data-testid="risk">
+      Szacowane ryzyko nowej awarii w ciągu 12 tygodni: <b className={level === 'wysokie' ? 'down' : ''}>{percent(chance)} ({level})</b>.
+      {' '}Konserwacja z ostatnich 12 tygodni: {percent(Math.min(inputs.upkeepRatio, 3))} zużycia.
+      {' '}{last ? `Ostatnia awaria: tydzień ${last}; w ciągu roku: ${inputs.recentFailures}.` : 'Brak awarii w zapisanej historii.'}
+      {' '}To oszacowanie — dobrze utrzymany zakład też może zawieść.
+    </p>
   );
 }
 
@@ -144,6 +163,12 @@ export function Company() {
         </div>
         {outage && <p className="alert alert-fact">W tygodniu {week} moce były niższe od normalnych: {units(last.capacity)} z {config.capacity} jednostek.</p>}
         {worn && <p className="alert alert-warning">Zużyta infrastruktura obniża dostępne moce do {percent(capacityFactor(rules, firm.condition) / FULL_CONDITION)}.</p>}
+        {(firm.repairDue ?? 0) > 0 && (
+          <p className="alert alert-fact">
+            Trwa spłata naprawy po awarii: pozostało {money(firm.repairDue!)}. Do tego czasu spółka nie wypłaca dywidend.
+          </p>
+        )}
+        {game.world && <TechnicalRisk firmId={id} />}
         {firm.arrears > 0 && <p className="alert alert-warning">Spółka zalega z płatnościami: {money(firm.arrears)}. Ryzyko utraty płynności.</p>}
       </Panel>
 
@@ -236,13 +261,14 @@ export function Company() {
                     ['Koszty stałe', 'fixedCosts'],
                     ...(rules.stock.makeToStock ? [['Magazynowanie', 'storageCost'] as const] : []),
                     ...(rules.maintenance.enabled ? [['Konserwacja', 'maintenance'] as const] : []),
+                    ...(firm.reports.some((r) => r.repairs) ? [['Naprawy po awarii', 'repairs'] as const] : []),
                     ...(firm.reports.some((r) => r.levy > 0) ? [['Danina od bezczynnej gotówki', 'levy'] as const] : []),
                     ['Zysk operacyjny (EBITDA)', 'ebitda'], ['Amortyzacja (księgowa)', 'depreciation'],
                     ['Wynik netto', 'netIncome'], ['Dywidendy', 'dividends'], ['Gotówka na koniec', 'cash'],
                   ] as const).map(([label, key]) => (
                     <tr key={key} className={key === 'ebitda' || key === 'netIncome' ? 'strong' : ''}>
                       <td>{label}</td>
-                      {firm.reports.slice(-6).map((r) => <td key={r.turn} className="num">{compact(r[key])}</td>)}
+                      {firm.reports.slice(-6).map((r) => <td key={r.turn} className="num">{compact(r[key] ?? 0)}</td>)}
                     </tr>
                   ))}
                 </tbody>

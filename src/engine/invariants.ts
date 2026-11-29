@@ -54,6 +54,7 @@ export function checkInvariants(state: GameState): void {
 
   // Firms: no negative stock or liability; books reconcile with results.
   for (const firm of Object.values(state.firms)) {
+    if ((firm.repairDue ?? 0) < 0) fail(`Negative repair bill of ${firm.id}`);
     if (firm.arrears < 0 || firm.ppe < 0) fail(`Negative balance sheet item of ${firm.id}`);
     if (!Number.isInteger(firm.condition) || firm.condition < 0 || firm.condition > FULL_CONDITION) {
       fail(`Invalid technical condition of ${firm.id}`);

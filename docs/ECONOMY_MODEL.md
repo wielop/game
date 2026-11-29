@@ -7,11 +7,12 @@ rejestr i wersja domyślna), scenariusze: `config/scenarios.ts`. Gra zapamiętuj
 
 1. Rywale decydują na podstawie publicznego widoku z początku tygodnia (nie widzą zleceń gracza).
 2. Walidacja wszystkich zleceń względem stanu otwarcia (gotówka, udziały, limit 3 działań).
-3. Decyzje zarządów wchodzą w życie.
-4. Giełda: wszystkie sprzedaże, potem wszystkie zakupy, po kursie z poprzedniego zamknięcia.
-5. Wydarzenia ustalają moce. Plan popytu (od końca łańcucha), potem dostawy i produkcja (od energii).
+3. Giełda: wszystkie sprzedaże, potem wszystkie zakupy, po kursie z poprzedniego zamknięcia.
+4. Decyzje zarządów wchodzą w życie. W `dom01` tylko wtedy, gdy autor po transakcjach nadal ma kontrolę
+   (starsze konfiguracje: przed transakcjami, bez tego warunku).
+5. Zdarzenia ustalają moce, koszt pracy i popyt końcowy. Plan popytu (od końca łańcucha), potem dostawy i produkcja (od energii).
    Płatności: zaległości, koszty stałe, towary, płace.
-6. Księgi spółek: wynik, zapasy; zużycie infrastruktury i płatność za konserwację; amortyzacja.
+6. Księgi spółek: wynik, zapasy; rata naprawy po awarii; zużycie infrastruktury i płatność za konserwację; amortyzacja.
 7. Dywidendy.
 8. Nowe ceny towarów, wyceny, kontrola, raporty, wiadomości, ranking.
 9. Niezmienniki. Jakikolwiek błąd unieważnia cały tydzień.
@@ -123,7 +124,26 @@ Konserwacja i magazynowanie trafiają na rynek zewnętrzny.
 Płace → gospodarstwa; koszty stałe → rynek zewnętrzny; rynek zewnętrzny płaci za budownictwo i stal.
 Każdy ruch to transakcja: płatnik, odbiorca, kwota, powód, referencja, tydzień, numer.
 
-## Scenariusz
+## Żywa gospodarka (`dom01`, scenariusz `living-economy`)
+
+Pełny opis: `DOMINO_SYSTEM.md`. Zmiany w rachunkach:
+
+- popyt końcowy = elastyczność × szum × koniunktura × zdarzenia (łącznie w granicach 55–150%);
+- koszt pracy w żywności może być niższy po dobrych zbiorach;
+- `netIncome = EBITDA − amortyzacja − danina − naprawy`; naprawy to osobna pozycja raportu i księgi (`repair`);
+- spłata naprawy ma pierwszeństwo przed kosztami stałymi; do spłaty brak dywidend;
+- wycena odejmuje niezapłacony rachunek za naprawę razem z kosztem zużycia; sama naprawa nie wchodzi do
+  znormalizowanego zysku (jest jednorazowa), ale utracone moce tak.
+
+## Danina od bezczynnej gotówki — dług projektowy
+
+Właściciel **nie akceptuje** jej jako mechaniki docelowej. Działa tymczasowo, bo bez niej kariera zamiera.
+Parametry: `balance.circulation` (próg i stawka osobno dla gospodarstw, funduszu, inwestorów i spółek).
+Inwestora (gracza i rywali) dotyczy 5% tygodniowo od gotówki ponad 1 mln $; pobrania widać w raporcie tygodnia,
+w Finansach i w Bilansie. W laboratorium można ją wyłączyć: `--configs 'x={"levy":false}'`.
+Zastąpić naturalnym obiegiem kapitału (CAP-01 / finanse) przed ostatecznym balansem finansowania.
+
+## Scenariusz referencyjny „Kryzys energetyczny” (stare kariery i testy)
 
 Tydzień 2: ostrzeżenie o zaległościach Nord Energy. Tydzień 3: raport o ryzyku. Produkcja tygodni 4–6: −60% mocy
 Nord (140 → 95 jednostek energii). Tydzień 7: pełne moce. Informacja o awarii pojawia się dopiero po rozliczeniu

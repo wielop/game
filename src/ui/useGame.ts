@@ -1,20 +1,23 @@
 /** Session state: the engine does the economics, this keeps it saved. */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CAREER_SCENARIO } from '../engine/config/scenarios';
 import { checkOrders } from '../engine/orders';
 import { deserializeSave, serializeSave, type SaveData } from '../engine/serialization';
 import { createGame, resolveTurn } from '../engine/turn';
 import type { Order } from '../engine/types';
 
 export const SAVE_KEY = 'capital-wars.save.v1';
+/** A career from an earlier version, put aside when a new one is started. */
+export const KEPT_KEY = 'capital-wars.save.kept';
 
 export interface SavedGame {
   data?: SaveData;
   error?: string;
 }
 
-function readSave(): SavedGame {
+function readSave(key: string = SAVE_KEY): SavedGame {
   try {
-    const text = localStorage.getItem(SAVE_KEY);
+    const text = localStorage.getItem(key);
     return text ? { data: deserializeSave(text) } : {};
   } catch (error) {
     return { error: (error as Error).message };
@@ -36,11 +39,14 @@ export function useGame() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
   const resolving = useRef(0);
+  /** The storage slot of the career being played. */
+  const slot = useRef(SAVE_KEY);
+  const [kept, setKept] = useState<SavedGame>(() => readSave(KEPT_KEY));
 
   useEffect(() => {
     if (!session) return;
     try {
-      localStorage.setItem(SAVE_KEY, serializeSave(session));
+      localStorage.setItem(slot.current, serializeSave(session));
       setSaveError(null);
     } catch {
       setSaveError('Nie udało się zapisać gry w tej przeglądarce.');
@@ -51,11 +57,23 @@ export function useGame() {
   const start = useCallback((seed: string) => {
     resolving.current = 0;
     setEngineError(null);
-    setSession({ state: createGame({ scenarioId: 'energy-crisis', seed, turns: null }), pending: [] });
+    // A career of an older version is never overwritten: it moves to its own slot.
+    try {
+      const text = localStorage.getItem(SAVE_KEY);
+      if (text && !localStorage.getItem(KEPT_KEY) && !deserializeSave(text).state.world) {
+        localStorage.setItem(KEPT_KEY, text);
+        setKept(readSave(KEPT_KEY));
+      }
+    } catch {
+      /* A damaged save cannot be kept; the start screen has already said so. */
+    }
+    slot.current = SAVE_KEY;
+    setSession({ state: createGame({ scenarioId: CAREER_SCENARIO, seed, turns: null }), pending: [] });
   }, []);
 
-  const resume = useCallback(() => {
-    const current = readSave();
+  const resume = useCallback((key: string = SAVE_KEY) => {
+    const current = readSave(key);
+    slot.current = key;
     resolving.current = 0;
     setEngineError(null);
     if (current.data) setSession(current.data);
@@ -64,6 +82,7 @@ export function useGame() {
 
   const leave = useCallback(() => {
     setSaved(readSave());
+    setKept(readSave(KEPT_KEY));
     setSession(null);
   }, []);
 
@@ -99,7 +118,7 @@ export function useGame() {
     }
   };
 
-  return { session, saved, saveError, engineError, start, resume, leave, queue, unqueue, endTurn };
+  return { session, saved, kept, saveError, engineError, start, resume, leave, queue, unqueue, endTurn };
 }
 
 export type GameApi = ReturnType<typeof useGame>;

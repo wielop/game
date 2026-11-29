@@ -31,6 +31,8 @@ export function finalDemand(
   prices: BySector<Cents>,
   scenario: Pick<ScenarioConfig, 'elasticityEnabled' | 'demandNoise'>,
   noise?: { seed: string; turn: number },
+  /** Business cycle and events, per `buyer:sector`. */
+  factors: Partial<Record<string, number>> = {},
 ): FinalDemand {
   const result: FinalDemand = { households: {}, external: {} };
   for (const buyer of ['households', 'external'] as const) {
@@ -48,6 +50,7 @@ export function finalDemand(
       if (noise && amplitude > 0) {
         multiplier *= noiseMultiplier(noise.seed, noise.turn, buyer, sector, amplitude);
       }
+      multiplier *= factors[`${buyer}:${sector}`] ?? 1;
       result[buyer][sector] = toQty(units * multiplier);
     }
   }

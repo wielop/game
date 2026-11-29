@@ -25,7 +25,27 @@ import { finalDemand } from './demand';
 import { cashReserve, dividendPerShare, upkeepBudget } from './dividends';
 import { activeEvents, scriptedNews, usableCapacity } from './events';
 import { settleTrades } from './exchange';
-import { arrearsNews, controlNews, explainShortages, marketNews, policyNews, wearNews } from './intelligence';
+import {
+  arrearsNews,
+  cancelledNews,
+  controlNews,
+  explainShortages,
+  isShortage,
+  marketNews,
+  policyNews,
+  wearNews,
+} from './intelligence';
+import { cycleNews } from './domino/bulletins';
+import {
+  activate,
+  closeWeek,
+  createWorld,
+  openingSignals,
+  payRepairs,
+  repairInstalment,
+  weekEffects,
+  type WeekEffects,
+} from './domino/world';
 import { checkInvariants } from './invariants';
 import { transfer } from './ledger';
 import {
@@ -41,7 +61,7 @@ import { marketPressure, nextQuote, safetyStock } from './market';
 import { checkOrders } from './orders';
 import { hashString } from './random';
 import { controllerOf } from './ownership';
-import { solveProduction } from './production';
+import { solveProduction, workingCapital } from './production';
 import { wealthSnapshot } from './scoring';
 import { buildSnapshot } from './snapshot';
 import {
@@ -67,7 +87,7 @@ import {
 import { valueFirm } from './valuation';
 import { publicView } from './view';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** The valuation window and the AI need a few past weeks. */
 export const MIN_HISTORY_WEEKS = 8;
@@ -121,6 +141,9 @@ export function createGame(options: GameOptions): GameState {
   if (turns === null && !balance.circulation.enabled) {
     throw new RangeError(`Balance ${balance.version} cannot be played without a time limit`);
   }
+  if (scenario.dynamic && !balance.dynamics) {
+    throw new RangeError(`Balance ${balance.version} has no living economy`);
+  }
   const accounts: Record<AccountId, Cents> = {};
   for (const id of INVESTOR_IDS) {
     accounts[id] = scenario.investors.includes(id) ? balance.accounts.investor : 0;
@@ -162,11 +185,13 @@ export function createGame(options: GameOptions): GameState {
       storageEnabled: scenario.storageEnabled,
     }),
   );
+  let openingEbitda = 0;
   for (const firm of list) {
     const plan = baseline.firms[firm.id];
     const { ebitda } = firmResult(balance, firm, plan, baseline.flows, scenario.storageEnabled);
     const upkeep = restoreCost(balance, firm.id, weeklyWear(balance, firm.id, plan.output));
     firm.ebitdaHistory = Array.from({ length: balance.valuation.ebitdaWindow }, () => ebitda - upkeep);
+    openingEbitda += ebitda - upkeep;
   }
 
   const valuations: Record<FirmId, Valuation> = {};
@@ -199,6 +224,11 @@ export function createGame(options: GameOptions): GameState {
     wealthHistory: [],
     aiMemory: {},
   };
+  if (scenario.dynamic) {
+    const world = createWorld(balance, state.seed, { ebitda: openingEbitda, householdCash: accounts.households });
+    state.world = world;
+    state.news.push(cycleNews(0, world.cycle.phase), ...openingSignals(balance, state.seed, world, firms));
+  }
   state.wealthHistory = [wealthSnapshot(state, 0)];
   checkInvariants(state);
   return state;
@@ -254,19 +284,28 @@ export function resolveTurn(
   const turn = draft.turn;
   Object.assign(draft.aiMemory, memories);
 
-  // 3. Management policies.
-  for (const { order } of intents) {
-    if (order.type === 'policy') {
+  // 3 & 4. Trades and management policies. Where the balance demands it, an order
+  // is carried out only if its author still controls the firm after the trades.
+  const strict = balance.rules.policyNeedsControlAfterTrades === true;
+  const cancelled = new Set<Intent>();
+  const applyPolicies = () => {
+    for (const intent of intents) {
+      const { order, investorId } = intent;
+      if (order.type !== 'policy') continue;
+      if (strict && controllerOf(draft.shares[order.firmId], balance.market.controlThreshold) !== investorId) {
+        cancelled.add(intent);
+        continue;
+      }
       draft.firms[order.firmId].policy = {
         dividend: order.dividend,
         outputLimitPct: order.outputLimitPct,
         maintenance: order.maintenance,
       };
     }
-  }
-
-  // 4. Trades.
+  };
+  if (!strict) applyPolicies();
   const fills = settleTrades(draft, intents);
+  if (strict) applyPolicies();
   const volume: Record<FirmId, number> = Object.fromEntries(FIRMS.map((f) => [f.id, 0]));
   for (const fill of fills) volume[fill.order.firmId] += fill.shares;
   draft.volumeHistory.push(volume);
@@ -277,11 +316,19 @@ export function resolveTurn(
       record.filledShares = fill?.shares ?? 0;
       record.amount = fill?.amount ?? 0;
     }
+    if (cancelled.has(intent)) record.cancelled = 'Utrata kontroli po rozliczeniu transakcji';
     draft.decisions.push(record);
   }
 
-  // 5. Production and goods.
+  // 5. Events, production and goods.
   const list = FIRMS.map((f) => draft.firms[f.id]);
+  const world = draft.world;
+  let effects: WeekEffects | undefined;
+  if (world) {
+    activate(balance, draft.seed, world, draft.firms, turn);
+    effects = weekEffects(balance, world, turn);
+  }
+  const inArrears = new Set(world ? list.filter((f) => f.arrears > 0).map((f) => f.id) : []);
   const capacity: Record<FirmId, Qty> = {};
   const worn: Record<FirmId, boolean> = {};
   for (const firm of list) {
@@ -291,13 +338,20 @@ export function resolveTurn(
       scenario,
       turn,
     );
+    const eventFactor = effects?.capacity[firm.id];
+    if (eventFactor !== undefined) capacity[firm.id] = Math.floor(capacity[firm.id] * eventFactor);
     worn[firm.id] = capacityFactor(balance, firm.condition) < FULL_CONDITION;
   }
   const openingPrices = draft.prices;
   const previous = draft.sectorReports[draft.sectorReports.length - 1];
+  const demand = finalDemand(balance, openingPrices, scenario, { seed: draft.seed, turn }, effects?.demand);
   const solution = solveProduction(
     buildSnapshot({
       balance,
+      wageFactor: effects?.wage,
+      reserved: world
+        ? Object.fromEntries(list.map((f) => [f.id, repairInstalment(world, f.id)]))
+        : undefined,
       expected: previous
         ? (Object.fromEntries(SECTOR_IDS.map((s) => [s, previous[s].desired])) as BySector<Qty>)
         : undefined,
@@ -305,7 +359,7 @@ export function resolveTurn(
       accounts: draft.accounts,
       prices: openingPrices,
       capacity,
-      demand: finalDemand(balance, openingPrices, scenario, { seed: draft.seed, turn }),
+      demand,
       storageEnabled: scenario.storageEnabled,
     }),
   );
@@ -314,7 +368,16 @@ export function resolveTurn(
     from: AccountId,
     to: AccountId,
     amount: Cents,
-    reason: 'goods' | 'wages' | 'fixedCosts' | 'arrears' | 'storage' | 'maintenance' | 'dividend' | 'circulation',
+    reason:
+      | 'goods'
+      | 'wages'
+      | 'fixedCosts'
+      | 'arrears'
+      | 'storage'
+      | 'maintenance'
+      | 'repair'
+      | 'dividend'
+      | 'circulation',
     extra: { ref: string; firmId?: FirmId; sector?: SectorId; qty?: Qty; shares?: number },
   ) => {
     if (amount > 0) transfer(draft, { turn, from, to, amount, reason, ...extra });
@@ -351,6 +414,16 @@ export function resolveTurn(
     firm.arrears += plan.fixedUnpaid + plan.storageUnpaid - plan.arrearsPaid;
     firm.ppe -= depreciation;
 
+    // A repair bill is paid from the firm's own cash above its working capital.
+    const wageFactor = effects?.wage[firm.id];
+    let repairs = 0;
+    if (world && (firm.repairDue ?? 0) > 0) {
+      const keep = workingCapital(balance, firmConfig(firm.id).sector, capacity[firm.id], openingPrices, wageFactor);
+      repairs = payRepairs(world, firm.id, Math.max(0, draft.accounts[firm.id] - keep));
+      pay(firm.id, 'external', repairs, 'repair', { ref: `T${turn}-repair-${firm.id}`, firmId: firm.id });
+      firm.repairDue! -= repairs;
+    }
+
     // Upkeep is paid from the cash on hand after this week's sales and bills.
     const level = firm.controller
       ? firm.policy.maintenance
@@ -380,11 +453,12 @@ export function resolveTurn(
     let dividends = 0;
     if (scenario.dividendsEnabled) {
       const policy = firm.controller ? firm.policy.dividend : DEFAULT_POLICY.dividend;
+      // No dividends while a repair bill is open.
       const perShare = dividendPerShare(
         balance,
         firm.id,
         draft.accounts[firm.id],
-        firm.arrears,
+        firm.arrears + (firm.repairDue ?? 0),
         openingPrices,
         policy,
       );
@@ -426,13 +500,14 @@ export function resolveTurn(
       condition: firm.condition,
       ebitda,
       depreciation,
-      netIncome: ebitda - depreciation - levy,
+      netIncome: ebitda - depreciation - levy - repairs,
       dividends,
       cash,
       inventoryValue: inventoryValue(firm.inventory),
       ppe: firm.ppe,
       arrears: firm.arrears,
       bookEquity: bookEquity(firm, cash),
+      ...(world ? { repairs } : {}),
     });
   }
 
@@ -452,7 +527,25 @@ export function resolveTurn(
   }
 
   // 8. Quotes, valuations, control, news, ranking.
-  const explanations = explainShortages(solution, activeEvents(scenario, turn), draft.firms, worn);
+  const capacityCauses = FIRMS.flatMap((f) =>
+    (effects?.capacityCauses[f.id] ?? []).map((c) => ({ ...c, firmId: f.id })),
+  );
+  const demandCauses: Partial<Record<SectorId, { id: string; name: string }[]>> = {};
+  // Observed end-buyer orders compared with ordinary orders at the same prices.
+  const ordinary = world ? finalDemand(balance, openingPrices, scenario) : undefined;
+  for (const sector of SECTOR_IDS) {
+    const raising = (['households', 'external'] as const).flatMap((buyer) =>
+      (effects?.demand[`${buyer}:${sector}`] ?? 1) > 1.05 ? (effects!.demandCauses[`${buyer}:${sector}`] ?? []) : [],
+    );
+    if (raising.length > 0) demandCauses[sector] = raising;
+  }
+  const explanations = explainShortages(
+    solution,
+    [...activeEvents(scenario, turn), ...capacityCauses],
+    draft.firms,
+    worn,
+    demandCauses,
+  );
   const prices = {} as BySector<Cents>;
   const sectorReports = {} as BySector<SectorReport>;
   for (const sector of SECTOR_IDS) {
@@ -470,6 +563,14 @@ export function resolveTurn(
       nextPrice: prices[sector],
       ...explanations[sector],
     };
+    if (ordinary) {
+      const observed: NonNullable<SectorReport['finalDemand']> = {};
+      for (const buyer of ['households', 'external'] as const) {
+        const usual = ordinary[buyer][sector] ?? 0;
+        if (usual > 0) observed[buyer] = Math.round(((demand[buyer][sector] ?? 0) / usual) * 1000) / 1000;
+      }
+      sectorReports[sector].finalDemand = observed;
+    }
   }
   draft.prices = prices;
   draft.priceHistory.push(prices);
@@ -490,11 +591,21 @@ export function resolveTurn(
   draft.news.push(
     ...scriptedNews(scenario, turn + 1),
     ...controlNews(turn, controlChanges),
-    ...policyNews(balance, turn, intents),
+    ...policyNews(balance, turn, intents.filter((i) => !cancelled.has(i))),
+    ...cancelledNews(turn, intents.filter((i) => cancelled.has(i))),
     ...wearNews(balance, turn, conditionChanges),
-    ...marketNews(turn, sectorReports, openingPrices),
-    ...arrearsNews(turn, draft.firms),
+    ...marketNews(turn, sectorReports, openingPrices, world ? previous : undefined),
+    ...arrearsNews(turn, draft.firms, inArrears),
   );
+  if (world) {
+    draft.news.push(
+      ...closeWeek(balance, draft.seed, world, draft.firms, turn, {
+        shortages: SECTOR_IDS.filter((s) => isShortage(sectorReports[s].desired, sectorReports[s].delivered)).length,
+        ebitda: list.reduce((a, f) => a + f.reports[f.reports.length - 1].ebitda, 0),
+        householdCash: draft.accounts.households,
+      }),
+    );
+  }
   draft.wealthHistory.push(wealthSnapshot(draft, turn));
 
   const paidNow = draft.ledger.filter((t) => t.turn === turn && t.reason === 'dividend');

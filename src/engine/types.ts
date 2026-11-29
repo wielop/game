@@ -38,6 +38,7 @@ export type TransactionReason =
   | 'storage'
   | 'maintenance'
   | 'circulation'
+  | 'repair'
   | 'sharePurchase'
   | 'shareSale'
   | 'dividend';
@@ -102,6 +103,8 @@ export interface FirmReport {
   levy: Cents;
   /** Technical condition at the end of the week, ppm. */
   condition: number;
+  /** Money spent this week on repairing a failure (one-off; living economy only). */
+  repairs?: Cents;
   ebitda: Cents;
   depreciation: Cents;
   netIncome: Cents;
@@ -120,6 +123,10 @@ export interface FirmState {
   arrears: Cents;
   /** Technical condition of the infrastructure, ppm (1 000 000 = as new). */
   condition: number;
+  /** Unpaid part of announced repair bills (living economy only). */
+  repairDue?: Cents;
+  /** Weeks in which announced failures began, last two years. */
+  failures?: number[];
   /** Book equity before the oldest report that is still kept. */
   bookEquityBase: Cents;
   /** Input stocks (and, theoretically, unsold output). */
@@ -149,6 +156,8 @@ export interface SectorReport {
   causes: string[];
   /** Human readable causal chain, upstream first. */
   chain: string[];
+  /** Observed end-buyer orders relative to normal orders at that price. */
+  finalDemand?: { households?: number; external?: number };
 }
 
 export interface Valuation {
@@ -198,6 +207,105 @@ export interface NewsItem {
   importance: 1 | 2 | 3;
   risk?: RiskSignal;
   outage?: OutageInfo;
+  /** Living economy: a warning or forecast that may or may not come true. */
+  signal?: SignalInfo;
+  /** Living economy: an observed event. */
+  event?: EventInfo;
+  /** Published assessment of the business cycle. */
+  cycle?: CyclePhase;
+}
+
+export type ShockType =
+  | 'failure'
+  | 'energy-constraint'
+  | 'mine-problem'
+  | 'logistics-disruption'
+  | 'bad-harvest'
+  | 'good-harvest'
+  | 'construction-boom'
+  | 'construction-bust'
+  | 'steel-export-boom'
+  | 'steel-export-bust'
+  | 'consumption-boom'
+  | 'consumption-slump'
+  | 'systemic-crisis';
+
+export type CyclePhase = 'expansion' | 'slowdown' | 'recession' | 'recovery';
+
+export type Severity = 'minor' | 'major' | 'severe';
+
+export interface SignalInfo {
+  type: ShockType;
+  /** Identifies what is threatened (firm, sector or demand). */
+  target: string;
+  firmIds: FirmId[];
+  level: number;
+  /** Calibrated chance that the event follows within `window` weeks. */
+  probability: number;
+  window: number;
+}
+
+export interface EventInfo {
+  shockId: string;
+  type: ShockType;
+  target: string;
+  firmIds: FirmId[];
+  phase: 'active' | 'ending' | 'delayed' | 'resolved';
+  /** First affected week. */
+  start: number;
+  /** Size of the disturbance as observed (share of capacity, cost or demand). */
+  intensity: number;
+  severity: Severity;
+  /** Announced repair bill and minimum repair time (failures). */
+  repair?: { cost: Cents; weeks: number };
+}
+
+/** An event in progress, as every investor knows it. */
+export interface ActiveEvent extends Omit<EventInfo, 'phase'> {
+  endingAnnounced: boolean;
+  delayed: boolean;
+}
+
+/** Engine-only: an event that has been set in motion. Investors never see this. */
+export interface Shock {
+  id: string;
+  type: ShockType;
+  target: string;
+  firmIds: FirmId[];
+  created: number;
+  /** First affected production week. */
+  start: number;
+  intensity: number;
+  severity: Severity;
+  ramp: number;
+  plateau: number;
+  decay: number;
+  cause: string;
+  active: boolean;
+  /** Failures: restored only once the bill is paid and the minimum time has passed. */
+  repair?: { cost: Cents; paid: Cents; weeks: number; delayed: boolean };
+  /** Failures: the weekly hazard when it was set in motion. */
+  hazard?: number;
+  announcedEnding?: boolean;
+}
+
+export interface WorldState {
+  cycle: {
+    phase: CyclePhase;
+    weeks: number;
+    index: { households: number; external: number };
+    /** The latest assessment investors have seen. */
+    published: { phase: CyclePhase; week: number };
+    /** Phase change waiting to be published. */
+    publish?: { phase: CyclePhase; week: number };
+  };
+  shocks: Shock[];
+  /** Last affected week per event type and target, for cooldowns. */
+  lastEnd: Record<string, number>;
+  quietUntil: number;
+  lastSystemic: number;
+  /** Output of the opening week, the yardstick of the cycle model. */
+  baseline: { ebitda: Cents; householdCash: Cents };
 }
 
 export type Order =
@@ -217,6 +325,8 @@ export interface DecisionRecord {
   order: Order;
   /** Explanation produced by the decision maker (AI only). */
   reason?: string;
+  /** Why a management decision was not carried out. */
+  cancelled?: string;
   /** Shares actually transferred (may be lower than requested when rationed). */
   filledShares?: number;
   amount?: Cents;
@@ -316,4 +426,6 @@ export interface GameState {
   decisions: DecisionRecord[];
   wealthHistory: WealthSnapshot[];
   aiMemory: Partial<Record<InvestorId, AiMemory>>;
+  /** Hidden state of the living economy; absent in games without dynamic events. */
+  world?: WorldState;
 }

@@ -132,6 +132,24 @@ describe('settlement', () => {
     expect(fills[0].shares).toBe(fills[1].shares);
     expect(total(s.shares.nord)).toBe(100);
   });
+
+  it('never asks the market fund for more than it has, whatever its cash', () => {
+    // Smaller blocks fetch a better unit price, so scaling by shares alone overshoots (a crash up to 0.1.1).
+    for (let cash = 0; cash <= 30_000_000; cash += 137_000) {
+      const s = newGame();
+      s.shares.nord = { marketFund: 20, player: 40, kane: 40 };
+      s.accounts.government += s.accounts.marketFund - cash;
+      s.accounts.marketFund = cash;
+      s.openingAccounts = { ...s.accounts };
+      s.checkpoint = { ...s.accounts };
+      settleTrades(s, [
+        { investorId: 'player', order: sell('nord', 40) },
+        { investorId: 'kane', order: sell('nord', 33) },
+      ]);
+      expect(s.accounts.marketFund).toBeGreaterThanOrEqual(0);
+      expect(total(s.shares.nord)).toBe(100);
+    }
+  });
 });
 
 describe('control', () => {

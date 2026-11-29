@@ -2,7 +2,7 @@
 
 ```
 src/engine/   czysty TypeScript (strict), bez React, DOM, I/O i Math.random
-  config/       world (kto istnieje), balance (typ i 0.1.0), bal01, versions (rejestr), scenarios
+  config/       world (kto istnieje), balance (typ i 0.1.0), bal01, dom01, dynamics, versions, scenarios
   types.ts      typy domeny i stan gry
   random.ts     losowość bez stanu        math.ts       przenośne exp/ln
   resources.ts  stałoprzecinkowe ilości, podziały
@@ -12,7 +12,9 @@ src/engine/   czysty TypeScript (strict), bez React, DOM, I/O i Math.random
   market.ts     ceny towarów              valuation.ts  wycena spółek
   exchange.ts   giełda                    orders.ts     walidacja zleceń (wspólna)
   ownership.ts  kontrola                  dividends.ts  dywidendy
-  events.ts     wydarzenia                intelligence.ts przyczyny i wiadomości
+  events.ts     wydarzenia skryptowane    intelligence.ts przyczyny i wiadomości
+  domino/       world (stan i harmonogram zdarzeń), hazard (ryzyko awarii),
+                bulletins (wiadomości), outlook (publiczne założenia do prognoz)
   forecast.ts   projekcja „co, jeśli”     view.ts       publiczny widok
   ai/           przekonania, osobowości, decyzje
   scoring.ts    majątek i ranking         summary.ts    analiza rozgrywki
@@ -29,8 +31,15 @@ tests/        unit, integration, e2e, fixtures
 ## Wersje balansu
 
 Silnik nie ma globalnych parametrów: funkcje dostają `Balance`, a stan gry pamięta `balanceVersion`.
-Laboratorium rejestruje własne konfiguracje w locie. Zapis w schemacie 1 (gra 0.1.0) jest migrowany do 2 i gra
-dalej na `0.1.0`; test dowodzi, że przebieg jest identyczny co do centa.
+Laboratorium rejestruje własne konfiguracje w locie. Aktualny schemat zapisu to 3. Zapisy z 0.1.0 i 0.1.1 są
+migrowane i grają dalej na swoich konfiguracjach, bez `state.world`; testy dowodzą, że przebieg jest identyczny
+co do centa. Nieopublikowane stany pośrednie 0.1.2 nie są wspierane.
+
+## Silnik i informacja
+
+`state.world` zna przyszłość (zdarzenia jeszcze nierozpoczęte, ich siłę i czas). `publicView` przekazuje tylko
+zdarzenia rozpoczęte w rozliczonym tygodniu, ogłoszoną fazę koniunktury i wiadomości. UI pokazuje graczowi
+wyłącznie dane z tego widoku; testy sprawdzają, że usunięcie ukrytych zdarzeń nie zmienia widoku ani decyzji AI.
 
 ## Przepływ
 
@@ -40,7 +49,7 @@ modyfikowany. UI trzyma `{ state, pending }`, waliduje zlecenia tą samą funkcj
 ## Gwarancje
 
 - **Determinizm:** ten sam seed i zlecenia → ten sam `hashState`.
-- **Izolacja AI:** `decide(PublicView, …)`; test zmienia przyszłe wydarzenie i sprawdza, że decyzje się nie zmieniają.
+- **Izolacja AI:** `decide(PublicView, …)`; testy zmieniają przyszłe wydarzenia i sprawdzają, że decyzje się nie zmieniają.
 - **Brak podwójnego rozliczenia:** `expectedTurn` + blokada w UI + modal raportu.
 - **Zapis:** wersja schematu i balansu, suma kontrolna, niezmienniki przy wczytaniu.
 

@@ -23,6 +23,9 @@ export function WeekReport({ onClose }: { onClose: () => void }) {
     .filter((t) => t.turn === week && t.reason === 'circulation' && t.from === 'player')
     .reduce((sum, t) => sum + t.amount, 0);
   const cost = tradingCost(game, 'player', week);
+  const repairs = game.ledger.filter(
+    (t) => t.turn === week && t.reason === 'repair' && (game.shares[t.firmId!].player ?? 0) > 0,
+  );
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
 
@@ -51,6 +54,12 @@ export function WeekReport({ onClose }: { onClose: () => void }) {
             pakietu liczą się przy kupnie i jeszcze raz w wycenie sprzedaży. Zwraca się dopiero z zysków spółki.
           </p>
         )}
+        {repairs.length > 0 && (
+          <p className="muted">
+            Naprawy opłacone przez spółki, w których masz udziały:{' '}
+            {repairs.map((t) => `${firmName(t.firmId!)} ${money(t.amount)}`).join(', ')}.
+          </p>
+        )}
         {levy > 0 && (
           <p className="muted">
             Danina od bezczynnej gotówki: <b className="down">−{money(levy)}</b>. Gotówka ponad próg wraca co tydzień
@@ -64,6 +73,7 @@ export function WeekReport({ onClose }: { onClose: () => void }) {
               {mine.map((d, i) => (
                 <li key={i}>
                   {orderLabel(d.order)}
+                  {d.cancelled && <b className="down" data-testid="cancelled-order"> — ANULOWANE: {d.cancelled.toLowerCase()}</b>}
                   {d.order.type !== 'policy' && (
                     <> — zrealizowano {d.filledShares} ud. za {money(d.amount ?? 0)}
                       {(d.filledShares ?? 0) < d.order.shares && <b className="down"> (mniej niż w zleceniu: rywale chcieli tych samych udziałów)</b>}

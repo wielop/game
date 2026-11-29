@@ -13,7 +13,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { runScenario } from '../../src/engine/turn';
-import { playerOrders, STRATEGIES } from '../strategies';
+import { LIVING_STRATEGIES, playerOrders, STRATEGIES } from '../strategies';
 import { register } from './configs';
 import { record, type GameRecord } from './metrics';
 import { renderReport } from './report';
@@ -28,6 +28,7 @@ export interface Job {
   turns: number;
   seeds: number;
   prefix: string;
+  scenario: string;
 }
 
 if (args[0] === '--worker') {
@@ -35,19 +36,24 @@ if (args[0] === '--worker') {
   const balanceVersion = register(job.config);
   const records: GameRecord[] = Array.from({ length: job.seeds }, (_, i) =>
     record(
-      runScenario({ scenarioId: 'energy-crisis', seed: `${job.prefix}-${i}`, balanceVersion, turns: job.turns }, playerOrders(job.strategy)),
+      runScenario({ scenarioId: job.scenario, seed: `${job.prefix}-${i}`, balanceVersion, turns: job.turns }, playerOrders(job.strategy)),
     ),
   );
   process.stdout.write(JSON.stringify(records));
 } else {
   const configs = [...(options('configs')[0]?.split(',') ?? []), ...options('config')];
   if (configs.length === 0) configs.push('0.1.0');
-  const strategies = options('strategies')[0]?.split(',') ?? Object.keys(STRATEGIES);
+  const scenario = option('scenario', 'energy-crisis');
+  const strategies =
+    options('strategies')[0]?.split(',') ??
+    Object.keys(STRATEGIES).filter((s) => scenario === 'living-economy' || !(s in LIVING_STRATEGIES));
   const turns = Number(option('turns', '12'));
   const seeds = Number(option('seeds', '100'));
   const prefix = option('prefix', 'balance');
   const name = option('name', 'latest');
-  const jobs: Job[] = configs.flatMap((config) => strategies.map((strategy) => ({ config, strategy, turns, seeds, prefix })));
+  const jobs: Job[] = configs.flatMap((config) =>
+    strategies.map((strategy) => ({ config, strategy, turns, seeds, prefix, scenario })),
+  );
   const results: Record<string, Record<string, GameRecord[]>> = {};
   const started = performance.now();
   let next = 0;
@@ -71,7 +77,7 @@ if (args[0] === '--worker') {
     }),
   );
   const labels = configs.map((c) => c.split('=')[0]);
-  const header = `Kryzys energetyczny, ${turns} tygodni, ${seeds} seedów „${prefix}-*”, ${jobs.length * seeds} gier, ${((performance.now() - started) / 1000).toFixed(0)} s.`;
+  const header = `Scenariusz ${scenario}, ${turns} tygodni, ${seeds} seedów „${prefix}-*”, ${jobs.length * seeds} gier, ${((performance.now() - started) / 1000).toFixed(0)} s.`;
   const report = renderReport(header, labels, strategies, results);
   const directory = new URL('../../reports/lab/', import.meta.url);
   mkdirSync(directory, { recursive: true });

@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { investorAttribution } from '../../src/engine/analysis';
 import { BAL01 } from '../../src/engine/config/bal01';
 import { CLASSIC } from '../../src/engine/config/balance';
+import { DOM01 } from '../../src/engine/config/dom01';
 import { DEFAULT_BALANCE_VERSION } from '../../src/engine/config/versions';
 import { FIRMS } from '../../src/engine/config/world';
 import { checkInvariants } from '../../src/engine/invariants';
@@ -51,8 +52,8 @@ describe('career', () => {
     }
   }, 120_000);
 
-  it('is the default kind of new game under BAL-01 and never ends', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe(BAL01.version);
+  it('is the default kind of new game and never ends', () => {
+    expect(DEFAULT_BALANCE_VERSION).toBe(DOM01.version);
     expect(state.turns).toBeNull();
     expect(state.status).toBe('playing');
     expect(state.turn).toBe(WEEKS + 1);

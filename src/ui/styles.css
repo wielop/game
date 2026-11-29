@@ -194,6 +194,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
 .column-label { fill: var(--muted); font: 600 13px var(--display); text-transform: uppercase; letter-spacing: 0.1em; }
 .node { cursor: pointer; }
 .node rect:first-child { fill: var(--panel-2); stroke: var(--line-strong); stroke-width: 1; }
+.node.warned rect:first-child { stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 5 3; }
 .node.trouble rect:first-child { stroke: var(--down); stroke-width: 2; }
 .node.gain rect:first-child { stroke: var(--up); stroke-width: 2; }
 .node.selected rect:first-child { stroke: var(--gold); stroke-width: 2.5; fill: #222c42; }
@@ -269,3 +270,16 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
 .sources .bar i.down { background: var(--down); }
 .sources td:last-child { text-align: right; }
 @media (max-width: 620px) { .sources .bar { display: none; } .sources td:first-child { white-space: normal; } }
+
+/* Living economy */
+.events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.event { border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.event.good { border-left-color: var(--up); }
+.event.bad.event-severe { border-left-color: var(--down); }
+.event p { margin: 4px 0; font-size: 13px; color: #c3cce0; }
+.phase { text-transform: uppercase; letter-spacing: 0.04em; }
+.phase-expansion { color: var(--up); }
+.phase-slowdown { color: var(--warn); }
+.phase-recession { color: var(--down); }
+.phase-recovery { color: #8fc0ff; }
+.alert-firm { margin-right: 10px; }

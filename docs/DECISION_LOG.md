@@ -150,3 +150,21 @@ Stare zapisy 12-tygodniowe kończą się po 12 tygodniach, na swojej konfiguracj
 | D-11 | Danina od gotówki (B-07) — akceptujesz? Alternatywą jest gospodarka, która zamiera. | Zostawić do czasu CAP-01 (kapitał będzie miał gdzie pracować). |
 | D-12 | Decyzja zarządu działa w tygodniu, w którym właściciel sprzedaje pakiet. Zostawić? | Wymagać większości po transakcjach. |
 | D-13 | Po ok. 200 tygodniach inwestorzy mają 100% udziałów i rynek zamiera. | MKT-01: handel między inwestorami i oferty przejęcia. Pilne. |
+
+---
+
+# DOM-01 (0.1.2)
+
+D-12 ✔ rozstrzygnięte: polecenie zarządu wymaga kontroli także po transakcjach. D-11: danina **nie** jest
+akceptowana jako mechanika docelowa — dług projektowy.
+
+| # | Decyzja |
+|---|---|
+| E-01 | Nowa konfiguracja `dom01`; `0.1.0` i `bal01` zamrożone. Zapis w schemacie 3. |
+| E-02 | Domyślna dynamika: wariant standardowy. |
+| E-03 | Naprawa = 0,5 × utracona moc × wartość odtworzeniowa, płatna ratami z gotówki spółki. |
+| E-04 | Rywale oceniają limit produkcji dla normalnych warunków i trzymają go min. 13 tygodni. |
+| E-05 | Kariera ze starszej wersji zostaje na swoich zasadach, w osobnym miejscu zapisu. |
+
+Otwarte: D-14 częstość zdarzeń; D-15 dławienie produkcji przez monopolistę; D-16 następca daniny;
+D-17 wartość sygnałów; D-09, D-10, D-13 (MKT-01). Szczegóły: `DOM_01_REPORT.md`.

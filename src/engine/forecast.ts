@@ -7,11 +7,12 @@ import { getBalance } from './config/versions';
 import { FIRMS, firmConfig } from './config/world';
 import { firmResult } from './companies';
 import { finalDemand } from './demand';
+import { observedConditions } from './domino/outlook';
 import { cashReserve, dividendPerShare, upkeepBudget } from './dividends';
 import { depreciationOf, firmLevy } from './circulation';
 import { autonomousLevel, capacityFactor, FULL_CONDITION, maintenanceStep, replacementValue } from './maintenance';
 import { marketPressure, nextQuote, safetyStock } from './market';
-import { solveProduction, type SectorFlow } from './production';
+import { solveProduction, workingCapital, type SectorFlow } from './production';
 import { toQty } from './resources';
 import { buildSnapshot } from './snapshot';
 import {
@@ -27,9 +28,15 @@ import { valueFirm } from './valuation';
 import type { PublicView } from './view';
 
 export interface ShockAssumption {
-  firmId: FirmId;
+  firmId?: FirmId;
+  /** Several companies, for sector-wide assumptions. */
+  firms?: FirmId[];
   /** Share of capacity lost, 0..1. */
-  capacityLoss: number;
+  capacityLoss?: number;
+  /** Multipliers of end demand per `buyer:sector`. */
+  demand?: Partial<Record<string, number>>;
+  /** Multiplier of the labour cost of the companies. */
+  wageFactor?: number;
   /** Weeks from now: 0 = the week being decided. */
   startIn: number;
   duration: number;
@@ -56,6 +63,11 @@ export interface ForecastOptions {
   horizon: number;
   shocks?: ShockAssumption[];
   policies?: Record<FirmId, FirmPolicy>;
+  /**
+   * Living economy: 'normal' ignores what is going on today (events, demand), for
+   * lasting decisions that must not swing with every disturbance.
+   */
+  conditions?: 'observed' | 'normal';
 }
 
 export function forecast(view: PublicView, options: ForecastOptions): Forecast {
@@ -78,6 +90,11 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
     series[f.id] = { ebitda: [], output: [] };
   }
   const sectors: Forecast['sectors'] = [];
+  // In the living economy the projection starts from the conditions observed today.
+  const observed =
+    view.events && options.conditions !== 'normal' ? observedConditions(balance, view) : undefined;
+  const shocks = [...(observed?.shocks ?? []), ...(options.shocks ?? [])];
+  const concerns = (shock: ShockAssumption, id: FirmId) => shock.firmId === id || shock.firms?.includes(id) === true;
   const last = view.sectorReports[view.sectorReports.length - 1];
   let expected: Partial<BySector<Qty>> | undefined = last
     ? (Object.fromEntries(SECTOR_IDS.map((s) => [s, last[s].desired])) as BySector<Qty>)
@@ -85,14 +102,22 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
 
   for (let week = 0; week < options.horizon; week++) {
     const capacity: Record<FirmId, Qty> = {};
+    const running = shocks.filter((s) => week >= s.startIn && week < s.startIn + s.duration);
+    const wageFactor: Partial<Record<FirmId, number>> = {};
+    const demandFactors: Partial<Record<string, number>> = { ...observed?.demand };
+    for (const shock of running) {
+      for (const [key, factor] of Object.entries(shock.demand ?? {})) {
+        demandFactors[key] = (demandFactors[key] ?? 1) * factor!;
+      }
+    }
     for (const firm of firms) {
       let units = toQty(firmConfig(firm.id).capacity);
       const factor = capacityFactor(balance, firm.condition);
       if (factor < FULL_CONDITION) units = Math.floor((units * factor) / FULL_CONDITION);
-      for (const shock of options.shocks ?? []) {
-        if (shock.firmId === firm.id && week >= shock.startIn && week < shock.startIn + shock.duration) {
-          units = Math.round(units * (1 - shock.capacityLoss));
-        }
+      for (const shock of running) {
+        if (!concerns(shock, firm.id)) continue;
+        if (shock.capacityLoss) units = Math.round(units * (1 - shock.capacityLoss));
+        if (shock.wageFactor) wageFactor[firm.id] = (wageFactor[firm.id] ?? 1) * shock.wageFactor;
       }
       capacity[firm.id] = Math.floor((units * firm.policy.outputLimitPct) / 100);
     }
@@ -104,7 +129,14 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
         accounts,
         prices,
         capacity,
-        demand: finalDemand(balance, prices, { elasticityEnabled: view.rules.elasticityEnabled, demandNoise: 0 }),
+        demand: finalDemand(
+          balance,
+          prices,
+          { elasticityEnabled: view.rules.elasticityEnabled, demandNoise: 0 },
+          undefined,
+          demandFactors,
+        ),
+        wageFactor,
         storageEnabled: view.rules.storageEnabled,
       }),
     );
@@ -121,6 +153,14 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
       accounts.external += upkeepAndRent;
       firm.inventory = result.inventory;
       firm.arrears += plan.fixedUnpaid + plan.storageUnpaid - plan.arrearsPaid;
+      const instalment = observed?.instalments[firm.id];
+      if (instalment && (firm.repairDue ?? 0) > 0) {
+        const keep = workingCapital(balance, firmConfig(firm.id).sector, capacity[firm.id], prices);
+        const paid = Math.min(firm.repairDue!, instalment, Math.max(0, accounts[firm.id] - keep));
+        accounts[firm.id] -= paid;
+        accounts.external += paid;
+        firm.repairDue! -= paid;
+      }
       const level = firm.controller
         ? firm.policy.maintenance
         : autonomousLevel(balance, firm.condition, accounts[firm.id], cashReserve(balance, firm.id, prices));
@@ -143,7 +183,8 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
       series[firm.id].output.push(plan.output);
       if (view.rules.dividendsEnabled) {
         const policy = firm.controller ? firm.policy.dividend : 'standard';
-        const perShare = dividendPerShare(balance, firm.id, accounts[firm.id], firm.arrears, prices, policy);
+        const owed = firm.arrears + (firm.repairDue ?? 0);
+        const perShare = dividendPerShare(balance, firm.id, accounts[firm.id], owed, prices, policy);
         dividends[firm.id] += perShare;
         accounts[firm.id] -= perShare * balance.market.sharesPerFirm;
       }

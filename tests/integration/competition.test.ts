@@ -17,7 +17,8 @@ const sector = world.firm(FIRM).sector;
 const STEEL = 'nova';
 
 function owned(seed = 'market', firms = [FIRM]): GameState {
-  const s = createGame({ scenarioId: CAREER_SCENARIO, seed, turns: null });
+  // Pinned: from WORLD-02 the board overrides a policy unless its area is taken over.
+  const s = createGame({ scenarioId: CAREER_SCENARIO, seed, turns: null, balanceVersion: 'corp02' });
   for (const id of firms) {
     s.shares[id] = { player: 100 };
     s.firms[id].controller = 'player';
@@ -78,7 +79,7 @@ describe('choosing a supplier', () => {
 
 describe('competing companies', () => {
   it('are the default and leave published balances alone', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe('corp02');
+    expect(DEFAULT_BALANCE_VERSION).toBe('world02');
     expect(getBalance('eco13').competition).toBeUndefined();
     const s = owned();
     expect(checkOrders(s, 'player', [policy('manual')]).ok).toBe(false);

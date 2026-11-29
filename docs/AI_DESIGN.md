@@ -98,6 +98,15 @@ mocach i dostawy z własnych spółek; Crowe i Lindqvist — poprawa marży i na
 marża i niezawodni dostawcy; pozostali reagują na obciążenie. Przy stratach lub braku gotówki każdy wraca do cen
 automatycznych. Korzystają tylko z publicznych danych; nie planują wielu tur naprzód.
 
+## Przejęcia, nowe spółki i rynek pierwotny (WORLD-02)
+
+- Odpowiadają na wezwania ogłoszone tydzień wcześniej (cały pakiet, połowa przy cenie blisko oczekiwań, odmowa) i
+  sami ogłaszają wezwanie, gdy mają znaczący pakiet i szukają kontroli.
+- Zakładają spółki (po jednym inwestorze rozważającym w tygodniu), dołączają do rund, zapisują się na emisje warte
+  ceny, dopłacają do budów albo je porzucają, wprowadzają dochodowe spółki prywatne na giełdę i emitują udziały, gdy
+  spółce brakuje gotówki na inwestycje. Warunki: `engine/ai/enterprise.ts`.
+- Te same ceny, zlecenia i walidacja co gracz; tylko dane publiczne.
+
 ## Znane słabości
 
 - Prognoza zakłada, że inni nic nie zrobią; rywale nie modelują się nawzajem.

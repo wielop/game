@@ -1,5 +1,9 @@
 # Świat gry (WORLD-01, 0.1.5)
 
+> **WORLD-02 (0.1.8, `world02`)**: lista spółek rośnie w trakcie kariery. `WorldDefinition` opisuje tylko start;
+> `GameState.companies` i `ventures` to rejestr kariery, a `balanceOf(stan)` składa z nich świat. Zakładanie:
+> `COMPANY_FOUNDATION_DESIGN.md`; udziały i emisje: `PRIMARY_MARKET_DESIGN.md`.
+
 ## Definicja świata i stan
 
 `WorldDefinition` (`engine/config/worldTypes.ts`) to niezmienny opis: identyfikator, wersja, sektory, spółki (moce i

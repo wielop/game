@@ -2,10 +2,12 @@
  * How a computer investor values shares, trades and negotiates. Everything comes
  * from the public view; character changes the judgement, not the information.
  */
+import { planEnterprise } from '../ai/enterprise';
 import type { Assessment } from '../ai/decide';
+import { controlNeeded, shareScale, sharesOf } from '../shares';
 import { hashString } from '../random';
 import { PERSONALITIES, type AiInvestorId, type Personality } from '../ai/personalities';
-import { getBalance } from '../config/versions';
+import { balanceOf } from '../config/versions';
 import { firmConfig, worldOf } from '../config/world';
 import { holding } from '../exchange';
 import { checkOrders } from '../orders';
@@ -25,8 +27,22 @@ const percent = (v: number) => `${v >= 0 ? '+' : ''}${Math.round(v * 100)}%`;
 
 const valueOfFirm = (view: PublicView, id: FirmId) => view.valuationHistory[view.valuationHistory.length - 1][id].price;
 
+/** A view never changes, so each investor's worth is added up once per view. */
+const worths = new WeakMap<PublicView, Map<InvestorId, Cents>>();
+
 export function netWorth(view: PublicView, investorId: InvestorId): Cents {
-  return (view.accounts[investorId] ?? 0) + sum(Object.keys(view.firms).map((id) => holding(view, id, investorId) * valueOfFirm(view, id)));
+  let known = worths.get(view);
+  if (!known) worths.set(view, (known = new Map()));
+  let worth = known.get(investorId);
+  if (worth === undefined) {
+    worth = view.accounts[investorId] ?? 0;
+    for (const id in view.firms) {
+      const shares = holding(view, id, investorId);
+      if (shares !== 0) worth += shares * valueOfFirm(view, id);
+    }
+    known.set(investorId, worth);
+  }
+  return worth;
 }
 
 /** Expected return of each company relative to the typical one, bounded. */
@@ -59,10 +75,12 @@ export function planMarket(
   taken: { order: Order; reason: string }[],
 ): { order: Order; reason: string }[] {
   const p = PERSONALITIES[investorId as AiInvestorId];
-  const balance = getBalance(view.balanceVersion);
+  const balance = balanceOf(view);
   const rules = balance.exchange!;
-  const threshold = balance.market.controlThreshold;
   const wealth = Math.max(1, netWorth(view, investorId));
+  // Companies differ in shares in existence: control and block sizes follow them.
+  const controlOf = (id: FirmId) => controlNeeded(balance, view.firms[id]);
+  const scaled = (id: FirmId, shares: number) => Math.round(shares * shareScale(balance, view.firms[id]));
   const cash = view.accounts[investorId];
   const reserve = wealth * (next.mode === 'defensive' ? p.defensiveReserve : p.reserve);
   const rel = relativeOutlook(assessment);
@@ -76,6 +94,22 @@ export function planMarket(
   const mine = (id: FirmId) => holding(view, id, investorId);
   const recently = (record: Record<FirmId, number>, id: FirmId, weeks: number) => view.turn - (record[id] ?? -99) <= weeks;
 
+  if (balance.ventures) {
+    // Answers to bids announced last week, judged like a block offer for the whole holding.
+    for (const tender of view.tenders ?? []) {
+      if (tender.status !== 'open' || tender.made >= view.turn || tender.bidder === investorId) continue;
+      if (tender.holders && !tender.holders.includes(investorId)) continue;
+      const owned = mine(tender.firmId);
+      if (owned === 0 || trading.has(tender.firmId)) continue;
+      const answer = answerOffer(view, { from: tender.bidder, to: investorId, firmId: tender.firmId, side: 'buy', shares: owned, price: tender.price } as StandingOffer, assessment);
+      // A price near what it asks tempts it to part with half.
+      const shares = answer.decision === 'accept' ? owned : answer.decision === 'counter' && answer.price && tender.price >= 0.94 * answer.price ? Math.ceil(owned / 2) : 0;
+      if (shares === 0) continue;
+      const order: Order = { type: 'tender-reply', firmId: tender.firmId, tenderId: tender.id, shares };
+      if (add(order, `Odpowiada na wezwanie: sprzedaje ${shares} ud. ${firmConfig(tender.firmId).name} po ${money(tender.price)}.`)) trading.add(tender.firmId);
+    }
+  }
+
   // One block offer at most: the controller-to-be buys the missing part, the hunter buys from the cash-strapped.
   const offerTargets = worldOf(balance).firms.flatMap((f) => {
     const value = valueOfFirm(view, f.id);
@@ -84,17 +118,18 @@ export function planMarket(
       .filter((other) => other !== investorId)
       .flatMap((other) => {
         const theirs = holding(view, f.id, other);
-        const need = threshold - mine(f.id);
+        const need = controlOf(f.id) - mine(f.id);
         const wanted = p.anyTarget || p.preferredSectors.includes(f.sector);
-        if (p.seeksControl && wanted && mine(f.id) >= (p.offerFrom ?? 28) && need > 0 && theirs >= need) {
+        // Where bids to all shareholders exist, control is sought through them (below).
+        if (!balance.ventures && p.seeksControl && wanted && mine(f.id) >= (p.offerFrom ?? 28) && need > 0 && theirs >= need) {
           const premium = p.offerPremium ?? 1.2;
           const price = Math.round(value * premium);
           return [{ firmId: f.id, other, shares: need, price, rank: 2, why: `Brakuje mu ${need} udziałów do kontroli; oferuje premię ${Math.round((premium - 1) * 100)}%.` }];
         }
         const short = view.accounts[other] < 0.08 * netWorth(view, other);
-        if (p.weights.dip > 0.5 && short && theirs >= 8 && rel[f.id] > 0) {
+        if (p.weights.dip > 0.5 && short && theirs >= scaled(f.id, 8) && rel[f.id] > 0) {
           const price = Math.round(value * 0.96);
-          return [{ firmId: f.id, other, shares: Math.min(15, theirs), price, rank: 1, why: 'Kontrahent ma mało gotówki; proponuje cenę poniżej wyceny.' }];
+          return [{ firmId: f.id, other, shares: Math.min(scaled(f.id, 15), theirs), price, rank: 1, why: 'Kontrahent ma mało gotówki; proponuje cenę poniżej wyceny.' }];
         }
         return [];
       });
@@ -115,7 +150,7 @@ export function planMarket(
       const owned = mine(f.id);
       const value = valueOfFirm(view, f.id);
       const keeps = p.seeksControl && p.preferredSectors.includes(f.sector);
-      if (owned < 10 || value <= 0 || owned >= threshold || keeps || trading.has(f.id)) return [];
+      if (owned < scaled(f.id, 10) || value <= 0 || owned >= controlOf(f.id) || keeps || trading.has(f.id)) return [];
       if (recently(previous.lastBuy, `offer:${f.id}`, OFFER_COOLDOWN) || recently(previous.lastBuy, f.id, 6)) return [];
       const modernised =
         p.weights.dip > 0.5 &&
@@ -128,11 +163,11 @@ export function planMarket(
         .filter((other) => other !== investorId)
         .map((other) => {
           const theirs = holding(view, f.id, other);
-          const wants = theirs >= 20 && theirs < threshold ? 1 : 0;
+          const wants = theirs >= scaled(f.id, 20) && theirs < controlOf(f.id) ? 1 : 0;
           return { other, wants, cash: view.accounts[other] };
         })
         .sort((a, b) => b.wants - a.wants || b.cash - a.cash || a.other.localeCompare(b.other));
-      const shares = Math.min(15, Math.ceil(owned / 2));
+      const shares = Math.min(scaled(f.id, 15), Math.ceil(owned / 2));
       const buyer = buyers.find((b) => b.cash >= shares * price);
       if (!buyer) return [];
       const why = short ? 'potrzebuje gotówki' : modernised ? 'realizuje zysk po modernizacji' : weak ? 'zmienia strategię' : 'zmniejsza zbyt dużą pozycję';
@@ -148,7 +183,33 @@ export function planMarket(
     }
   }
 
-  const promised = sum(decisions.map((d) => (d.order.type === 'offer' && d.order.side === 'buy' ? d.order.shares * d.order.price : 0)));
+  if (balance.ventures) {
+    // One bid at most: a company the investor already owns much of, for the missing control.
+    const targets = worldOf(balance).firms
+      .flatMap((f) => {
+        const owned = mine(f.id);
+        const need = controlOf(f.id) - owned;
+        const value = valueOfFirm(view, f.id);
+        const wanted = p.anyTarget || p.preferredSectors.includes(f.sector);
+        if (!p.seeksControl || !wanted || need <= 0 || value <= 0 || owned < scaled(f.id, p.offerFrom ?? 28) || trading.has(f.id)) return [];
+        if (recently(previous.lastBuy, `tender:${f.id}`, OFFER_COOLDOWN * 2) || view.tenders?.some((t) => t.status === 'open' && t.firmId === f.id)) return [];
+        const price = Math.round(value * (p.offerPremium ?? 1.18));
+        const shares = Math.min(sharesOf(balance, view.firms[f.id]) - owned, need + scaled(f.id, 5));
+        return [{ f, need, shares, price, value }];
+      })
+      .filter((t) => t.shares * t.price <= cash - reserve * 0.5)
+      .sort((a, b) => rel[b.f.id] - rel[a.f.id] || a.f.id.localeCompare(b.f.id));
+    const target = targets[0];
+    if (target) {
+      const order: Order = { type: 'tender', firmId: target.f.id, price: target.price, minShares: target.need, shares: target.shares, requireControl: true };
+      if (add(order, `Ogłasza wezwanie na ${target.shares} ud. ${target.f.name} po ${money(target.price)} (premia ${percent(target.price / target.value - 1)}), by przejąć kontrolę.`)) {
+        next.lastBuy[`tender:${target.f.id}`] = view.turn;
+        trading.add(target.f.id);
+      }
+    }
+  }
+
+  const promised = sum(decisions.map((d) => (d.order.type === 'tender' || (d.order.type === 'offer' && d.order.side === 'buy') ? d.order.shares * d.order.price : 0)));
 
   // Answers to offers addressed to this investor (counter offers included).
   for (const offer of view.market?.offers ?? []) {
@@ -169,11 +230,11 @@ export function planMarket(
     if (owned === 0 || value <= 0 || trading.has(id) || recently(previous.lastBuy, id, 3)) continue;
     const outlook = assessment.outlook[id];
     const overweight = (owned * value) / wealth > p.maxPosition;
-    const controls = owned >= threshold;
+    const controls = owned >= controlOf(id);
     const keeps = p.seeksControl && p.preferredSectors.includes(firmConfig(id).sector);
     const bad = rel[id] < (p.exitBelow ?? -0.08) || outlook.expected < p.hurdle;
     if ((bad && !keeps) || (overweight && !p.seeksControl) || (cashShort && rel[id] < 0 && !controls)) {
-      const shares = Math.max(1, Math.min(15, Math.ceil(owned / (bad ? 2 : 4))));
+      const shares = Math.max(1, Math.min(scaled(id, 15), Math.ceil(owned / (bad ? 2 : 4))));
       const limit = Math.round(value * (0.97 + Math.max(0, rel[id])));
       if (add({ type: 'sell', firmId: id, shares, limit }, `Sprzedaje do ${shares} ud. ${name} od ${money(limit)}: ${bad ? `słabsze perspektywy (${percent(outlook.expected)})` : overweight ? 'za duża pozycja' : 'potrzebuje gotówki'}.`)) {
         next.lastSell[id] = view.turn;
@@ -181,12 +242,18 @@ export function planMarket(
       }
     } else if (!controls && !keeps && holding(view, id, 'marketFund') < rules.fund.askSize) {
       // Willing to sell, but only at a premium; nobody has to take it.
-      const shares = Math.max(1, Math.min(6, Math.ceil(owned / 5)));
+      const shares = Math.max(1, Math.min(scaled(id, 6), Math.ceil(owned / 5)));
       const limit = Math.round(value * (1 + KEEP_PREMIUM + Math.max(0, rel[id])));
       if (add({ type: 'sell', firmId: id, shares, limit }, `Gotów sprzedać ${shares} ud. ${name}, ale nie taniej niż ${money(limit)}.`)) trading.add(id);
     }
   }
 
+  // WORLD-02: new companies, founding rounds and share offerings compete for the same money.
+  const enterprise = planEnterprise(
+    view, investorId, p,
+    Math.max(0, cash - reserve - sum(decisions.map((d) => (d.order.type === 'tender' || (d.order.type === 'offer' && d.order.side === 'buy') ? d.order.shares * d.order.price : 0)))),
+    add,
+  );
   // Purchases: the most attractive first, while spare cash lasts.
   const accepted = sum(
     decisions.map((d) => {
@@ -196,7 +263,7 @@ export function planMarket(
       return offer.side === 'sell' ? offer.shares * offer.price : 0;
     }),
   );
-  let budget = Math.max(0, cash - reserve - promised - accepted);
+  let budget = Math.max(0, cash - reserve - promised - accepted - enterprise);
   // Money piling up makes any reasonable return worth paying a little more for.
   const eager = cash > Math.max(2 * reserve, 0.2 * wealth) ? 0.04 : 0;
   // Nobody follows everything: a competitor looks at its own watch list first.
@@ -219,8 +286,8 @@ export function planMarket(
     const limit = Math.round(f.value * (1 + Math.min(f.premium, 0.14)));
     const room = Math.floor((p.maxPosition * wealth - mine(f.id) * f.value) / limit);
     const control = p.seeksControl && p.preferredSectors.includes(f.sector);
-    const wanted = control ? 20 : 12;
-    const shares = Math.min(wanted, Math.floor(budget / limit), Math.max(0, room), balance.market.sharesPerFirm - mine(f.id));
+    const wanted = scaled(f.id, control ? 20 : 12);
+    const shares = Math.min(wanted, Math.floor(budget / limit), Math.max(0, room), sharesOf(balance, view.firms[f.id]) - mine(f.id));
     if (shares < 1) continue;
     const reason = `Chce kupić ${shares} ud. ${f.name} do ${money(limit)} (wycena ${money(f.value)}, perspektywa ${percent(assessment.outlook[f.id].expected)}).`;
     if (add({ type: 'buy', firmId: f.id, shares, limit }, reason)) {
@@ -239,8 +306,8 @@ export function planMarket(
 export function answerOffer(view: PublicView, offer: StandingOffer, assessment: Assessment): Answer {
   const recipient = offer.to as InvestorId;
   const p = PERSONALITIES[recipient as AiInvestorId];
-  const balance = getBalance(view.balanceVersion);
-  const threshold = balance.market.controlThreshold;
+  const balance = balanceOf(view);
+  const threshold = controlNeeded(balance, view.firms[offer.firmId]);
   const id = offer.firmId;
   const value = valueOfFirm(view, id);
   const rel = relativeOutlook(assessment)[id];
@@ -256,7 +323,7 @@ export function answerOffer(view: PublicView, offer: StandingOffer, assessment: 
     if (owned >= threshold && owned - offer.shares < threshold) {
       premium += p.seeksControl ? 0.45 : 0.25;
       reasons.push('oddałby kontrolę');
-    } else if (p.seeksControl && p.preferredSectors.includes(sector) && owned >= 25) {
+    } else if (p.seeksControl && p.preferredSectors.includes(sector) && owned >= 25 * shareScale(balance, view.firms[id])) {
       premium += 0.15;
       reasons.push('pakiet jest dla niego strategiczny');
     }

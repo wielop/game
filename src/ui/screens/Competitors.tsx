@@ -1,3 +1,4 @@
+import { controlNeeded } from '../../engine/shares';
 import { useState } from 'react';
 import { PERSONALITIES, type AiInvestorId } from '../../engine/ai/personalities';
 
@@ -52,7 +53,7 @@ export function Competitors() {
             .filter((f) => game.shares[f.id][id])
             .map((f) => ({ ...f, shares: game.shares[f.id][id] }))
             .sort((a, b) => b.shares - a.shares);
-          const controlled = holdings.filter((h) => h.shares >= rules.market.controlThreshold);
+          const controlled = holdings.filter((h) => h.shares >= controlNeeded(rules, game.firms[h.id]));
           const decisions = game.decisions.filter((d) => d.investorId === id && d.status !== 'unfilled' && (all || d.turn >= game.turn - 2)).reverse().slice(0, all ? 80 : 6);
           return (
             <details key={id} className="panel rival" open={index < 3}>
@@ -65,7 +66,7 @@ export function Competitors() {
               <p>Kontroluje: <b data-testid={`controlled-${id}`}>{controlled.length ? controlled.map((h) => h.name).join(', ') : 'żadnej spółki'}</b></p>
               <h3>Publiczny portfel ({holdings.length} spółek)</h3>
               {holdings.length === 0 ? <p className="muted">Brak udziałów.</p> : (
-                <ul className="plain holdings">{(all ? holdings : holdings.slice(0, 6)).map((h) => <li key={h.id}><FirmLink firmId={h.id} /> <b className={`num ${h.shares >= rules.market.controlThreshold ? 'gold' : ''}`}>{h.shares}{h.shares >= rules.market.controlThreshold ? ' ◆ kontrola' : ''}</b></li>)}</ul>
+                <ul className="plain holdings">{(all ? holdings : holdings.slice(0, 6)).map((h) => <li key={h.id}><FirmLink firmId={h.id} /> <b className={`num ${h.shares >= controlNeeded(rules, game.firms[h.id]) ? 'gold' : ''}`}>{h.shares}{h.shares >= controlNeeded(rules, game.firms[h.id]) ? ' ◆ kontrola' : ''}</b></li>)}</ul>
               )}
               <h3>Decyzje {all ? (game.historyWeeks ? 'z ostatniego roku' : 'od początku') : 'z dwóch ostatnich tygodni'}</h3>
               {decisions.length === 0 ? <p className="muted">Jeszcze nic.</p> : (

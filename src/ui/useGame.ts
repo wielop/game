@@ -42,9 +42,15 @@ export function freeSlot(data: SaveData, kept: KeptSave[]): string | undefined {
 const slotOf = (o: Order): string =>
   o.type === 'offer'
     ? `offer:${o.firmId}:${o.counterparty}`
-    : o.type === 'reply'
+    : o.type === 'offering' || o.type === 'subscribe'
+      ? o.type === 'offering' ? `offering:${o.firmId}` : `subscribe:${o.offeringId}`
+      : o.type === 'found' || o.type === 'join' || o.type === 'venture'
+      ? `venture:${o.firmId}`
+      : o.type === 'reply'
       ? `reply:${o.offerId}`
-      : `${o.type === 'policy' ? 'policy' : o.type === 'project' || o.type === 'project-control' ? 'project' : 'trade'}:${o.firmId}`;
+      : o.type === 'tender' || o.type === 'tender-reply'
+        ? o.type === 'tender' ? `tender:${o.firmId}` : `tender-reply:${o.tenderId}`
+        : `${o.type === 'policy' ? 'policy' : o.type === 'project' || o.type === 'project-control' ? 'project' : 'trade'}:${o.firmId}`;
 
 export const sameSlot = (a: Order, b: Order): boolean => slotOf(a) === slotOf(b);
 

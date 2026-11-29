@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { worldOf } from '../engine/config/world';
-import { getBalance } from '../engine/config/versions';
+import { balanceOf } from '../engine/config/versions';
 import { investorWealth, ranking, scoreOf } from '../engine/scoring';
 
 import { Delta, Stat } from './components/common';
@@ -11,6 +11,7 @@ import { money, percent, SECTOR_COLORS, sectorName } from './format';
 import { CapitalMarket } from './screens/CapitalMarket';
 import { Company } from './screens/Company';
 import { Competitors } from './screens/Competitors';
+import { Business } from './screens/Business';
 import { Competition } from './screens/Competition';
 import { Economy } from './screens/Economy';
 import { EconomicNetwork } from './screens/EconomicNetwork';
@@ -28,6 +29,7 @@ const NAV: { id: ScreenId; label: string }[] = [
   { id: 'empire', label: 'Moje imperium' },
   { id: 'market', label: 'Rynek' },
   { id: 'company', label: 'Spółki' },
+  { id: 'business', label: 'Rozwój biznesu' },
   { id: 'competition', label: 'Konkurencja' },
   { id: 'economy', label: 'Gospodarka' },
   { id: 'map', label: 'Mapa' },
@@ -41,6 +43,7 @@ const HELP: Record<ScreenId, string> = {
   empire: 'Spółki, które kontrolujesz: ich gotówka, projekty i pilne sprawy. Poniżej ustawiasz politykę i zlecasz inwestycje — analiza pokazuje scenariusze, nie gwarancje.',
   market: 'Zlecenia mają limit ceny i rozliczają się w jednej aukcji na koniec tygodnia. Możesz też złożyć ofertę pakietową wybranemu inwestorowi. „Wycena” to szacunek, „kurs” to cena rzeczywistych transakcji.',
   company: 'Raport jednej spółki: właściciele, wycena, wyniki, dostawcy i odbiorcy. Przy 51 udziałach pojawi się panel zarządu.',
+  business: 'Zakładasz nowe spółki, obejmujesz udziały w cudzych i pilnujesz budów. Nowa spółka kupuje prawdziwe dostawy, a po starcie konkuruje o tych samych klientów.',
   competition: 'Wszystkie spółki jednej branży: ceny, sprzedaż, udział w rynku i niezawodność. Ceny swoich spółek ustawiasz w „Moje imperium”.',
   economy: 'Realny popyt (konsumpcja, eksport, inwestycje), gospodarstwa domowe, obieg pieniądza i zamówienia, które projekty spółek składają u producentów.',
   map: 'Kto od kogo kupuje. Symulator po prawej liczy skutki założonej awarii na tym samym modelu, którym działa gospodarka.',
@@ -76,7 +79,7 @@ export function App() {
   }
 
   const { state: game, pending } = api.session;
-  const rules = getBalance(game.balanceVersion);
+  const rules = balanceOf(game);
   const world = worldOf(rules);
   const wealth = investorWealth(game, 'player');
   const place = ranking(game.wealthHistory.at(-1)!, [...world.investorIds]).find((r) => r.investorId === 'player')!.place;
@@ -124,7 +127,7 @@ export function App() {
         </div>
         <div className={`layout ${shown === 'summary' ? 'no-orders' : ''}`}>
           <nav aria-label="Główne ekrany">
-            {NAV.filter((item) => (item.id !== 'empire' || rules.corp) && (item.id !== 'economy' || rules.investment) && (item.id !== 'competition' || rules.competition)).map((item) => (
+            {NAV.filter((item) => (item.id !== 'empire' || rules.corp) && (item.id !== 'economy' || rules.investment) && (item.id !== 'competition' || rules.competition) && (item.id !== 'business' || rules.ventures)).map((item) => (
               <button type="button" key={item.id} className={shown === item.id ? 'on' : ''} aria-current={shown === item.id ? 'page' : undefined} onClick={() => open(item.id)} data-testid={`nav-${item.id}`}>
                 {item.label}
               </button>
@@ -142,6 +145,7 @@ export function App() {
             {shown === 'map' && <EconomicNetwork />}
             {shown === 'economy' && <Economy />}
             {shown === 'competition' && <Competition />}
+            {shown === 'business' && <Business />}
             {shown === 'news' && <Intelligence />}
             {shown === 'rivals' && <Competitors />}
             {shown === 'finance' && <Finance />}

@@ -2,20 +2,25 @@
  * Score = realizable wealth: cash plus what the market would pay today for every
  * holding sold as a single block. Paper wealth is shown separately.
  */
+import { ventureEscrow } from './ventures';
 import { worldOf } from './config/world';
 import { fundQuotes } from './capital/fund';
-import { getBalance } from './config/versions';
+import { balanceOf } from './config/versions';
 
 import { holding, sellProceeds } from './exchange';
 import { type GameState, type InvestorId, type WealthEntry, type WealthSnapshot } from './types';
 
-type ScoringState = Pick<GameState, 'accounts' | 'shares' | 'valuationHistory' | 'balanceVersion'>;
+type ScoringState = Pick<GameState, 'accounts' | 'shares' | 'valuationHistory' | 'balanceVersion' | 'tenders' | 'firms' | 'ventures' | 'companies'>;
 
 export function investorWealth(state: ScoringState, investorId: InvestorId): WealthEntry {
-  const balance = getBalance(state.balanceVersion);
+  const balance = balanceOf(state);
   const { market } = balance;
   const quotes = state.valuationHistory[state.valuationHistory.length - 1];
-  const cash = state.accounts[investorId] ?? 0;
+  // Money set aside for an open bid still belongs to the bidder.
+  const reserved = (state.tenders ?? []).filter((t) => t.status === 'open' && t.bidder === investorId).reduce((a, t) => a + t.escrow, 0);
+  // The same goes for money in an open founding round.
+  const founding = (state.ventures ?? []).filter((v) => v.founder === investorId).reduce((a, v) => a + ventureEscrow(v), 0);
+  const cash = (state.accounts[investorId] ?? 0) + reserved + founding;
   if (balance.exchange) {
     // Estimated net worth at fundamental prices ranks; selling is shown separately.
     let paper = cash;
@@ -34,6 +39,10 @@ export function investorWealth(state: ScoringState, investorId: InvestorId): Wea
         left -= sold;
       }
     }
+    // Shares of companies still being built count at the money in them; nobody bids for them.
+    for (const venture of state.ventures ?? []) {
+      if (venture.status === 'building') paper += (quotes[venture.id]?.price ?? 0) * holding(state, venture.id, investorId);
+    }
     return { cash, realizable, paper, score: paper };
   }
   let realizable = cash;
@@ -49,7 +58,7 @@ export function investorWealth(state: ScoringState, investorId: InvestorId): Wea
 
 export function wealthSnapshot(state: ScoringState, week: number): WealthSnapshot {
   const values = {} as WealthSnapshot['values'];
-  for (const id of worldOf(getBalance(state.balanceVersion)).investorIds) values[id] = investorWealth(state, id);
+  for (const id of worldOf(balanceOf(state)).investorIds) values[id] = investorWealth(state, id);
   return { week, values };
 }
 

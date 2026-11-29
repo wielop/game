@@ -116,7 +116,7 @@ export function Overview() {
               </thead>
               <tbody>
                 {positions.map((p) => {
-                  const previous = game.valuationHistory.at(-2)?.[p.firmId].price ?? quotes[p.firmId].price;
+                  const previous = game.valuationHistory.at(-2)?.[p.firmId]?.price ?? quotes[p.firmId].price;
                   return (
                     <tr key={p.firmId}>
                       <td><FirmLink firmId={p.firmId} /></td>

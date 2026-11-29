@@ -13,7 +13,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deriveBalance } from '../../src/engine/config/balance';
 import { registerWorld, worldOf } from '../../src/engine/config/world';
-import { WORLD01 } from '../../src/engine/config/world01';
 import { WORLD48 } from '../../src/engine/config/world48';
 import { getBalance, registerBalance } from '../../src/engine/config/versions';
 import { deserializeSave, serializeSave } from '../../src/engine/serialization';
@@ -23,7 +22,9 @@ import type { BySector, Cents } from '../../src/engine/types';
 /** A balance with `count` companies, or a published one. */
 function worldWith(count: number): { version: string; scenario: string } {
   if (count === 12) return { version: 'corp01', scenario: 'living-economy' };
-  if (count === 48) return { version: process.env.BALANCE ?? 'eco13', scenario: 'expanded-economy' };
+  if (count === 48) return { version: process.env.BALANCE ?? 'world02', scenario: 'expanded-economy' };
+  // Synthetic worlds follow the rules of the given balance (today's by default).
+  const rules = getBalance(process.env.BALANCE ?? 'world02');
   const scale = count / 48;
   const firms =
     count < 48
@@ -42,18 +43,18 @@ function worldWith(count: number): { version: string; scenario: string } {
   const grow = (group: Partial<BySector<number>>) =>
     Object.fromEntries(Object.entries(group).map(([s, v]) => [s, v! * demandScale]));
   const money = (cents: Cents) => Math.round(cents * demandScale);
-  const system = WORLD01.accounts.system;
+  const system = rules.accounts.system;
   registerBalance(
-    deriveBalance(WORLD01, id, id, {
+    deriveBalance(rules, id, id, {
       worldId: id,
-      finalDemand: { households: grow(WORLD01.finalDemand.households), external: grow(WORLD01.finalDemand.external) },
+      finalDemand: { households: grow(rules.finalDemand.households), external: grow(rules.finalDemand.external) },
       accounts: {
-        investor: WORLD01.accounts.investor,
+        investor: rules.accounts.investor,
         system: { ...system, households: money(system.households), external: money(system.external), marketFund: money(system.marketFund) },
       },
       circulation: {
-        households: { ...WORLD01.circulation.households, above: money(WORLD01.circulation.households.above) },
-        marketFund: { ...WORLD01.circulation.marketFund, above: money(WORLD01.circulation.marketFund.above) },
+        households: { ...rules.circulation.households, above: money(rules.circulation.households.above) },
+        marketFund: { ...rules.circulation.marketFund, above: money(rules.circulation.marketFund.above) },
       },
       rules: { actionsPerTurn: Math.max(150, 3 * count) },
     }),

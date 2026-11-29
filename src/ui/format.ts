@@ -86,6 +86,13 @@ export function orderLabel(order: Order): string {
     const action = { pause: 'wstrzymaj', resume: 'wznów', cancel: 'anuluj', raise: 'zwiększ budżet o 15% wyceny —' }[order.action];
     return `${firmName(order.firmId)}: ${action} projekt`;
   }
+  if (order.type === 'offering') return `${order.listing ? 'Debiut giełdowy' : 'Emisja'} ${firmName(order.firmId)}: ${order.newShares + order.secondaryShares} ud. po ${money(order.price)}`;
+  if (order.type === 'subscribe') return `Zapis na udziały ${firmName(order.firmId)}: ${order.shares} ud.`;
+  if (order.type === 'found') return `Nowa spółka ${order.name}: obejmujesz ${order.shares} ze 100 udziałów`;
+  if (order.type === 'join') return `Runda założycielska ${firmName(order.firmId)}: ${order.shares} ud.`;
+  if (order.type === 'venture') return `${firmName(order.firmId)}: ${{ cancel: 'porzuć budowę', pause: 'wstrzymaj budowę', resume: 'wznów budowę', fund: `dopłać ${order.shares} ud.` }[order.action]}`;
+  if (order.type === 'tender') return `Wezwanie na ${firmName(order.firmId)}: do ${order.shares} ud. po ${money(order.price)}`;
+  if (order.type === 'tender-reply') return `Odpowiedź na wezwanie ${firmName(order.firmId)}: sprzedaję ${order.shares} ud.`;
   if (order.type === 'reply') return `${order.accept ? 'Przyjmij' : 'Odrzuć'} ofertę: ${firmName(order.firmId)}`;
   const limit = order.limit ? ` ${order.type === 'buy' ? 'do' : 'od'} ${money(order.limit)}` : '';
   return `${order.type === 'buy' ? 'Kup' : 'Sprzedaj'} ${order.shares} ud. ${firmName(order.firmId)}${limit}`;

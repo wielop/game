@@ -199,6 +199,12 @@ od wyboru kupujących i mocy. Popyt końcowy reaguje na średnią cenę ofert.
 - Jawny bilans wymiany zagranicznej.
 - Żadne cudze dywidendy nie trafiają do gospodarstw automatycznie: każda wypłata ma podstawę i rozliczenie.
 
+## Nowe spółki i obieg pieniądza (`world02`)
+
+Założenie i budowa przesuwają gotówkę inwestorów na konta nowych spółek, a stamtąd — przez dostawy — do producentów
+i na rynek zewnętrzny. Emisje przesuwają gotówkę inwestorów do spółek. Konto `escrow` przechowuje pieniądze otwartych
+wezwań i rund (suma musi się zgadzać). Nowe moce nie tworzą popytu końcowego. Daniny i transfery nadwyżek bez zmian.
+
 ## Danina od bezczynnej gotówki — dług projektowy
 
 Właściciel **nie akceptuje** jej jako mechaniki docelowej. Działa tymczasowo, bo bez niej kariera zamiera.

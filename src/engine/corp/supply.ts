@@ -6,6 +6,7 @@
 import type { Balance } from '../config/balance';
 import { EQUIPMENT, recipeKind, type InvestmentRules, type Shares, type Supplier } from '../config/investment';
 import { worldOf } from '../config/world';
+import type { FirmDef } from '../config/worldTypes';
 import { QTY_SCALE, valueOf } from '../resources';
 import type { AccountId, BySector, Cents, FirmId, FirmState, InvestmentOrder, InvestmentRequest, Project, ProjectType, Qty } from '../types';
 import { profile } from './profile';
@@ -15,8 +16,12 @@ const rulesOf = (balance: Balance): InvestmentRules => balance.investment!;
 
 /** What a project of this company consists of, per-mille of its quote. */
 export function projectRecipe(balance: Balance, id: FirmId, type: ProjectType): Shares {
+  return recipeFor(balance, worldOf(balance).firm(id), type);
+}
+
+/** The same for a company that is not in the world yet (WORLD-02: one being built). */
+export function recipeFor(balance: Balance, config: Pick<FirmDef, 'sector' | 'assetFactor'>, type: ProjectType): Shares {
   const rules = rulesOf(balance);
-  const config = worldOf(balance).firm(id);
   const kind = recipeKind(type);
   const shares: Shares = { ...(rules.sectorRecipes[config.sector]?.[kind] ?? rules.recipes[kind]) };
   const move = (from: Supplier, to: Supplier, amount: number) => {
@@ -39,10 +44,10 @@ export const referencePrice = (balance: Balance, supplier: Supplier, prices: ByS
   supplier === EQUIPMENT ? rulesOf(balance).equipment.price : prices[supplier];
 
 /** The orders a new project places, priced at today's quotes. */
-export function createOrders(balance: Balance, project: Project, prices: BySector<Cents>): void {
+export function createOrders(balance: Balance, project: Project, prices: BySector<Cents>, recipe?: Shares): void {
   const rules = rulesOf(balance);
   const span = deliveryWeeks(balance, project);
-  const shares = projectRecipe(balance, project.firmId, project.type);
+  const shares = recipe ?? projectRecipe(balance, project.firmId, project.type);
   project.budget = Math.round(project.cost * (1 + rules.contingency));
   project.raises = 0;
   project.orders = (Object.entries(shares) as [Supplier, number][])

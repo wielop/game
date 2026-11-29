@@ -6,7 +6,9 @@
 import { worldOf } from '../config/world';
 import type { Balance } from '../config/balance';
 
-import type { AccountId, Cents, FirmId, MarketState, StandingOffer, Valuation } from '../types';
+import type { AccountId, Cents, FirmId, GameState, MarketState, StandingOffer, Valuation } from '../types';
+import { shareScale } from '../shares';
+import { fundAsk } from './tender';
 import type { Answer } from './settle';
 
 export interface Quote {
@@ -26,6 +28,7 @@ export interface FundContext {
   shares: Record<FirmId, Record<AccountId, number>>;
   valuationHistory: Record<FirmId, Valuation>[];
   market?: MarketState;
+  firms?: GameState['firms'] | Record<FirmId, { id: FirmId; issued?: number }>;
 }
 
 /** Shares and cash the fund has promised in standing offers. */
@@ -54,16 +57,22 @@ export function fundAnswer(balance: Balance, state: FundContext, offer: Standing
   const held = state.shares[offer.firmId].marketFund ?? 0;
   const promised = fundPromises(state, offer.firmId);
   const money = (c: Cents) => `${Math.round(c / 100)} $`;
+  if (state.firms && (state.firms[offer.firmId] as { listed?: boolean }).listed === false) {
+    return { decision: 'reject', note: 'fundusz nie handluje udziałami spółek niepublicznych.' };
+  }
   if (offer.side === 'buy') {
     if (offer.shares > held - promised.shares) return { decision: 'reject', note: `fundusz ma tylko ${held - promised.shares} udziałów.` };
-    const wanted = fundBlockPrice(value, offer.shares);
+    const wanted = balance.ventures
+      ? fundAsk(balance, state, offer.firmId, offer.shares, offer.from)
+      : fundBlockPrice(value, offer.shares);
     if (offer.price >= wanted) return { decision: 'accept', note: 'sprzedaje pakiet.' };
     return offer.price >= 0.9 * wanted
       ? { decision: 'counter', price: wanted, note: `Za pakiet tej wielkości chce ${money(wanted)} za udział.` }
       : { decision: 'reject', note: 'cena za niska jak na tak duży pakiet.' };
   }
   const spare = state.accounts.marketFund - rules.reserve - promised.cash;
-  if (held + offer.shares > rules.maxHolding) return { decision: 'reject', note: 'nie ma miejsca na tyle udziałów.' };
+  const scale = shareScale(balance, state.firms?.[offer.firmId]);
+  if (held + offer.shares > rules.maxHolding * scale) return { decision: 'reject', note: 'nie ma miejsca na tyle udziałów.' };
   const willing = Math.round(value * (0.92 - 0.001 * offer.shares));
   if (offer.shares * Math.min(offer.price, willing) > spare) return { decision: 'reject', note: 'nie ma wolnej gotówki.' };
   if (offer.price <= willing) return { decision: 'accept', note: 'kupuje pakiet.' };
@@ -76,22 +85,25 @@ export function fundQuotes(balance: Balance, state: FundContext, firmId: FirmId)
   const rules = balance.exchange!.fund;
   const value = state.valuationHistory[state.valuationHistory.length - 1][firmId].price;
   const result: FundQuotes = { asks: [], bids: [] };
-  if (value <= 0) return result;
+  // The fund quotes only listed companies.
+  if (value <= 0 || state.firms?.[firmId] && (state.firms[firmId] as { listed?: boolean }).listed === false) return result;
   const held = state.shares[firmId].marketFund ?? 0;
   const promised = fundPromises(state, firmId);
   let stock = held - promised.shares;
+  // Quote sizes are set for companies of 100 shares.
+  const scale = shareScale(balance, state.firms?.[firmId]);
   for (const offset of rules.offsets) {
-    const shares = Math.min(rules.askSize, stock);
+    const shares = Math.min(Math.round(rules.askSize * scale), stock);
     if (shares <= 0) break;
     result.asks.push({ shares, price: Math.round(value * (1 + offset)) });
     stock -= shares;
   }
   // Spare cash is split evenly, so quotes for all companies can be honoured at once.
   let budget = Math.floor(Math.max(0, state.accounts.marketFund - rules.reserve - promised.cash) / worldOf(balance).firms.length);
-  let room = Math.max(0, rules.maxHolding - held);
+  let room = Math.max(0, Math.round(rules.maxHolding * scale) - held);
   for (const offset of rules.offsets) {
     const price = Math.round(value * (1 - offset));
-    const shares = Math.min(rules.bidSize, room, Math.floor(budget / Math.max(1, price)));
+    const shares = Math.min(Math.round(rules.bidSize * scale), room, Math.floor(budget / Math.max(1, price)));
     if (shares <= 0) break;
     result.bids.push({ shares, price });
     budget -= shares * price;

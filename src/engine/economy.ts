@@ -68,7 +68,9 @@ export function economyWeek(balance: Balance, state: GameState, turn: number): E
   let capacity = 0;
   let output = 0;
   for (const id of world.firmIds) {
-    const last = state.firms[id].reports.at(-1)!;
+    const last = state.firms[id].reports.at(-1);
+    // A company that has just started has not worked a week yet.
+    if (!last) continue;
     const price = balance.sectors[world.firm(id).sector].basePrice;
     capacity += valueOf(last.capacity, price);
     output += valueOf(last.output, price);

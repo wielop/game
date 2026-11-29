@@ -1,3 +1,4 @@
+import { controlNeeded, sharesOf } from '../../engine/shares';
 import { firmConfig } from '../../engine/config/world';
 import { capacityFactor, FULL_CONDITION, restoreCost } from '../../engine/maintenance';
 import { profile } from '../../engine/corp/profile';
@@ -67,7 +68,7 @@ export function Company() {
   const plant = profile(rules, firm);
   const config = { ...identity, capacity: plant.units };
   const quote = game.valuationHistory[game.valuationHistory.length - 1][id];
-  const previous = game.valuationHistory.at(-2)?.[id].price ?? quote.price;
+  const previous = game.valuationHistory.at(-2)?.[id]?.price ?? quote.price;
   const cash = game.accounts[id];
   const last = firm.reports.at(-1);
   const before = firm.reports.at(-2);
@@ -82,7 +83,7 @@ export function Company() {
   const worn = capacityFactor(rules, firm.condition) < FULL_CONDITION;
   const recipe = Object.entries(plant.recipe) as [keyof typeof rules.sectors, number][];
   const dependents = world.sectorIds.filter((s) => config.sector in rules.sectors[s].recipe);
-  const need = rules.market.controlThreshold - mine;
+  const need = controlNeeded(rules, firm) - mine;
   const available = holding(game, id, 'marketFund');
 
   return (
@@ -178,7 +179,7 @@ export function Company() {
             </>
           ) : (
             <p className="muted">
-              Kontrolę daje {rules.market.controlThreshold} udziałów (od następnego tygodnia).
+              Kontrolę daje {controlNeeded(rules, firm)} z {sharesOf(rules, firm)} udziałów (od następnego tygodnia).
               {game.market ? ` Brakuje Ci ${Math.max(0, need)}; udziały kupisz na aukcji albo w ofercie pakietowej od innego inwestora.` : ''}
               {!game.market && need > 0 && need <= available ? ` Brakuje Ci ${need} — kupione jednym zleceniem kosztowałyby dziś ${money(buyCost(rules.market, quote.price, need))}; w kilku tygodniach narzut będzie mniejszy.` : ''}
               {!game.market && need > available ? ` Fundusz ma już tylko ${available} udziałów.` : ''}
@@ -204,10 +205,10 @@ export function Company() {
       <Panel title={game.market ? 'Wycena udziału' : 'Kurs udziału'}>
         <LineChart
           title="Wycena fundamentalna po każdym tygodniu"
-          labels={game.valuationHistory.map((_, i) => (game.historyStart + i === 0 ? 'start' : `t${game.historyStart + i}`))}
+          labels={game.valuationHistory.flatMap((v, i) => (v[id] ? [game.historyStart + i === 0 ? 'start' : `t${game.historyStart + i}`] : []))}
           format={money}
           height={180}
-          series={[{ id, name: config.name, color: SECTOR_COLORS[config.sector], values: game.valuationHistory.map((v) => v[id].price) }]}
+          series={[{ id, name: config.name, color: SECTOR_COLORS[config.sector], values: game.valuationHistory.flatMap((v) => (v[id] ? [v[id].price] : [])) }]}
         />
       </Panel>
 

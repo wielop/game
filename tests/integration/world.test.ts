@@ -23,7 +23,7 @@ const start = (seed = 'world') => createGame({ scenarioId: CAREER_SCENARIO, seed
 
 describe('world definitions', () => {
   it('describe 48 working companies in 12 sectors with fifteen competitors', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe('corp02');
+    expect(DEFAULT_BALANCE_VERSION).toBe('world02');
     expect(world.firms).toHaveLength(48);
     expect(world.sectors).toHaveLength(12);
     expect(world.investors).toHaveLength(16);
@@ -109,7 +109,8 @@ describe('the economy of 48 companies', () => {
   it('has competitors doing different things', () => {
     const buyers = new Set(state.market!.trades.map((t) => t.buyer));
     expect(world.investorIds.slice(1).filter((id) => buyers.has(id)).length).toBeGreaterThanOrEqual(11);
-    expect(Object.values(state.firms).filter((f) => f.controller).length).toBeGreaterThan(2);
+    // From WORLD-02 control comes through bids to shareholders, which is slower in the first months.
+    expect(Object.values(state.firms).filter((f) => f.controller).length).toBeGreaterThan(0);
     const reasons = new Set(state.decisions.map((d) => d.investorId));
     expect(reasons.size).toBeGreaterThanOrEqual(11);
   });

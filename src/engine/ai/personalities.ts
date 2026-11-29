@@ -29,6 +29,8 @@ export interface Personality {
   sellThreshold: number;
   /** Expected return below which a holding is not worth keeping. */
   hurdle: number;
+  /** WORLD-02: founds companies, alone or looking for partners. */
+  founds?: 'solo' | 'partner';
   /** CORP-02: how controlled companies compete for customers. */
   market?: 'dominate' | 'expand' | 'turnaround' | 'income';
   /** Optional habits; absent = the defaults the first three competitors use. */
@@ -55,6 +57,7 @@ export interface Personality {
 
 const BASE = {
   kane: {
+    founds: 'solo',
     market: 'dominate',
     name: 'Marcus Kane',
     title: 'Monopolista',
@@ -102,6 +105,7 @@ const BASE = {
     weights: { ret: 1.5, strategic: 0, synergy: 0.15, dip: 0.2, risk: 0.9, liquidity: 0.8, concentration: 1.2, cost: 0.35 },
   },
   crowe: {
+    founds: 'solo',
     market: 'turnaround',
     name: 'Victor Crowe',
     title: 'Łowca okazji',
@@ -126,6 +130,7 @@ const BASE = {
     weights: { ret: 1.1, strategic: 0.2, synergy: 0, dip: 1.1, risk: 0.8, liquidity: 1.0, concentration: 0.7, cost: 0.35 },
   },
   hale: {
+    founds: 'solo',
     market: 'expand',
     name: 'Richard Hale',
     title: 'Przemysłowiec',
@@ -154,6 +159,7 @@ const BASE = {
     weights: { ret: 1.0, strategic: 1.0, synergy: 1.2, dip: 0.2, risk: 0.5, liquidity: 0.5, concentration: 0.3, cost: 0.25 },
   },
   mercer: {
+    founds: 'partner',
     name: 'Sophia Mercer',
     title: 'Negocjatorka',
     description:
@@ -283,6 +289,7 @@ export const PERSONALITIES: Record<AiInvestorId, Personality> = {
     horizon: 6, reserve: 0.08, defensiveReserve: 0.3, buySizes: [10, 20],
   }),
   raman: variant('voss', {
+    founds: 'partner',
     market: 'expand',
     name: 'Priya Raman', title: 'Strateg technologiczna',
     description: 'Przejmuje producentów elektroniki i aut oraz ich dostawców, inwestując w automatyzację.',
@@ -291,6 +298,7 @@ export const PERSONALITIES: Record<AiInvestorId, Personality> = {
     weights: { ret: 1.2, strategic: 0.8, synergy: 0.8, dip: 0.2, risk: 0.6, liquidity: 0.6, concentration: 0.4, cost: 0.3 },
   }),
   reyes: variant('mercer', {
+    founds: 'solo',
     market: 'expand',
     name: 'Tomas Reyes', title: 'Konsolidator',
     description: 'Skupuje małe zakłady w dowolnej branży i rozbudowuje je jeden po drugim.',
@@ -305,11 +313,13 @@ export const PERSONALITIES: Record<AiInvestorId, Personality> = {
     seeksControl: true, offerFrom: 28, offerPremium: 1.2, reserve: 0.12,
   }),
   zielinski: variant('hale', {
+    founds: 'partner',
     name: 'Marek Zieliński', title: 'Potentat spożywczy',
     description: 'Łączy żywność, handel i transport.', goal: 'Od pola do sklepu',
     preferredSectors: ['food', 'retail', 'logistics'],
   }),
   duval: variant('hale', {
+    founds: 'partner',
     name: 'Camille Duval', title: 'Deweloperka',
     description: 'Buduje i wynajmuje: stal, budownictwo i nieruchomości.', goal: 'Imperium budowlane',
     preferredSectors: ['construction', 'realestate', 'steel'], mandate: 'profit',

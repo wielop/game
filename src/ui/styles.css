@@ -323,3 +323,5 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
 .market-policy legend { font: 600 13px var(--display); letter-spacing: 0.05em; color: var(--gold); padding: 0 4px; }
 table.sector td:first-child { white-space: nowrap; }
 table.sector th, table.sector td { padding-left: 6px; padding-right: 6px; }
+.management input[type='text'] { width: 100%; }
+.management dl.sheet dt { min-width: 170px; }

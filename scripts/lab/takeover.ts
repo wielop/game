@@ -7,9 +7,11 @@
  */
 import { fundBlockPrice } from '../../src/engine/capital/fund';
 import { CAREER_SCENARIO } from '../../src/engine/config/scenarios';
-import { getBalance, registerBalance, worldFor } from '../../src/engine/config/versions';
-import { deriveBalance } from '../../src/engine/config/balance';
-import { CORP02 } from '../../src/engine/config/corp02';
+import { balanceOf, getBalance, worldFor } from '../../src/engine/config/versions';
+import { worldOf } from '../../src/engine/config/world';
+import { fundAsk } from '../../src/engine/capital/tender';
+import { controlNeeded, sharesOf } from '../../src/engine/shares';
+import { activeVentures, planVenture, ventureId } from '../../src/engine/ventures';
 import { openProject, quoteProject } from '../../src/engine/corp/projects';
 import { estimateProject } from '../../src/engine/corp/board';
 import { holding } from '../../src/engine/exchange';
@@ -19,12 +21,9 @@ import { createGame, resolveTurn } from '../../src/engine/turn';
 import type { GameState, Order, ProjectType } from '../../src/engine/types';
 import { publicView } from '../../src/engine/view';
 
-const [weeks = '78', seeds = '2', version = 'corp02', letters = 'ABCDEFG'] = process.argv.slice(2);
-if (version === 'credit80') {
-  registerBalance(deriveBalance(CORP02, 'credit80', 'credit80', { corp: { ...CORP02.corp!, valuation: { ...CORP02.corp!.valuation, credit: 0.8 } } }));
-}
+const [weeks = '78', seeds = '2', version = 'world02', letters = 'ABDEF'] = process.argv.slice(2);
 const balance = getBalance(version);
-const world = worldFor(version);
+let world = worldFor(version);
 
 interface Strategy {
   name: string;
@@ -32,6 +31,10 @@ interface Strategy {
   targets?: (s: GameState) => string[];
   /** Cash kept when taking over, share of cash. */
   keep?: number;
+  /** Takes control with bids to all shareholders instead of a block from the fund. */
+  tender?: boolean;
+  /** Founds companies on its own when the money allows. */
+  found?: boolean;
   /** Standing orders for controlled companies. */
   policy?: (s: GameState, firm: string) => Partial<GameState['firms'][string]['policy']>;
   projects?: ProjectType[];
@@ -45,46 +48,13 @@ const value = (s: GameState) => s.valuationHistory.at(-1)!;
 const yieldOf = (s: GameState, id: string) => value(s)[id].normalizedEbitda / Math.max(1, value(s)[id].equity);
 const byYield = (s: GameState) => [...world.firmIds].sort((a, b) => yieldOf(s, b) - yieldOf(s, a));
 
-/** Raw materials to finished goods: what a vertically integrating owner collects. */
-const CHAIN = ['ore', 'steel', 'automotive', 'electronics', 'construction'];
-const heldShare = (s: GameState, sector: string) => {
-  const firms = world.firms.filter((f) => f.sector === sector);
-  return firms.filter((f) => s.firms[f.id].controller === 'player').reduce((a, f) => a + f.capacity, 0) / firms.reduce((a, f) => a + f.capacity, 0);
-};
-
 const STRATEGIES: Strategy[] = [
   { name: 'A pasywny portfel', spread: () => true },
-  { name: 'B przejęcia + maks. dywidendy', targets: byYield, keep: 0.25, policy: () => ({ dividend: 'maximize' }) },
-  { name: 'C przejęcia + modernizacja + rynek', targets: byYield, keep: 0.25, projects: ['automation', 'efficiency', 'expansion-s', 'overhaul'], policy: () => ({ pricing: 'share' }) },
-  {
-    name: 'D wojna cenowa',
-    targets: byYield,
-    keep: 0.25,
-    policy: (s, f) => ({ pricing: 'manual', price: Math.round(s.prices[world.firm(f).sector] * 0.86) }),
-  },
-  {
-    name: 'E integracja pionowa',
-    targets: (s) => byYield(s).filter((id) => CHAIN.includes(world.firm(id).sector)),
-    keep: 0.25,
-    projects: ['automation', 'efficiency'],
-    policy: (s, f) => {
-      const suppliers: Record<string, string> = {};
-      for (const input of Object.keys(balance.sectors[world.firm(f).sector].recipe)) {
-        const own = world.firms.find((x) => x.sector === input && s.firms[x.id].controller === 'player');
-        if (own) suppliers[input] = own.id;
-      }
-      return { sourcing: Object.keys(suppliers).length ? 'preferred' : 'balanced', suppliers };
-    },
-  },
-  {
-    name: 'F monopol w żywności',
-    targets: (s) => world.firmIds.filter((id) => world.firm(id).sector === 'food').sort((a, b) => value(s)[a].equity - value(s)[b].equity),
-    keep: 0.1,
-    spread: (s) => s.turn % 2 === 0,
-    projects: ['automation', 'efficiency'],
-    policy: (s) => ({ pricing: heldShare(s, 'food') >= 0.5 ? 'margin' : 'share', dividend: 'maximize' }),
-  },
-  { name: 'G przejęcia defensywne', targets: byYield, keep: 0.4, policy: () => ({ dividend: 'standard', pricing: 'margin', sourcing: 'reliable', stockWeeks: 1 }) },
+  // Run on `corp02` this is the take-over of 0.1.7; on `world02` the board keeps working.
+  { name: 'B przejęcia pakietem od funduszu', targets: byYield, keep: 0.25 },
+  { name: 'D przejęcia wezwaniami', tender: true, targets: byYield, keep: 0.2 },
+  { name: 'E zakładanie spółek', found: true },
+  { name: 'F wezwania i zakładanie', tender: true, targets: byYield, keep: 0.45, found: true },
 ];
 
 function orders(strategy: Strategy, s: GameState): Order[] {
@@ -121,16 +91,44 @@ function orders(strategy: Strategy, s: GameState): Order[] {
       if (best) add({ type: 'project', firmId: f, project: best.type });
     }
   }
-  if (strategy.targets) {
+  if (balance.ventures && strategy.found && s.turn > 1) {
+    for (const v of activeVentures(s)) {
+      if (v.founder === 'player' && v.project?.delay === 'budget') add({ type: 'venture', firmId: v.id, action: 'fund', shares: 10 });
+    }
+    if (!activeVentures(s).some((v) => v.founder === 'player')) {
+      const best = world.sectorIds
+        .flatMap((sector) => (['large', 'medium', 'small'] as const).map((size) => ({ sector, size, q: planVenture(balance, s, sector, size, 'modern') })))
+        .filter((o) => o.q.capital <= s.accounts.player * 0.85 && o.q.weeklyEarnings > o.q.building / 70 && o.q.utilisation > 0.85)
+        .sort((a, b) => b.q.weeklyEarnings / b.q.capital - a.q.weeklyEarnings / a.q.capital || b.q.capital - a.q.capital)[0];
+      if (best) {
+        const name = `Gracz ${s.turn} ${best.sector}`;
+        add({ type: 'found', name, sector: best.sector, size: best.size, plan: 'modern', shares: 100, minShares: 100, mandate: 'growth', firmId: ventureId(s.turn, 'player', best.sector, name, best.size, 'modern') });
+      }
+    }
+  }
+  if (strategy.tender && balance.ventures && strategy.targets) {
+    const open = (s.tenders ?? []).some((t) => t.status === 'open' && t.bidder === 'player');
+    if (!open) {
+      const target = strategy.targets(s).find((f) => {
+        const need = controlNeeded(balance, s.firms[f]) - holding(s, f, 'player');
+        return s.firms[f].controller !== 'player' && need > 0 && (need + 5) * value(s)[f].price * 1.18 <= s.accounts.player * (1 - strategy.keep!);
+      });
+      if (target) {
+        const need = controlNeeded(balance, s.firms[target]) - holding(s, target, 'player');
+        const free = sharesOf(balance, s.firms[target]) - holding(s, target, 'player');
+        add({ type: 'tender', firmId: target, price: Math.round(value(s)[target].price * 1.18), minShares: need, shares: Math.min(free, need + 5), requireControl: true });
+      }
+    }
+  } else if (strategy.targets) {
     const target = strategy.targets(s)
       .filter((f) => s.firms[f].controller !== 'player')
       .find((f) => {
-        const need = 51 - holding(s, f, 'player');
-        return need > 0 && (s.shares[f].marketFund ?? 0) >= need && need * fundBlockPrice(value(s)[f].price, need) <= cash * (1 - strategy.keep!);
+        const need = controlNeeded(balance, s.firms[f]) - holding(s, f, 'player');
+        return need > 0 && (s.shares[f].marketFund ?? 0) >= need && need * (balance.ventures ? fundAsk(balance, s, f, need, 'player') : fundBlockPrice(value(s)[f].price, need)) <= cash * (1 - strategy.keep!);
       });
     if (target) {
-      const need = 51 - holding(s, target, 'player');
-      add({ type: 'offer', firmId: target, side: 'buy', counterparty: 'marketFund', shares: need, price: fundBlockPrice(value(s)[target].price, need) });
+      const need = controlNeeded(balance, s.firms[target]) - holding(s, target, 'player');
+      add({ type: 'offer', firmId: target, side: 'buy', counterparty: 'marketFund', shares: need, price: balance.ventures ? fundAsk(balance, s, target, need, 'player') : fundBlockPrice(value(s)[target].price, need) });
     }
   }
   if (strategy.sell?.(s)) {
@@ -147,17 +145,23 @@ function orders(strategy: Strategy, s: GameState): Order[] {
   return out;
 }
 
-console.log('| Strategia | Świat | Majątek | Miejsce z 16 | Mediana rywali | Spółki | Dywidendy łącznie | Śr. udział w rynku |');
-console.log('|---|---|---|---|---|---|---|---|');
+console.log('| Strategia | Świat | Majątek | Miejsce z 16 | Mediana rywali | Spółki | Dywidendy łącznie | Śr. udział w rynku | Kontrola od tyg. | Założone |');
+console.log('|---|---|---|---|---|---|---|---|---|---|');
 for (let seed = 1; seed <= Number(seeds); seed++) {
   for (const strategy of STRATEGIES.filter((x) => letters.includes(x.name[0]))) {
     let s = createGame({ scenarioId: CAREER_SCENARIO, seed: `own-${seed}`, balanceVersion: version, turns: null });
-    for (let week = 1; week <= Number(weeks); week++) s = resolveTurn(s, orders(strategy, s));
+    let first = 0;
+    for (let week = 1; week <= Number(weeks); week++) {
+      world = worldOf(balanceOf(s));
+      s = resolveTurn(s, orders(strategy, s));
+      if (!first && Object.values(s.firms).some((f) => f.controller === 'player')) first = week;
+    }
+    world = worldOf(balanceOf(s));
     const table = ranking(s.wealthHistory.at(-1)!, [...world.investorIds]);
     const me = table.find((r) => r.investorId === 'player')!;
     const k = (c: number) => `${Math.round(c / 100_000)} tys. $`;
     const mine = world.firmIds.filter((f) => s.firms[f].controller === 'player');
     const share = mine.reduce((a, f) => a + (s.firms[f].reports.at(-1)!.share ?? 0), 0) / Math.max(1, mine.length);
-    console.log(`| ${strategy.name} | ${seed} | ${k(scoreOf(me))} | ${me.place} | ${k(scoreOf(table[8]))} | ${mine.length} | ${k(Object.values(s.totals.player.positions).reduce((a, p) => a + p!.dividends, 0))} | ${mine.length ? Math.round(share * 100) + '%' : '—'} |`);
+    console.log(`| ${strategy.name} | ${seed} | ${k(scoreOf(me))} | ${me.place} | ${k(scoreOf(table[8]))} | ${mine.length} | ${k(Object.values(s.totals.player.positions).reduce((a, p) => a + p!.dividends, 0))} | ${mine.length ? Math.round(share * 100) + '%' : '—'} | ${first || '—'} | ${(s.companies ?? []).filter((c) => s.ventures?.some((v) => v.id === c.id && v.founder === 'player')).length} |`);
   }
 }

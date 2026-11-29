@@ -6,7 +6,7 @@
  */
 import type { Balance } from '../config/balance';
 import { marketStance } from '../corp/board';
-import { getBalance } from '../config/versions';
+import { balanceOf } from '../config/versions';
 import { firmConfig, worldOf } from '../config/world';
 import { FULL_CONDITION } from '../maintenance';
 import { cashReserve } from '../dividends';
@@ -71,7 +71,7 @@ const weeksRemaining = (view: PublicView): number =>
 /** `judgement` supplies the personal estimation error; omitted = no error. */
 export function assess(view: PublicView, p: Personality, judgement?: (firmId: FirmId) => Rng): Assessment {
   const weeksLeft = weeksRemaining(view);
-  const balance = getBalance(view.balanceVersion);
+  const balance = balanceOf(view);
   const horizon = clamp(balance.ai.sharedHorizon ?? p.horizon + balance.ai.extraHorizon, 1, weeksLeft);
   const calm = forecast(view, { horizon });
   const known = view.events ? signalBeliefs(balance, view, p) : beliefs(view.news, view.turn, p);
@@ -176,7 +176,7 @@ export function decide(
     lastSell: { ...previous.lastSell },
     mode: previous.mode,
   };
-  const balance = getBalance(view.balanceVersion);
+  const balance = balanceOf(view);
   const k = scaleOf(balance);
   const assessment = assess(view, p, (firmId) => rngFor(judgementSeed, view.turn, firmId));
   const { outlook, horizon } = assessment;
@@ -393,7 +393,7 @@ function bestPolicy(
   needsCash: boolean,
 ): AiDecision | undefined {
   const p = PERSONALITIES[investorId as AiInvestorId];
-  const balance = getBalance(view.balanceVersion);
+  const balance = balanceOf(view);
   const horizon = clamp(balance.ai.sharedHorizon ?? p.horizon + balance.ai.extraHorizon, 1, weeksRemaining(view));
   const quotes = view.valuationHistory[view.valuationHistory.length - 1];
   const ownValue = (result: Forecast) =>

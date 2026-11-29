@@ -240,7 +240,7 @@ test('invalid orders are explained and a damaged save is refused', async ({ page
 test('a career past one year: history is trimmed, saving and resuming still work', async ({ page }) => {
   const errors = watchErrors(page);
   await newGame(page, 'LONG');
-  await expect(page.getByTestId('balance')).toContainText('CORP-02');
+  await expect(page.getByTestId('balance')).toContainText('WORLD-02');
   await trade(page, 'volta', 6);
   await trade(page, 'terra', 51);
   const started = Date.now();
@@ -701,11 +701,106 @@ test('take a small company over, modernise it, cut its price and win customers',
   expect(errors).toEqual([]);
 });
 
+test('found a company, build it from real deliveries, sell its goods and take it public', async ({ page }) => {
+  const errors = watchErrors(page);
+  const state = createGame({ scenarioId: 'expanded-economy', seed: 'E2E-FOUND', turns: null });
+  state.accounts.external -= 80_000_000 - state.accounts.player;
+  state.accounts.player = 80_000_000;
+  state.openingAccounts = { ...state.accounts };
+  state.checkpoint = { ...state.accounts };
+  state.wealthHistory = [wealthSnapshot(state, 0)];
+  await page.goto('/');
+  await putSave(page, serializeSave({ state, pending: [] }));
+  await page.reload();
+  await page.getByTestId('continue').click();
+  await page.getByTestId('nav-business').click();
+  await page.getByTestId('found-name').fill('Polna Spiżarnia');
+  await expect(page.getByTestId('found-preview')).toContainText('Cały kapitał');
+  await shot(page, '60-founder');
+  await page.getByTestId('queue-found').click();
+  await endWeek(page);
+  await page.getByTestId('nav-business').click();
+  await expect(page.getByTestId('ventures')).toContainText('W budowie');
+  await page.getByTestId('nav-empire').click();
+  await expect(page.getByTestId('empire-building')).toContainText('Polna Spiżarnia');
+  await endWeek(page);
+  await endWeek(page);
+  await page.getByTestId('nav-competition').click();
+  await page.getByTestId('market-food').click();
+  await expect(page.getByTestId('entrants')).toContainText('Polna Spiżarnia');
+  for (let week = 0; week < 20; week++) {
+    await page.getByTestId('nav-business').click();
+    if ((await page.getByTestId('venture-Polna Spiżarnia').count()) === 0) break;
+    const fund = page.getByTestId('fund-venture');
+    if ((await fund.count()) > 0) await fund.click();
+    await endWeek(page);
+  }
+  // Operating, private, selling its goods.
+  await endWeek(page);
+  await page.getByTestId('nav-competition').click();
+  await page.getByTestId('market-food').click();
+  await expect(page.getByTestId('rivals-table')).toContainText('Polna Spiżarnia');
+  await shot(page, '61-new-competitor');
+  await page.getByTestId('rivals-table').getByRole('button', { name: 'Polna Spiżarnia' }).click();
+  await expect(page.getByTestId('desk')).toContainText('Spółka niepubliczna');
+  await expect(page.getByTestId('position')).toContainText('Udział w rynku');
+  for (let week = 0; week < 8; week++) await endWeek(page);
+  await page.getByTestId('nav-company').click();
+  const form = page.locator('[data-testid^="offering-x"]');
+  await expect(form.getByTestId('dilution')).toContainText('Udziałów');
+  await form.getByTestId('queue-offering').click();
+  await shot(page, '62-listing');
+  await endWeek(page);
+  await endWeek(page);
+  await page.getByTestId('nav-business').click();
+  await expect(page.getByTestId('offerings')).toContainText(/Zakończona|Nieudana/);
+  await shot(page, '63-offering-result');
+  await reload(page);
+  await page.getByTestId('continue').click();
+  await page.getByTestId('nav-business').click();
+  await expect(page.getByTestId('business')).toContainText('49');
+  expect(errors).toEqual([]);
+});
+
+test('a take-over bid to several shareholders hands over control', async ({ page }) => {
+  const errors = watchErrors(page);
+  const state = createGame({ scenarioId: 'expanded-economy', seed: 'E2E-BID', turns: null });
+  state.shares.evergreen = { marketFund: 40, voss: 35, kane: 25 };
+  state.accounts.external -= 100_000_000 - state.accounts.player;
+  state.accounts.player = 100_000_000;
+  state.openingAccounts = { ...state.accounts };
+  state.checkpoint = { ...state.accounts };
+  state.wealthHistory = [wealthSnapshot(state, 0)];
+  await page.goto('/');
+  await putSave(page, serializeSave({ state, pending: [] }));
+  await page.reload();
+  await page.getByTestId('continue').click();
+  await page.getByTestId('nav-market').click();
+  await page.getByTestId('trade-open-evergreen').click();
+  const form = page.getByTestId('tender-evergreen');
+  await form.getByTestId('tender-shares').fill('80');
+  await form.getByTestId('tender-min').fill('51');
+  await form.getByTestId('tender-price').fill(String(Math.round((state.valuationHistory[0].evergreen.price * 1.8) / 100)));
+  await expect(form.getByTestId('tender-fund')).toContainText('40 z 40');
+  await shot(page, '64-tender');
+  await form.getByTestId('queue-tender').click();
+  await endWeek(page);
+  await endWeek(page);
+  await page.getByTestId('nav-market').click();
+  await expect(page.getByTestId('tenders').first()).toContainText('Rozliczone');
+  await page.getByTestId('nav-empire').click();
+  await expect(page.getByTestId('empire')).toContainText('Evergreen');
+  await expect(page.getByTestId('empire')).toContainText('zarząd pełny');
+  await expect(page.getByTestId('board-areas')).toContainText('Czym zajmuje się zarząd');
+  await shot(page, '65-after-bid');
+  expect(errors).toEqual([]);
+});
+
 for (const [label, width, height] of [['phone', 390, 844], ['laptop', 1280, 720]] as const) {
   test(`layout has no horizontal page scroll on a ${label}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await newGame(page, 'SIZE');
-    for (const screen of ['overview', 'empire', 'market', 'company', 'competition', 'economy', 'map', 'news', 'rivals', 'finance']) {
+    for (const screen of ['overview', 'empire', 'market', 'company', 'business', 'competition', 'economy', 'map', 'news', 'rivals', 'finance']) {
       await page.getByTestId(`nav-${screen}`).click();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, screen).toBeLessThanOrEqual(1);

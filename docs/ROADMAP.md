@@ -7,6 +7,8 @@ Gra jest **karierą bez limitu czasu** (decyzja właściciela, 2026-11-29). Każ
 
 - **M0** silnik, **M1** pierwszy grywalny scenariusz (0.1.0).
 - **BAL-01** (0.1.1): wersjonowany balans, konserwacja, laboratorium, kariera bez limitu ze stabilną gospodarką.
+- **WORLD-02** (0.1.8): zakładanie spółek, zmienna liczba udziałów, emisje, debiuty, wezwania, domyślny zarząd.
+  `COMPANY_FOUNDATION_DESIGN.md`, `PRIMARY_MARKET_DESIGN.md`, `WORLD_02_REPORT.md`.
 - **CORP-02** (0.1.7): własne ceny, wybór dostawców, udziały w rynku, ekran Konkurencja.
   `PRODUCT_MARKET_DESIGN.md`, `CORP_02_REPORT.md`.
 - **ECO-13A** (0.1.6): zamówienia inwestycyjne, portfele zamówień, ekran Gospodarka.
@@ -24,9 +26,8 @@ Gra jest **karierą bez limitu czasu** (decyzja właściciela, 2026-11-29). Każ
 
 | # | Zadanie | Cel | Co rozwiązuje |
 |---|---|---|---|
-| 1 | **WORLD-02** żywy świat | nowe spółki, rynek pierwotny, ewolucja świata | stała lista 48 spółek |
-| 2 | **ECO-13B** obieg pieniądza | zastąpienie daniny i odpływu nadwyżek naturalnym obiegiem | sztuczne transfery |
-| 3 | **M2** finanse | kredyty, kontrakty dostaw, wierzytelności, upadłość i aukcje | THE CONTRACT; realne bankructwo (zastąpi ochronę gotówki obrotowej). Warunek: rentowność niższa niż koszt kredytu |
+| 1 | **ECO-13B** obieg pieniądza | zastąpienie daniny i odpływu nadwyżek naturalnym obiegiem | sztuczne transfery |
+| 2 | **M2** finanse | kredyty, kontrakty dostaw, wierzytelności, upadłość i aukcje | THE CONTRACT; realne bankructwo (zastąpi ochronę gotówki obrotowej). Warunek: rentowność niższa niż koszt kredytu |
 
 Danina od gotówki to dług projektowy (właściciel jej nie akceptuje jako docelowej): zastąpić naturalnym obiegiem
 kapitału (ECO-13) przed ostatecznym balansem finansowania.

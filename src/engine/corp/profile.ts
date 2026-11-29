@@ -35,9 +35,24 @@ export function baseReplacement(balance: Balance, id: FirmId): Cents {
   return Math.round(config.assetFactor === undefined ? plant : plant * config.assetFactor);
 }
 
+/**
+ * A profile depends only on the balance, the company and its four upgrade levels,
+ * so it is computed once for each combination. Callers must not change it.
+ */
+const profiles = new WeakMap<Balance, Map<string, Profile>>();
+
 export function profile(balance: Balance, ref: FirmRef): Profile {
   const id = typeof ref === 'string' ? ref : ref.id;
-  const upgrades = typeof ref === 'string' ? undefined : ref.corp;
+  const u = typeof ref === 'string' ? undefined : ref.corp;
+  let known = profiles.get(balance);
+  if (!known) profiles.set(balance, (known = new Map()));
+  const key = u ? `${id}|${u.expansion}|${u.automation}|${u.efficiency}|${u.warehouse}` : id;
+  let result = known.get(key);
+  if (!result) known.set(key, (result = build(balance, id, u)));
+  return result;
+}
+
+function build(balance: Balance, id: FirmId, upgrades: FirmState['corp']): Profile {
   const config = worldOf(balance).firm(id);
   const sector = balance.sectors[config.sector];
   const base: Profile = {

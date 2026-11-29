@@ -1,5 +1,6 @@
 /** Fundamental valuation: depends on accounts and results only, never on trades. */
 import type { Balance } from './config/balance';
+import { sharesOf } from './shares';
 import { inventoryValue } from './companies';
 import { FULL_CONDITION, replacementValue, restoreCost } from './maintenance';
 import { sum } from './resources';
@@ -58,7 +59,7 @@ export function sustainableEbitda(balance: Balance, history: Cents[], phase?: Cy
 
 export function valueFirm(
   balance: Balance,
-  firm: Pick<FirmState, 'id' | 'ppe' | 'arrears' | 'inventory' | 'ebitdaHistory' | 'condition' | 'repairDue' | 'corp'>,
+  firm: Pick<FirmState, 'id' | 'ppe' | 'arrears' | 'inventory' | 'ebitdaHistory' | 'condition' | 'repairDue' | 'corp' | 'issued' | 'founded'>,
   cash: Cents,
   outlook: ValuationOutlook = {},
 ): Valuation {
@@ -68,7 +69,13 @@ export function valueFirm(
   const floorValue = Math.round(ppeFloor * assets);
   const lost = forward ? (outlook.lostEarnings ?? 0) : 0;
   const earningsValue = Math.max(0, ebitdaMultiple * Math.max(0, ebitda) - lost);
-  const enterpriseValue = Math.max(floorValue, earningsValue) + investmentCredit(balance, firm, outlook.week);
+  // WORLD-02: a company founded recently has no earnings history yet; the money built
+  // into it counts, fading as real results take over. It is not added on top of them.
+  const launch =
+    firm.founded && outlook.week !== undefined && balance.ventures
+      ? Math.round(firm.founded.built * Math.max(0, 1 - (outlook.week - firm.founded.turn) / balance.ventures.launchWeeks))
+      : 0;
+  const enterpriseValue = Math.max(floorValue, earningsValue, launch) + investmentCredit(balance, firm, outlook.week);
   const stored = Math.min(inventoryValue(firm.inventory), outlook.stockValue ?? Number.MAX_SAFE_INTEGER);
   const inventory = Math.round(inventoryHaircut * stored);
   // Neglected upkeep and unpaid repair bills are both owed before shareholders.
@@ -87,7 +94,7 @@ export function valueFirm(
     arrears: firm.arrears,
     backlog,
     equity,
-    price: Math.round(equity / balance.market.sharesPerFirm),
+    price: Math.round(equity / sharesOf(balance, firm)),
     atAssetFloor: floorValue >= earningsValue,
   };
 }

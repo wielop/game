@@ -10,7 +10,7 @@ import { firmName, investorName, money, percent, signedMoney } from '../format';
 
 const REASONS: Record<TransactionReason, string> = {
   goods: 'Dostawa', wages: 'Płace', fixedCosts: 'Koszty stałe', arrears: 'Zaległości',
-  storage: 'Magazynowanie', maintenance: 'Konserwacja', repair: 'Naprawa awarii', capex: 'Inwestycja', circulation: 'Danina od bezczynnej gotówki',
+  storage: 'Magazynowanie', maintenance: 'Konserwacja', repair: 'Naprawa awarii', capex: 'Inwestycja', circulation: 'Danina od bezczynnej gotówki', escrow: 'Pieniądze zablokowane na ofertę', refund: 'Zwrot zablokowanych pieniędzy', issue: 'Zakup nowych udziałów',
   sharePurchase: 'Zakup udziałów', shareSale: 'Sprzedaż udziałów', dividend: 'Dywidenda',
 };
 

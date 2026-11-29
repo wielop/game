@@ -1,6 +1,8 @@
 /** Hard checks run after every resolved week and after loading a save. */
+import { ventureEscrow } from './ventures';
+import { sharesOf } from './shares';
 import { worldOf } from './config/world';
-import { getBalance } from './config/versions';
+import { balanceOf } from './config/versions';
 
 import { bookEquity } from './companies';
 import { FULL_CONDITION } from './maintenance';
@@ -15,17 +17,24 @@ function fail(message: string): never {
   throw new InvariantError(message);
 }
 
-function checkNumbers(value: unknown, path: string): void {
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) fail(`Non-finite number at ${path}`);
-  } else if (value && typeof value === 'object') {
-    for (const [key, child] of Object.entries(value)) checkNumbers(child, `${path}.${key}`);
+/** The path to the first number that is not finite; built only when there is one. */
+function badNumber(value: object): string | undefined {
+  for (const key in value) {
+    const child = (value as Record<string, unknown>)[key];
+    if (typeof child === 'number') {
+      if (!Number.isFinite(child)) return key;
+    } else if (child !== null && typeof child === 'object') {
+      const found = badNumber(child);
+      if (found !== undefined) return `${key}.${found}`;
+    }
   }
+  return undefined;
 }
 
 export function checkInvariants(state: GameState): void {
-  checkNumbers(state, 'state');
-  const balance = getBalance(state.balanceVersion);
+  const bad = badNumber(state);
+  if (bad !== undefined) fail(`Non-finite number at state.${bad}`);
+  const balance = balanceOf(state);
 
   // Money: closed pool, non-negative integers, fully explained by the ledger.
   if (totalMoney(state.accounts) !== totalMoney(state.openingAccounts)) fail('Total money changed');
@@ -50,7 +59,24 @@ export function checkInvariants(state: GameState): void {
       if (!Number.isInteger(shares) || shares < 0) fail(`Invalid share count of ${firm.id}`);
       total += shares;
     }
-    if (total !== balance.market.sharesPerFirm) fail(`${firm.id} has ${total} shares`);
+    if (total !== sharesOf(balance, state.firms[firm.id])) fail(`${firm.id} has ${total} shares`);
+  }
+
+  // Money held for bids is exactly what the open ones set aside.
+  if (state.tenders || state.ventures) {
+    const held =
+      (state.tenders ?? []).filter((t) => t.status === 'open').reduce((a, t) => a + t.escrow, 0) +
+      (state.ventures ?? []).reduce((a, v) => a + ventureEscrow(v), 0);
+    if ((state.accounts.escrow ?? 0) !== held) fail('Escrow does not match open bids');
+  }
+
+  // Building sites: every issued share has one owner and the books explain the money.
+  for (const venture of state.ventures ?? []) {
+    if (venture.status !== 'building') continue;
+    const total = Object.values(state.shares[venture.id]).reduce((a, n) => a + n, 0);
+    if (total !== venture.issued) fail(`${venture.id} has ${total} of ${venture.issued} shares`);
+    const project = venture.project!;
+    if (project.paid > project.budget! || project.orders!.reduce((a, o) => a + o.spent, 0) !== project.paid) fail(`Books of ${venture.id} do not match`);
   }
 
   // Firms: no negative stock or liability; books reconcile with results.

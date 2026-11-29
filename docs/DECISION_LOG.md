@@ -261,3 +261,21 @@ robocza w grze przed testami, testy krótkie.
 
 Otwarte: D-31 (nadal: przejęcia przegrywają), D-32 przejęta spółka bez delegowania przestaje inwestować,
 D-33 podaż 51% udziałów dla przejmującego.
+
+---
+
+# WORLD-02 (0.1.8)
+
+Decyzje właściciela: CORP-02 zaakceptowane; bez ogólnego balansowania; wersja robocza w grze w trakcie prac.
+
+| # | Decyzja |
+|---|---|
+| W2-01 | D-32: po przejęciu zarząd działa dalej; właściciel przejmuje wybrane obszary. |
+| W2-02 | D-33: wezwania do wielu akcjonariuszy z depozytem, rozliczane w następnym tygodniu. |
+| W2-03 | D-31: premia funduszu zależna od sytuacji (średnio niższa niż 20%); bez premii dla gracza. |
+| W2-04 | Nowa spółka: koszt jak rozbudowa tych samych mocy + rezerwa i kapitał obrotowy; 100 udziałów założycielskich. |
+| W2-05 | Emisje 90–120% wyceny z pierwszeństwem; debiut 70–130%. |
+| W2-06 | Limit techniczny 24 nowych spółek i 2 przedsięwzięć na założyciela. |
+| W2-07 | Konfiguracja `world02`, schemat 9; kariery 0.1.7 grają dalej na `corp02`. |
+
+Otwarte: D-34 opłacalność budowy wobec przejęć, D-35 bankructwa i nieaktywne spółki, D-36 wydajność powyżej 75 spółek.

@@ -20,7 +20,7 @@ export function Market() {
   const rows = world.firms
     .map((firm, index) => {
       const price = quotes[firm.id].price;
-      const previous = game.valuationHistory.at(-2)?.[firm.id].price ?? price;
+      const previous = game.valuationHistory.at(-2)?.[firm.id]?.price ?? price;
       const last = game.firms[firm.id].reports.at(-1);
       return {
         ...firm,
@@ -32,7 +32,7 @@ export function Market() {
         free: holding(game, firm.id, 'marketFund'),
         mine: holding(game, firm.id, 'player'),
         volume: game.volumeHistory.at(-1)?.[firm.id] ?? 0,
-        history: game.valuationHistory.map((v) => v[firm.id].price),
+        history: game.valuationHistory.flatMap((v) => (v[firm.id] ? [v[firm.id].price] : [])),
         floor: quotes[firm.id].atAssetFloor,
       };
     })

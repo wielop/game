@@ -3,7 +3,7 @@
  * dropped. Money stays provable (the dropped transactions are folded into the
  * checkpoint balances) and lifetime results live in `totals`.
  */
-import { getBalance } from './config/versions';
+import { balanceOf } from './config/versions';
 import type { GameState } from './types';
 
 /** Weeks kept in detail by a career game. */
@@ -14,10 +14,10 @@ export function compact(state: GameState): void {
   if (window === null) return;
   /** Oldest week whose detail is kept. */
   const first = state.turn - window;
-  const shortest = getBalance(state.balanceVersion).history?.ledgerWeeks ?? window;
+  const shortest = balanceOf(state).history?.ledgerWeeks ?? window;
   if (state.turn - shortest <= 1) return;
 
-  const history = getBalance(state.balanceVersion).history;
+  const history = balanceOf(state).history;
   const ledgerFirst = Math.max(first, state.turn - (history?.ledgerWeeks ?? window));
   const cut = state.ledger.findIndex((t) => t.turn >= ledgerFirst);
   if (cut > 0) {
@@ -45,6 +45,9 @@ export function compact(state: GameState): void {
   }
   state.sectorReports = state.sectorReports.filter((r) => r.energy.turn >= first);
   state.volumeHistory = state.volumeHistory.slice(-window);
+  if (state.offerings) state.offerings = state.offerings.filter((o) => o.status === 'open' || o.made >= first);
+  if (state.ventures) state.ventures = state.ventures.filter((v) => v.closed === undefined || v.closed >= first);
+  if (state.tenders) state.tenders = state.tenders.filter((t) => t.status === 'open' || t.made >= first);
   if (state.economy) state.economy = state.economy.slice(-3 * window);
   const decisionFirst = Math.max(first, state.turn - (history?.decisionWeeks ?? window));
   state.decisions = state.decisions.filter((d) => d.turn >= decisionFirst);

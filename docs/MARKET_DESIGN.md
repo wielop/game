@@ -1,5 +1,9 @@
 # Rynek kapitałowy (MKT-01, wersja 0.1.3)
 
+> **WORLD-02 (`world02`)**: spółki mogą mieć inną liczbę udziałów niż 100 (kontrola = ponad połowa), są spółki
+> prywatne (bez kursu), wezwania do akcjonariuszy zastąpiły u rywali oferty pakietowe po kontrolę, a premia funduszu
+> zależy od pakietu, kontroli, jego gotówki i rentowności spółki. `PRIMARY_MARKET_DESIGN.md`.
+
 Konfiguracja `mkt01` (`config/mkt01.ts`), kod `engine/capital/`. Kariery na `dom01` i starszych działają po
 staremu. Wyniki: `MKT_01_REPORT.md`.
 

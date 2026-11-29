@@ -1,3 +1,7 @@
+import { OfferingList } from '../components/Offerings';
+import { fundAsk } from '../../engine/capital/tender';
+import { controlNeeded } from '../../engine/shares';
+import { TenderList } from '../components/Tenders';
 import { Fragment, useState } from 'react';
 import { fundBlockPrice, fundQuotes } from '../../engine/capital/fund';
 import { holding } from '../../engine/exchange';
@@ -54,19 +58,19 @@ export function CapitalMarket() {
   const market = game.market!;
   const stale = rules.exchange!.staleAfter;
   const cash = game.accounts.player;
-  const control = rules.market.controlThreshold;
+  const controlOf = (id: string) => controlNeeded(rules, game.firms[id]);
 
   /** What the missing shares of a controlling block would cost from the fund today. */
   const controlCost = (id: string) => {
-    const need = Math.max(0, control - holding(game, id, 'player'));
-    return need * fundBlockPrice(values[id].price, need);
+    const need = Math.max(0, controlOf(id) - holding(game, id, 'player'));
+    return need * (rules.ventures ? fundAsk(rules, game, id, need, 'player') : fundBlockPrice(values[id].price, need));
   };
   const recent = game.volumeHistory.slice(-8);
   const key: Record<SortKey, (id: string, index: number) => number> = {
     sector: (_id, index) => -index,
     cap: (id) => values[id].equity,
     yield: (id) => values[id].normalizedEbitda / Math.max(1, values[id].equity),
-    change: (id) => values[id].price / Math.max(1, game.valuationHistory.at(-5)?.[id].price ?? values[id].price),
+    change: (id) => values[id].price / Math.max(1, game.valuationHistory.at(-5)?.[id]?.price ?? values[id].price),
     liquidity: (id) => recent.reduce((a, w) => a + (w[id] ?? 0), 0),
     mine: (id) => holding(game, id, 'player'),
   };
@@ -79,7 +83,7 @@ export function CapitalMarket() {
       only === 'all' ||
       (only === 'watched' && watched.has(f.id)) ||
       (only === 'mine' && holding(game, f.id, 'player') > 0) ||
-      (only === 'affordable' && holding(game, f.id, 'player') < control && holding(game, f.id, 'marketFund') >= control - holding(game, f.id, 'player') && controlCost(f.id) <= cash))
+      (only === 'affordable' && holding(game, f.id, 'player') < controlOf(f.id) && holding(game, f.id, 'marketFund') >= controlOf(f.id) - holding(game, f.id, 'player') && controlCost(f.id) <= cash))
     .sort((a, b) => b.rank - a.rank);
 
   return (
@@ -87,6 +91,12 @@ export function CapitalMarket() {
       <Panel title="Oferty pakietowe do Ciebie">
         <OfferInbox />
       </Panel>
+      {rules.ventures && (game.offerings?.length ?? 0) > 0 && (
+        <Panel title="Emisje i debiuty"><OfferingList /></Panel>
+      )}
+      {rules.ventures && (game.tenders?.length ?? 0) > 0 && (
+        <Panel title="Wezwania do sprzedaży"><TenderList /></Panel>
+      )}
       <Panel title="Rynek kapitałowy" testId="market">
         <div className="chips" role="group" aria-label="Filtr sektorów">
           <button type="button" className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>Wszystkie</button>
@@ -135,8 +145,8 @@ export function CapitalMarket() {
                 const fund = fundQuotes(rules, game, firm.id);
                 const order = pending.find((o) => o.firmId === firm.id && o.type !== 'policy');
                 const mine = holding(game, firm.id, 'player');
-                const week = game.valuationHistory.at(-2)?.[firm.id].price;
-                const month = game.valuationHistory.at(-5)?.[firm.id].price;
+                const week = game.valuationHistory.at(-2)?.[firm.id]?.price;
+                const month = game.valuationHistory.at(-5)?.[firm.id]?.price;
                 return (
                   <Fragment key={firm.id}>
                     <tr className={mine > 0 ? 'me' : ''}>
@@ -147,6 +157,7 @@ export function CapitalMarket() {
                             <FirmLink firmId={firm.id} />
                           </span>
                           <SectorTag sector={firm.sector} />
+                          {game.firms[firm.id].listed === false && <span className="muted">niepubliczna</span>}
                         </div>
                       </td>
                       <td className="num">

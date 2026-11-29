@@ -4,6 +4,7 @@
  * every holder (no siphoning).
  */
 import type { Balance } from './config/balance';
+import { sharesOf } from './shares';
 import { profile, type FirmRef } from './corp/profile';
 import { restoreCost, weeklyWear } from './maintenance';
 import { unitVariableCost, workingCapital } from './production';
@@ -48,5 +49,5 @@ export function dividendPerShare(
   if (arrears > 0) return 0;
   const excess = Math.max(0, cash - cashReserve(balance, firm, prices) - committed);
   const total = Math.floor(excess * balance.dividends.payout[policy]);
-  return Math.floor(total / balance.market.sharesPerFirm);
+  return Math.floor(total / sharesOf(balance, typeof firm === 'string' ? undefined : (firm as { issued?: number })));
 }

@@ -67,3 +67,19 @@ Konkurencja kosztuje ok. 65% czasu tury (przydział zamówień dla każdego kupu
 (mediana < 500 ms) spełniony; powyżej 48 spółek trzeba będzie to zoptymalizować przed WORLD-02: pamiętanie wag w
 obrębie tury, tańsza prognoza, Web Worker.
 
+## WORLD-02 (0.1.8)
+
+Profilowanie: majątek inwestora liczony raz na widok, profil spółki zapamiętany dla danych poziomów modernizacji,
+szybsza kontrola liczb. Bez zmian reguł (starsze kariery identyczne). Po jednym przebiegu:
+
+| Balans / świat | Tygodnie | Mediana | p95 | Zapis |
+|---|---|---|---|---|
+| `corp02`, 48 (kod 0.1.7) | 52 | 300 ms | 447 ms | 4,9 MB |
+| `corp02`, 48 (kod 0.1.8) | 52 | 239 ms | 341 ms | 4,9 MB |
+| `world02`, 48 | 52 | 276 ms | 377 ms | 5,1 MB |
+| `world02`, 75 (syntetyczny) | 26 | 276 ms | 429 ms | 4,7 MB |
+| `world02`, 100 (syntetyczny) | 26 | 631 ms | 894 ms | 7,3 MB |
+
+Pomiary sprzed poprawki o brakach surowców. Cel dla 48 spółek spełniony. Powyżej ok. 75 spółek koszt rośnie szybko
+(D-36); 200 spółek nie mierzono.
+

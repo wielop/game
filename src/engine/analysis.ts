@@ -1,3 +1,4 @@
+import { worldOf } from './config/world';
 /**
  * Where did the money come from? Exact decomposition of an investor's change in
  * realizable wealth, and of the whole market's value creation.
@@ -9,7 +10,7 @@
  *          - spread and price impact of selling today
  */
 import type { Balance } from './config/balance';
-import { getBalance, worldFor } from './config/versions';
+import { balanceOf } from './config/versions';
 import { holding, sellProceeds } from './exchange';
 import { sum } from './resources';
 import type {
@@ -47,6 +48,8 @@ export interface InvestorWeek {
   trades: { firmId: FirmId; side: 'buy' | 'sell'; shares: number; amount: Cents }[];
   dividends: { firmId: FirmId; amount: Cents }[];
   levy: Cents;
+  /** Shares in existence of companies that differ from the usual 100. */
+  issued?: Partial<Record<FirmId, number>>;
 }
 
 /** Adds one week to an investor's lifetime totals. */
@@ -54,8 +57,16 @@ export function accumulate(market: Balance['market'], totals: InvestorTotals, we
   const position = (id: FirmId) => (totals.positions[id] ??= { invested: 0, sales: 0, dividends: 0 });
   const { parts } = totals;
   for (const trade of week.trades) {
-    const price = week.before[trade.firmId].price;
+    const known = week.before[trade.firmId];
     const buying = trade.side === 'buy';
+    if (!known) {
+      if (buying) position(trade.firmId).invested += trade.amount;
+      else position(trade.firmId).sales += trade.amount;
+      // Founding shares are handled with the holding below.
+      if (!(trade.firmId in week.after)) parts.other += buying ? -trade.amount : trade.amount;
+      continue;
+    }
+    const price = known.price;
     if (buying) position(trade.firmId).invested += trade.amount;
     else position(trade.firmId).sales += trade.amount;
     const cost = buying ? trade.amount - price * trade.shares : price * trade.shares - trade.amount;
@@ -68,13 +79,19 @@ export function accumulate(market: Balance['market'], totals: InvestorTotals, we
   for (const id of Object.keys(week.after)) {
     const shares = week.held[id] ?? 0;
     if (shares === 0) continue;
+    // A company new this week has no earlier valuation: its change is against what was paid.
+    if (!week.before[id]) {
+      const paid = week.trades.filter((t) => t.firmId === id).reduce((a, t) => a + (t.side === 'buy' ? t.amount : -t.amount), 0);
+      parts.other += week.after[id].price * shares - paid;
+      continue;
+    }
     const change = equityChange(week.before[id], week.after[id]);
     // Price change times shares; the rounding of the price goes to `other`.
     const priceMove = (week.after[id].price - week.before[id].price) * shares;
     let explained = 0;
     for (const key of Object.keys(change) as (keyof ValueParts)[]) {
       if (key === 'other') continue;
-      const value = Math.round((change[key] * shares) / market.sharesPerFirm);
+      const value = Math.round((change[key] * shares) / (week.issued?.[id] ?? market.sharesPerFirm));
       parts[key] += value;
       explained += value;
     }
@@ -101,7 +118,7 @@ export function equityChange(before: Valuation, after: Valuation): ValueParts {
 }
 
 export function investorAttribution(state: GameState, investorId: InvestorId): Attribution {
-  const { market } = getBalance(state.balanceVersion);
+  const { market } = balanceOf(state);
   const totals = state.totals[investorId];
   const result: Attribution = {
     ...totals.parts,
@@ -110,7 +127,7 @@ export function investorAttribution(state: GameState, investorId: InvestorId): A
   };
   // The score assumes everything is sold today.
   const quotes = state.valuationHistory[state.valuationHistory.length - 1];
-  for (const { id } of worldFor(state.balanceVersion).firms) {
+  for (const { id } of worldOf(balanceOf(state)).firms) {
     const shares = holding(state, id, investorId);
     if (shares === 0) continue;
     const cost = quotes[id].price * shares - sellProceeds(market, quotes[id].price, shares);

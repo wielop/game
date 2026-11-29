@@ -3,7 +3,7 @@
  * this view only: no seed, no event schedule, no other participant's memory.
  */
 import { scenarioConfig, type ScenarioConfig } from './config/scenarios';
-import { getBalance } from './config/versions';
+import { balanceOf } from './config/versions';
 import { publicEvents } from './domino/world';
 import type { ActiveEvent, CyclePhase, GameState, InvestorId } from './types';
 
@@ -25,6 +25,10 @@ export type PublicView = Readonly<
     | 'priceHistory'
     | 'sectorReports'
     | 'valuationHistory'
+    | 'tenders'
+    | 'companies'
+    | 'ventures'
+    | 'offerings'
     | 'volumeHistory'
     | 'news'
     | 'decisions'
@@ -52,6 +56,10 @@ export function publicView(state: GameState): PublicView {
     priceHistory: state.priceHistory,
     sectorReports: state.sectorReports,
     valuationHistory: state.valuationHistory,
+    ...(state.tenders ? { tenders: state.tenders } : {}),
+    ...(state.companies ? { companies: state.companies } : {}),
+    ...(state.ventures ? { ventures: state.ventures } : {}),
+    ...(state.offerings ? { offerings: state.offerings } : {}),
     volumeHistory: state.volumeHistory,
     news: state.news.filter((n) => n.turn <= state.turn),
     decisions: state.decisions,
@@ -68,7 +76,7 @@ export function publicView(state: GameState): PublicView {
     ...(state.households ? { households: state.households } : {}),
     ...(state.world
       ? {
-          events: publicEvents(getBalance(state.balanceVersion), state.world, state.turn),
+          events: publicEvents(balanceOf(state), state.world, state.turn),
           economy: { phase: state.world.cycle.published.phase, since: state.world.cycle.published.week },
         }
       : {}),

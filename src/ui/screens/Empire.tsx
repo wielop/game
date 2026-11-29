@@ -1,4 +1,5 @@
 /** "My empire": the companies the player controls, what needs a decision and their management. */
+import { sharesOf } from '../../engine/shares';
 import { Fragment, useState } from 'react';
 import { bookEquity } from '../../engine/companies';
 
@@ -11,7 +12,7 @@ import { FirmLink, Panel, SectorTag, Stat } from '../components/common';
 import { Investments } from '../components/Investments';
 import { Management } from '../components/Management';
 import { useUi } from '../context';
-import { capacityUnits, money, percent, units } from '../format';
+import { capacityUnits, money, percent, sectorName, units } from '../format';
 
 export function Empire() {
   const { game, rules, open, world } = useUi();
@@ -19,14 +20,32 @@ export function Empire() {
   const [selected, setSelected] = useState<string | null>(controlled[0]?.id ?? null);
   const values = game.valuationHistory.at(-1)!;
 
+  // Companies still being built in which the player holds shares.
+  const sites = (game.ventures ?? []).filter((v) => (v.status === 'building' && (game.shares[v.id]?.player ?? 0) > 0) || (v.status === 'raising' && v.founder === 'player'));
+  const building = sites.length > 0 && (
+    <div data-testid="empire-building">
+      <h3>Spółki w budowie</h3>
+      <ul className="plain">
+        {sites.map((v) => (
+          <li key={v.id}>
+            <b>{v.def.name}</b> — {v.status === 'raising' ? 'zbiera kapitał' : `budowa ${v.project!.progress}/${v.project!.weeks} tyg.${v.project!.delay ? ', brakuje budżetu' : ''}`} ·
+            Twoje udziały {v.status === 'raising' ? v.founderShares : game.shares[v.id].player} z {v.status === 'raising' ? 100 : v.issued}{' '}
+            <button type="button" className="link" onClick={() => open('business')}>szczegóły →</button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+
   if (controlled.length === 0) {
     const closest = world.firms.map((f) => ({ ...f, mine: holding(game, f.id, 'player') })).filter((f) => f.mine > 0).sort((a, b) => b.mine - a.mine);
     return (
       <div className="screen">
         <Panel title="Moje imperium" testId="empire">
-          <p>Nie kontrolujesz jeszcze żadnej spółki.</p>
+          {building}
+          <p>Nie kontrolujesz jeszcze żadnej {rules.ventures ? 'działającej ' : ''}spółki.</p>
           <p className="muted">
-            Kontrolę daje {rules.market.controlThreshold} udziałów ze {rules.market.sharesPerFirm}. Zdobędziesz je, kupując na aukcji
+            Kontrolę daje ponad połowa udziałów spółki. Zdobędziesz je, kupując na aukcji
             (fundusz sprzedaje do 30 udziałów spółki tygodniowo), składając ofertę pakietową inwestorowi albo funduszowi.
             Wtedy zdecydujesz o dywidendach, produkcji, konserwacji, zapasach i inwestycjach.
           </p>
@@ -52,7 +71,8 @@ export function Empire() {
       project?.delay === 'supply' && 'inwestycja opóźniona: brak dostaw',
       project?.overrun && project.delay !== 'budget' && 'inwestycja przekroczy budżet',
       firm.condition < 0.85 * FULL_CONDITION && 'zużyta infrastruktura',
-      report && report.limiting in rules.sectors && 'brak surowców',
+      report && report.limiting in rules.sectors &&
+        `brak: ${sectorName(report.limiting).toLowerCase()} (produkcja ${percent(1 - report.output / Math.max(1, report.planned))} poniżej planu)`,
       report && report.capacity > 0 && report.output / report.capacity < 0.6 && 'niewykorzystane moce',
     ].filter(Boolean) as string[];
     return { ...f, firm, report, plant, project, mine, dividends, alerts };
@@ -64,6 +84,7 @@ export function Empire() {
   return (
     <div className="screen">
       <Panel title="Moje imperium" testId="empire">
+        {building}
         <div className="stats">
           <Stat label="Kontrolowane spółki" value={controlled.length} />
           <Stat label="Wartość tych spółek (całość)" value={money(companies)} hint="Wycena 100% udziałów — należy też do pozostałych udziałowców" />
@@ -81,8 +102,15 @@ export function Empire() {
               {rows.map((r) => (
                 <Fragment key={r.id}>
                   <tr className={active === r.id ? 'me' : ''}>
-                    <td><div className="firm-cell"><FirmLink firmId={r.id} /><SectorTag sector={r.sector} /></div></td>
-                    <td className="num">{percent(r.mine / rules.market.sharesPerFirm)}</td>
+                    <td><div className="firm-cell">
+                      <FirmLink firmId={r.id} /><SectorTag sector={r.sector} />
+                      {rules.ventures && (
+                        <span className="muted">
+                          {r.firm.listed === false ? 'prywatna' : 'giełdowa'} · {Object.values(r.firm.policy.manual ?? {}).some(Boolean) ? 'zarząd częściowy' : 'zarząd pełny'}
+                        </span>
+                      )}
+                    </div></td>
+                    <td className="num">{percent(r.mine / sharesOf(rules, r.firm))}<span className="muted block">{r.mine} z {sharesOf(rules, r.firm)}</span></td>
                     <td className="num">{money(game.accounts[r.id])}<span className="muted block">kapitał {money(bookEquity(r.firm, game.accounts[r.id]))}</span></td>
                     <td className="num">{r.report ? money(r.report.ebitda) : '—'}</td>
                     <td className="num">{r.report ? `${units(r.report.output)} / ${capacityUnits(r.plant.units)}` : capacityUnits(r.plant.units)}</td>

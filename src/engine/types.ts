@@ -7,6 +7,8 @@
  *  - Recipes are integers in per-mille (1 unit of input per unit of output = 1000).
  */
 import type { Supplier } from './config/investment';
+import type { VenturePlan, VentureSize } from './config/ventures';
+import type { FirmDef } from './config/worldTypes';
 
 export type Cents = number;
 export type Qty = number;
@@ -43,7 +45,11 @@ export type TransactionReason =
   | 'capex'
   | 'sharePurchase'
   | 'shareSale'
-  | 'dividend';
+  | 'dividend'
+  /** WORLD-02: money held for a bid or a subscription, and returned or paid out. */
+  | 'escrow'
+  | 'refund'
+  | 'issue';
 
 export interface Transaction {
   id: number;
@@ -88,6 +94,80 @@ export interface FirmPolicy {
   sourcing?: SourcingPolicy;
   /** Preferred supplier per input; a wish, never a contract. */
   suppliers?: Partial<BySector<FirmId>>;
+  /** WORLD-02: areas the owner decides personally; the board handles the rest. */
+  manual?: Partial<Record<BoardArea, boolean>>;
+}
+
+export type BoardArea = 'pricing' | 'sourcing' | 'stock' | 'maintenance' | 'investment';
+
+/**
+ * WORLD-02: shares offered to investors — new ones, whose money goes to the
+ * company, existing ones of the seller, or both. Announced one week, subscribed
+ * and settled the next.
+ */
+export interface Offering {
+  id: string;
+  firmId: FirmId;
+  by: InvestorId;
+  price: Cents;
+  newShares: number;
+  secondaryShares: number;
+  /** Fewest shares that must be taken for anything to happen. */
+  minShares: number;
+  /** The shares become quoted on the exchange when it succeeds. */
+  listing: boolean;
+  made: number;
+  status: 'open' | 'completed' | 'failed';
+  subscriptions: { investor: AccountId; wanted: number; granted: number }[];
+  /** Money that reached the company and the seller. */
+  raised: Cents;
+  paidToSeller: Cents;
+  note?: string;
+}
+
+/** WORLD-02: a company being founded, until it starts to operate or is given up. */
+export interface Venture {
+  id: FirmId;
+  /** What the company will be once it operates. */
+  def: FirmDef;
+  size: VentureSize;
+  plan: VenturePlan;
+  founder: InvestorId;
+  mandate: MandateType;
+  created: number;
+  status: 'raising' | 'building' | 'launched' | 'abandoned';
+  /** Price of one founding share and the shares that must be sold. */
+  sharePrice: Cents;
+  founderShares: number;
+  minShares: number;
+  /** Shares in existence once the founding round closed. */
+  issued: number;
+  /** Money kept back for running costs at the start. */
+  working: Cents;
+  project?: Project;
+  closed?: number;
+  note?: string;
+}
+
+/** WORLD-02: a bid to all or chosen shareholders, settled the week after it is made. */
+export interface Tender {
+  id: string;
+  firmId: FirmId;
+  bidder: InvestorId;
+  price: Cents;
+  /** Fewest shares for the bid to succeed and the most it buys. */
+  minShares: number;
+  maxShares: number;
+  /** Fails unless it gives the bidder control. */
+  requireControl: boolean;
+  /** Holders addressed; all of them when absent. */
+  holders?: AccountId[];
+  made: number;
+  /** Money held for it: `maxShares` at `price`. */
+  escrow: Cents;
+  status: 'open' | 'completed' | 'failed';
+  responses: { holder: AccountId; offered: number; bought: number }[];
+  note?: string;
 }
 
 export type PricingPolicy = 'auto' | 'margin' | 'share' | 'stable' | 'manual';
@@ -279,6 +359,12 @@ export interface FirmReport {
 
 export interface FirmState {
   id: FirmId;
+  /** WORLD-02: shares in existence when not the usual 100. */
+  issued?: number;
+  /** WORLD-02: false for a private company, not quoted on the exchange. */
+  listed?: boolean;
+  /** WORLD-02: a company founded during the career, with the money built into it. */
+  founded?: { turn: number; founder: InvestorId; built: Cents };
   ppe: Cents;
   /** Unpaid fixed and storage costs: the only liability a firm can have in M1. */
   arrears: Cents;
@@ -491,7 +577,18 @@ export type Order =
       price?: Cents;
       sourcing?: SourcingPolicy;
       suppliers?: Partial<BySector<FirmId>>;
+      manual?: Partial<Record<BoardArea, boolean>>;
     }
+  /** WORLD-02: a bid to shareholders, and a shareholder's answer to one. */
+  | { type: 'tender'; firmId: FirmId; price: Cents; minShares: number; shares: number; requireControl: boolean; holders?: AccountId[] }
+  | { type: 'tender-reply'; firmId: FirmId; tenderId: string; shares: number }
+  /** WORLD-02: offering shares and subscribing to an offer. */
+  | { type: 'offering'; firmId: FirmId; newShares: number; secondaryShares: number; price: Cents; minShares: number; listing: boolean }
+  | { type: 'subscribe'; firmId: FirmId; offeringId: string; shares: number }
+  /** WORLD-02: founding a company, joining a founding round and running a venture. */
+  | { type: 'found'; firmId: FirmId; name: string; sector: SectorId; size: VentureSize; plan: VenturePlan; shares: number; minShares: number; mandate: MandateType }
+  | { type: 'join'; firmId: FirmId; shares: number }
+  | { type: 'venture'; firmId: FirmId; action: 'cancel' | 'pause' | 'resume' | 'fund'; shares?: number }
   /** CORP-01: start an investment. */
   | { type: 'project'; firmId: FirmId; project: ProjectType }
   /** CORP-01: pause, resume or cancel a running project. */
@@ -675,6 +772,14 @@ export interface GameState {
   market?: MarketState;
   /** WORLD-01: smoothed weekly wage income of households and their opening budget. */
   households?: { income: Cents; baseline: Cents };
+  /** WORLD-02: share offerings of the retained history. */
+  offerings?: Offering[];
+  /** WORLD-02: companies founded and operating, in order of their start. */
+  companies?: FirmDef[];
+  /** WORLD-02: founding projects. */
+  ventures?: Venture[];
+  /** WORLD-02: bids of the retained history; open ones hold the bidder's money. */
+  tenders?: Tender[];
   /** ECO-13A: weekly record of the economy, newest last. */
   economy?: EconomyWeek[];
   /** Hidden state of the living economy; absent in games without dynamic events. */

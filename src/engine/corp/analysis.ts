@@ -3,7 +3,7 @@
  * through the real production rules under three openly stated demand levels.
  * A projection, never a promise.
  */
-import { getBalance } from '../config/versions';
+import { balanceOf } from '../config/versions';
 import { FULL_CONDITION } from '../maintenance';
 import { forecast } from '../forecast';
 import { toUnits } from '../resources';
@@ -41,7 +41,7 @@ export interface Analysis {
 const HORIZON = 6;
 
 export function analyseProject(view: PublicView, firmId: FirmId, type: ProjectType): Analysis | { reason: string } {
-  const balance = getBalance(view.balanceVersion);
+  const balance = balanceOf(view);
   const firm = view.firms[firmId];
   const quote = quoteProject(balance, firm, type);
   if ('reason' in quote) return quote;

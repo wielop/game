@@ -1,0 +1,26 @@
+{
+  "v017-a": {
+    "ledger": "3c45e7848613bd9e",
+    "wealth": "8ca349ba994ea26e",
+    "prices": "17fdd3f6f3ca47ce",
+    "quotes": "f602159a487dc672",
+    "decisions": "dec9df40dea197bc",
+    "world": "99e1a5b9add68ea9",
+    "accounts": "8e176690c7641657",
+    "firms": "86932d4a32a961bc",
+    "economy": "54409a377a21ab4b",
+    "offers": "c1bb78e9802dd883"
+  },
+  "v017-b": {
+    "ledger": "3dd674566e636e15",
+    "wealth": "0ef88fdc95ed01c8",
+    "prices": "909a9fc4d2ced24c",
+    "quotes": "cae2930a03ca2278",
+    "decisions": "924e070e08f2e67d",
+    "world": "62cb136bf7bfc29d",
+    "accounts": "31ff5a1e2cba2b1e",
+    "firms": "5ed99c18c9e1e339",
+    "economy": "c7a6deaa37e71aa2",
+    "offers": "6f10a7bc2dee4eef"
+  }
+}

@@ -43,7 +43,7 @@ export function buildSnapshot(input: {
     storageEnabled: input.storageEnabled,
     householdCash: input.accounts.households,
     externalCash: input.accounts.external,
-    ...(input.investment ? { investment: input.investment.requests } : {}),
+    ...(input.investment ? { investment: input.investment.requests, investBudgets: input.investment.budgets } : {}),
     firms: input.firms.map((firm) => {
       const stock: Partial<BySector<Qty>> = {};
       let storageDue = 0;

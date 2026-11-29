@@ -36,7 +36,7 @@ function EventCard({ event }: { event: ActiveEvent }) {
 
   /** Last week before the event began, if it is still in the history. */
   const before = (id: FirmId) => game.firms[id].reports.find((r) => r.turn === event.start - 1);
-  const priceBefore = (id: FirmId) => game.valuationHistory[event.start - 1 - game.historyStart]?.[id].price;
+  const priceBefore = (id: FirmId) => game.valuationHistory[event.start - 1 - game.historyStart]?.[id]?.price;
 
   return (
     <li className={`event ${good ? 'good' : 'bad'} event-${event.severity}`} data-testid="event">

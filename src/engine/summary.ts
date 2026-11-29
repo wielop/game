@@ -1,5 +1,6 @@
 /** End-of-game (and mid-game) analysis derived from the ledger and history. */
-import { getBalance } from './config/versions';
+import { sharesOf } from './shares';
+import { balanceOf } from './config/versions';
 import { firmConfig } from './config/world';
 import { holding, sellProceeds } from './exchange';
 import { isTrade, type Cents, type DecisionRecord, type FirmId, type GameState, type InvestorId } from './types';
@@ -17,12 +18,12 @@ export interface PositionResult {
 
 /** Lifetime result per company: money out, money back and what is still held. */
 export function positionResults(state: GameState, investorId: InvestorId): PositionResult[] {
-  const { market } = getBalance(state.balanceVersion);
+  const { market } = balanceOf(state);
   const quotes = state.valuationHistory[state.valuationHistory.length - 1];
   return Object.entries(state.totals[investorId].positions)
     .map(([firmId, totals]) => {
       const shares = holding(state, firmId, investorId);
-      const value = shares > 0 ? sellProceeds(market, quotes[firmId].price, shares) : 0;
+      const value = shares > 0 ? sellProceeds(market, quotes[firmId]?.price ?? 0, shares) : 0;
       return {
         firmId,
         ...totals,
@@ -54,7 +55,7 @@ export function tradeReviews(state: GameState, investorId: InvestorId): TradeRev
       // Dividends per share collected by a holder since the week of the trade.
       const paid = state.firms[decision.order.firmId].reports
         .filter((r) => r.turn >= decision.turn)
-        .reduce((total, r) => total + r.dividends / getBalance(state.balanceVersion).market.sharesPerFirm, 0);
+        .reduce((total, r) => total + r.dividends / sharesOf(balanceOf(state), state.firms[decision.order.firmId]), 0);
       const change = unitPrice > 0 ? (priceNow + paid) / unitPrice - 1 : 0;
       return { decision, unitPrice, priceNow, edge: decision.order.type === 'buy' ? change : -change };
     });
@@ -65,7 +66,7 @@ export function tradeReviews(state: GameState, investorId: InvestorId): TradeRev
  * at the quotes they settled on. Negative = cost.
  */
 export function tradingCost(state: GameState, investorId: InvestorId, week: number): Cents {
-  const { market } = getBalance(state.balanceVersion);
+  const { market } = balanceOf(state);
   const quotes = state.valuationHistory[week - 1 - state.historyStart];
   let result = 0;
   if (state.market) {

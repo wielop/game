@@ -7,7 +7,7 @@ import type { SectorId } from '../../engine/types';
 import { LineChart } from '../components/Charts';
 import { FirmLink, Panel } from '../components/common';
 import { useUi } from '../context';
-import { investorName, money, percent, PRICING_LABELS, SECTOR_COLORS, sectorName, signedPercent, units } from '../format';
+import { capacityUnits, investorName, money, percent, PRICING_LABELS, SECTOR_COLORS, sectorName, signedPercent, units } from '../format';
 
 export const RIVAL_COLORS = ['#338ced', '#d28e05', '#00a888', '#e24d8b'];
 
@@ -89,6 +89,15 @@ export function Competition() {
           </table>
         </div>
         <p className="muted">Udział w rynku to udział w sprzedanych towarach, nie w akcjach spółki.</p>
+        {(game.ventures ?? []).some((v) => v.def.sector === sector && (v.status === 'building' || v.status === 'raising')) && (
+          <p className="alert alert-forecast" data-testid="entrants">
+            Nowi producenci w drodze:{' '}
+            {(game.ventures ?? [])
+              .filter((v) => v.def.sector === sector && (v.status === 'building' || v.status === 'raising'))
+              .map((v) => `${v.def.name} (${capacityUnits(v.def.capacity)} jedn., ${v.status === 'raising' ? 'zbiera kapitał' : `budowa ${v.project!.progress}/${v.project!.weeks} tyg.`})`)
+              .join('; ')}.
+          </p>
+        )}
       </Panel>
       {weeks > 1 && (
         <div className="columns">

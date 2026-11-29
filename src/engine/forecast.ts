@@ -3,8 +3,9 @@
  * analysis tool. It runs the real economic rules forward under an ASSUMED
  * capacity shock, without demand noise and without anyone's future orders.
  */
+import { sharesOf } from './shares';
 import { worldOf } from './config/world';
-import { getBalance } from './config/versions';
+import { balanceOf } from './config/versions';
 
 import { firmResult } from './companies';
 import { finalDemand } from './demand';
@@ -110,7 +111,7 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
 }
 
 function project(view: PublicView, options: ForecastOptions): Forecast {
-  const balance = getBalance(view.balanceVersion);
+  const balance = balanceOf(view);
   const firms: FirmState[] = worldOf(balance).firms.map(({ id }) => {
     // Investment projects advance during the projection: work on copies.
     const firm = balance.investment ? copyProjects({ ...view.firms[id], corp: view.firms[id].corp && { ...view.firms[id].corp! } }) : view.firms[id];
@@ -260,7 +261,7 @@ function project(view: PublicView, options: ForecastOptions): Forecast {
         const owed = firm.arrears + (firm.repairDue ?? 0);
         const perShare = dividendPerShare(balance, firm, accounts[firm.id], owed, prices, policy, committedCapex(firm));
         dividends[firm.id] += perShare;
-        accounts[firm.id] -= perShare * balance.market.sharesPerFirm;
+        accounts[firm.id] -= perShare * sharesOf(balance, firm);
       }
     }
     for (const firm of firms) {

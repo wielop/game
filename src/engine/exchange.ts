@@ -4,7 +4,7 @@
  * of one investor in one firm in one week.
  */
 import type { Balance } from './config/balance';
-import { getBalance } from './config/versions';
+import { balanceOf } from './config/versions';
 import { transfer } from './ledger';
 import { rngFor } from './random';
 import { sum } from './resources';
@@ -65,7 +65,7 @@ export function settleTrades(
   state: GameState,
   orders: { investorId: InvestorId; order: Order }[],
 ): Fill[] {
-  const { market } = getBalance(state.balanceVersion);
+  const { market } = balanceOf(state);
   const quotes = state.valuationHistory[state.valuationHistory.length - 1];
   const fills: Fill[] = [];
 

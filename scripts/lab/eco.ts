@@ -11,7 +11,7 @@
 import { deriveBalance } from '../../src/engine/config/balance';
 import { ECO13 } from '../../src/engine/config/eco13';
 import { CAREER_SCENARIO } from '../../src/engine/config/scenarios';
-import { registerBalance, worldFor } from '../../src/engine/config/versions';
+import { balanceOf, registerBalance, worldFor } from '../../src/engine/config/versions';
 import { profile } from '../../src/engine/corp/profile';
 import { economyWeek } from '../../src/engine/economy';
 import { spendingBudget } from '../../src/engine/households';
@@ -52,11 +52,19 @@ for (let seed = 1; seed <= seeds; seed++) {
   const over = new Set<string>();
   const volatility: number[] = [];
   let short = 0, sectorWeeks = 0, ms = 0;
+  const counts = { tenders: 0, offerings: 0, raised: 0 };
   for (let week = 1; week <= weeks; week++) {
     const at = performance.now();
     s = resolveTurn(s, []);
     ms += performance.now() - at;
-    history.push(economyWeek(balance, s, week));
+    history.push(economyWeek(balanceOf(s), s, week));
+    counts.tenders += (s.tenders ?? []).filter((t) => t.status === 'completed' && t.made === week - 1).length;
+    for (const o of s.offerings ?? []) {
+      if (o.status === 'completed' && o.made === week - 1) {
+        counts.offerings++;
+        counts.raised += o.raised;
+      }
+    }
     // Weeks in which a limit of demand actually bites.
     const h = balance.households!;
     const ratio = spendingBudget(h, s.households!.income, s.accounts.households) / s.households!.baseline;
@@ -93,6 +101,19 @@ for (let seed = 1; seed <= seeds; seed++) {
     }
   }
   const lossWeeks = world.firmIds.flatMap((id) => s.firms[id].reports);
+  if (balance.ventures) {
+    const ventures = s.ventures ?? [];
+    const companies = s.companies ?? [];
+    add('companiesNow', Object.keys(s.firms).length);
+    add('founded', companies.length);
+    add('venturesFailed', ventures.filter((v) => v.status === 'abandoned').length);
+    add('newLosing', companies.filter((c) => (s.firms[c.id].reports.at(-1)?.ebitda ?? 1) < 0).length);
+    const built = ventures.filter((v) => v.status === 'launched');
+    add('buildWeeks', built.length ? built.reduce((a, v) => a + (v.closed! - v.created), 0) / built.length : 0);
+    add('tendersDone', counts.tenders);
+    add('offeringsDone', counts.offerings);
+    add('raised$', counts.raised / 100);
+  }
   add('lossWeeks%', (100 * lossWeeks.filter((r) => r.ebitda < 0).length) / lossWeeks.length);
   const part = (from: number, to: number, f: (w: EconomyWeek) => number) => {
     const rows = history.slice(from, to);

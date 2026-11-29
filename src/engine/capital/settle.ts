@@ -3,7 +3,7 @@
  * new block offers, then one uniform-price auction per company. Every payment and
  * share transfer is covered by the reservations checked on the opening position.
  */
-import { getBalance } from '../config/versions';
+import { balanceOf } from '../config/versions';
 import { firmConfig, worldOf } from '../config/world';
 import { holding, moveShares } from '../exchange';
 import { transfer } from '../ledger';
@@ -90,7 +90,7 @@ export function settleMarket(
   responder: Responder,
   names: Record<InvestorId, string>,
 ): Settlement {
-  const balance = getBalance(state.balanceVersion);
+  const balance = balanceOf(state);
   const rules = balance.exchange!;
   const market = state.market!;
   const turn = state.turn;

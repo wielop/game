@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { scenarioConfig, CAREER_SCENARIO } from '../../engine/config/scenarios';
 import { worldOf } from '../../engine/config/world';
-import { getBalance, DEFAULT_BALANCE_VERSION } from '../../engine/config/versions';
+import { balanceOf, getBalance, DEFAULT_BALANCE_VERSION } from '../../engine/config/versions';
 import { freeSlot, isOldCareer, type GameApi } from '../useGame';
 
 export const randomSeed = (): string => Math.random().toString(36).slice(2, 8).toUpperCase();
@@ -14,7 +14,7 @@ export function StartScreen({ api }: { api: GameApi }) {
   const save = api.saved.data;
   const old = save && isOldCareer(save);
   const movable = save ? freeSlot(save, api.kept) !== undefined : false;
-  const size = (data: NonNullable<typeof save>) => `${worldOf(getBalance(data.state.balanceVersion)).firms.length} spółek`;
+  const size = (data: NonNullable<typeof save>) => `${worldOf(balanceOf(data.state)).firms.length} spółek`;
 
   return (
     <main className="start">
@@ -30,6 +30,7 @@ export function StartScreen({ api }: { api: GameApi }) {
           <ul>
             <li>{world.firms.length} spółek w {world.sectors.length} sektorach połączonych łańcuchem dostaw</li>
             <li>Małe zakłady do przejęcia na start i giganci, na których trzeba urosnąć</li>
+            <li>Zakładaj nowe spółki, ogłaszaj wezwania i przejmuj konkurentów</li>
             <li>Spółki konkurują cenami o klientów; ustalasz politykę i dostawców swoich firm</li>
             <li>Inwestycje zamawiają prawdziwe dostawy u krajowych producentów</li>
             <li>Koniunktura, awarie, popyt zależny od płac i import</li>

@@ -77,6 +77,13 @@ export function worldOf(balance: { worldId?: string }): World {
   return world;
 }
 
+/** WORLD-02: companies still being built, so their names can be shown before they operate. */
+const planned = new Map<string, Pick<FirmDef, 'id' | 'name' | 'sector'>>();
+
+export function rememberCompany(company: Pick<FirmDef, 'id' | 'name' | 'sector'>): void {
+  planned.set(company.id, company);
+}
+
 const all = <T>(pick: (w: World) => T[]): T[] => [...worlds.values()].flatMap(pick);
 
 /**
@@ -87,6 +94,8 @@ export function firmConfig(firmId: string): Pick<FirmDef, 'id' | 'name' | 'secto
   for (const world of worlds.values()) {
     if (world.firmIds.includes(firmId)) return world.firm(firmId);
   }
+  const unbuilt = planned.get(firmId);
+  if (unbuilt) return unbuilt;
   throw new Error(`Unknown firm: ${firmId}`);
 }
 

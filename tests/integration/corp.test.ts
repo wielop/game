@@ -75,7 +75,7 @@ describe('projects', () => {
   });
 
   it('is the default career', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe('corp02');
+    expect(DEFAULT_BALANCE_VERSION).toBe('world02');
   });
 
   it('pays in stages, books the work as an asset and adds capacity only on completion', () => {

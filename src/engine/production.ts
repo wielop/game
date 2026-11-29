@@ -85,8 +85,9 @@ export interface MarketSnapshot {
   householdCash: Cents;
   externalCash: Cents;
   storageEnabled: boolean;
-  /** ECO-13A: investment orders due this week. */
+  /** ECO-13A: investment orders due this week, and what each buyer may spend on them. */
   investment?: InvestmentRequest[];
+  investBudgets?: Record<AccountId, Cents>;
 }
 
 export interface FirmPlan {
@@ -322,6 +323,20 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
       }
       purse[firm.id] = Math.max(0, budget);
     }
+    // Buyers that do not produce (WORLD-02: building sites) spend their budget only.
+    const producing = new Set(firms.map((f) => f.id));
+    const outside = [...new Set(snapshot.investment.map((r) => r.buyer))].filter((id) => !producing.has(id));
+    for (const buyer of outside) {
+      let budget = snapshot.investBudgets?.[buyer] ?? 0;
+      for (const request of snapshot.investment.filter((r) => r.buyer === buyer)) {
+        const price = request.supplier === EQUIPMENT ? rules.equipment.price : prices[request.supplier];
+        const affordable = Math.max(0, Math.floor(((budget - 100) * 1_000_000) / price));
+        const home = price > request.maxPrice ? 0 : Math.min(request.qty, affordable);
+        budget -= costOf(home, price);
+        wanted.push({ request, home, got: 0 });
+      }
+      purse[buyer] = Math.max(0, budget);
+    }
   }
   const equipment: Solution['equipment'] = [];
 
@@ -445,6 +460,7 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
     for (const firm of producers) {
       const plan = plans[firm.id];
       let output = plan.planned;
+      const before = plan.limiting;
       for (const [input, perMille] of recipeEntries(balance, sector, firm.tech)) {
         const available = (firm.stock[input] ?? 0) + (plan.received[input] ?? 0);
         const possible = outputFrom(available, perMille);
@@ -453,6 +469,9 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
           plan.limiting = input;
         }
       }
+      // WORLD-02: a sliver missing is not a shortage; the week is described by what else held it.
+      const sliver = balance.ventures?.shortage;
+      if (sliver !== undefined && plan.planned - output < plan.planned * sliver) plan.limiting = before;
       plan.output = output;
       plan.wages = valueOf(output, wageOf(balance, sector, firm.wageFactor, firm.tech));
       for (const [input, perMille] of recipeEntries(balance, sector, firm.tech)) {

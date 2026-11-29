@@ -1,4 +1,8 @@
 /** Capital market (MKT-01): order ticket, public interest, history and block offers of one company. */
+import { OfferingForm, OfferingList } from './Offerings';
+import { fundAsk } from '../../engine/capital/tender';
+import { controlNeeded, sharesOf } from '../../engine/shares';
+import { TenderForm, TenderList } from './Tenders';
 import { useState } from 'react';
 import { fundBlockPrice, fundQuotes, type Quote } from '../../engine/capital/fund';
 import { holding } from '../../engine/exchange';
@@ -71,7 +75,7 @@ function OrderTicket({ firmId }: { firmId: string }) {
 
   // A negotiated block from the fund is certain, also beyond what the weekly auction offers.
   const held = holding(game, firmId, 'marketFund');
-  const blockPrice = Math.ceil(fundBlockPrice(value, shares) / 100) * 100;
+  const blockPrice = Math.ceil((rules.ventures ? fundAsk(rules, game, firmId, shares, 'player') : fundBlockPrice(value, shares)) / 100) * 100;
   const block: Order = { type: 'offer', firmId, side: 'buy', counterparty: 'marketFund', shares, price: blockPrice };
   const blockOpen = rules.corp !== undefined && side === 'buy' && shares > 0 && shares <= held;
   const blockCheck = blockOpen ? checkOrders(game, 'player', withOrder(pending, block)) : undefined;
@@ -84,14 +88,14 @@ function OrderTicket({ firmId }: { firmId: string }) {
       </div>
       <label className="shares-input">
         Liczba udziałów
-        <input type="number" min={1} max={100} value={text} onChange={(e) => change(() => setText(e.target.value))} data-testid="shares-input" />
+        <input type="number" min={1} max={sharesOf(rules, game.firms[firmId])} value={text} onChange={(e) => change(() => setText(e.target.value))} data-testid="shares-input" />
       </label>
       <div className="quick">
         {[5, 10, 20, 30].map((n) => (
           <button type="button" key={n} className={shares === n ? 'on' : ''} disabled={side === 'sell' && n > owned} onClick={() => choose(n)}>{n}</button>
         ))}
-        {side === 'buy' && rules.market.controlThreshold - owned > 0 && (
-          <button type="button" onClick={() => choose(rules.market.controlThreshold - owned)} data-testid="to-control">Do kontroli ({rules.market.controlThreshold - owned})</button>
+        {side === 'buy' && controlNeeded(rules, game.firms[firmId]) - owned > 0 && (
+          <button type="button" onClick={() => choose(controlNeeded(rules, game.firms[firmId]) - owned)} data-testid="to-control">Do kontroli ({controlNeeded(rules, game.firms[firmId]) - owned})</button>
         )}
         <button type="button" onClick={() => choose(largest())} data-testid="largest">Maks.</button>
       </div>
@@ -161,7 +165,7 @@ function BlockOffer({ firmId }: { firmId: string }) {
   const count = Number(shares) || 0;
   const order: Order = { type: 'offer', firmId, side, counterparty, shares: count, price: Math.round(Number(price) * 100) };
   const check = checkOrders(game, 'player', withOrder(pending, order));
-  const threshold = rules.market.controlThreshold;
+  const threshold = controlNeeded(rules, game.firms[firmId]);
   const mine = holding(game, firmId, 'player');
   const theirs = holding(game, firmId, counterparty);
   const after = mine + (side === 'buy' ? count : -count);
@@ -190,7 +194,7 @@ function BlockOffer({ firmId }: { firmId: string }) {
         </select>
       </label>
       <label className="shares-input">Liczba udziałów
-        <input type="number" min={1} max={100} value={shares} onChange={(e) => change(() => setShares(e.target.value))} data-testid="offer-shares" />
+        <input type="number" min={1} max={sharesOf(rules, game.firms[firmId])} value={shares} onChange={(e) => change(() => setShares(e.target.value))} data-testid="offer-shares" />
       </label>
       <label className="shares-input">Cena za udział ($)
         <input type="number" min={1} value={price} onChange={(e) => change(() => setPrice(e.target.value))} data-testid="offer-price" />
@@ -281,12 +285,20 @@ function PublicInterest({ firmId }: { firmId: string }) {
 }
 
 export function MarketDesk({ firmId }: { firmId: string }) {
-  const { game } = useUi();
+  const { game, rules } = useUi();
   if (game.status !== 'playing') return <p className="muted">Rozgrywka jest zakończona.</p>;
   return (
     <div className="desk">
-      <div><h3>Zlecenie giełdowe</h3><OrderTicket key={`${firmId}-${game.turn}`} firmId={firmId} /></div>
+      {game.firms[firmId].listed === false
+        ? <p className="alert alert-fact">Spółka niepubliczna: nie ma kursu giełdowego. Udziały kupisz ofertą pakietową lub wezwaniem.</p>
+        : <div><h3>Zlecenie giełdowe</h3><OrderTicket key={`${firmId}-${game.turn}`} firmId={firmId} /></div>}
       <div><h3>Oferta pakietowa do inwestora</h3><BlockOffer key={`${firmId}-${game.turn}`} firmId={firmId} /></div>
+      {rules.ventures && (
+        <div><h3>Emisje i debiut</h3><OfferingList firmId={firmId} /><OfferingForm key={`${firmId}-${game.turn}`} firmId={firmId} /></div>
+      )}
+      {rules.ventures && (
+        <div><h3>Wezwanie do akcjonariuszy</h3><TenderForm key={`${firmId}-${game.turn}`} firmId={firmId} /><TenderList firmId={firmId} /></div>
+      )}
       <PublicInterest firmId={firmId} />
     </div>
   );

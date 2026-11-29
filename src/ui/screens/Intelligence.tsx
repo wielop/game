@@ -1,0 +1,84 @@
+import { useState } from 'react';
+import { BALANCE } from '../../engine/config/balance';
+import { isShortage } from '../../engine/intelligence';
+import { SECTOR_IDS, type NewsKind } from '../../engine/types';
+import { LineChart } from '../components/Charts';
+import { NewsList, Panel } from '../components/common';
+import { useUi } from '../context';
+import { NEWS_LABELS, percent, SECTOR_COLORS, sectorName } from '../format';
+
+export function Intelligence() {
+  const { game } = useUi();
+  const [kind, setKind] = useState<NewsKind | 'all'>('all');
+  const kinds: NewsKind[] = ['fact', 'forecast', 'warning'];
+  const news = game.news
+    .filter((n) => n.turn <= game.turn && (kind === 'all' || n.kind === kind))
+    .sort((a, b) => b.turn - a.turn || b.importance - a.importance);
+
+  return (
+    <div className="screen">
+      <Panel title="Ceny towarów">
+        <LineChart
+          title="Cena względem bazowej (100% = start)"
+          labels={game.priceHistory.map((_, i) => (i === 0 ? 'start' : `po t${i}`))}
+          format={(v) => percent(v)}
+          series={SECTOR_IDS.map((s) => ({
+            id: s,
+            name: sectorName(s),
+            color: SECTOR_COLORS[s],
+            values: game.priceHistory.map((p) => p[s] / BALANCE.sectors[s].basePrice),
+          }))}
+        />
+        <p className="muted">
+          Ceny rosną, gdy dostawy nie pokrywają zamówień, i wracają do bazy stopniowo. Transakcje z danego tygodnia
+          rozliczają się po cenie z jego początku.
+        </p>
+      </Panel>
+      {game.sectorReports.length > 0 && (
+        <Panel title="Niedobory: dostawy jako część zamówień">
+          <div className="scroll">
+            <table className="heat">
+              <thead><tr><th>Sektor</th>{game.sectorReports.map((w) => <th key={w.energy.turn}>t{w.energy.turn}</th>)}</tr></thead>
+              <tbody>
+                {SECTOR_IDS.map((s) => (
+                  <tr key={s}>
+                    <td>{sectorName(s)}</td>
+                    {game.sectorReports.map((w) => {
+                      const r = w[s];
+                      const short = isShortage(r.desired, r.delivered);
+                      return (
+                        <td key={r.turn} className={`num ${short ? 'short' : ''}`} title={short ? r.chain.join(' → ') : 'Pełne dostawy'}>
+                          {short ? `⚠ ${percent(r.delivered / r.desired)}` : '✓'}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <h3>Przyczyny ostatnich niedoborów</h3>
+          {SECTOR_IDS.some((s) => game.sectorReports.at(-1)![s].chain.length > 0) ? (
+            <ul className="plain">
+              {SECTOR_IDS.filter((s) => game.sectorReports.at(-1)![s].chain.length > 0).map((s) => (
+                <li key={s}>{game.sectorReports.at(-1)![s].chain.join(' → ')}</li>
+              ))}
+            </ul>
+          ) : <p className="muted">W ostatnim tygodniu nie było niedoborów.</p>}
+        </Panel>
+      )}
+      <Panel
+        title="Serwis informacyjny"
+        aside={
+          <div className="chips" role="group" aria-label="Rodzaj informacji">
+            <button type="button" className={kind === 'all' ? 'on' : ''} onClick={() => setKind('all')}>Wszystkie</button>
+            {kinds.map((k) => <button type="button" key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{NEWS_LABELS[k]}</button>)}
+          </div>
+        }
+      >
+        <p className="muted"><b>Fakt</b> już się wydarzył. <b>Prognoza</b> i <b>ostrzeżenie</b> mogą się nie sprawdzić.</p>
+        <NewsList items={news} showWeek />
+      </Panel>
+    </div>
+  );
+}

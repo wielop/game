@@ -1,0 +1,55 @@
+/**
+ * What every market participant may know. AI decisions and analysis tools receive
+ * this view only: no seed, no event schedule, no other participant's memory.
+ */
+import { scenarioConfig, type ScenarioConfig } from './config/scenarios';
+import type { GameState, InvestorId } from './types';
+
+export type PublicRules = Pick<
+  ScenarioConfig,
+  'turns' | 'investors' | 'elasticityEnabled' | 'storageEnabled' | 'dividendsEnabled'
+>;
+
+export type PublicView = Readonly<
+  Pick<
+    GameState,
+    | 'turn'
+    | 'accounts'
+    | 'shares'
+    | 'firms'
+    | 'prices'
+    | 'priceHistory'
+    | 'sectorReports'
+    | 'valuationHistory'
+    | 'volumeHistory'
+    | 'news'
+    | 'decisions'
+    | 'wealthHistory'
+  > & { rules: PublicRules; investors: InvestorId[] }
+>;
+
+export function publicView(state: GameState): PublicView {
+  const scenario = scenarioConfig(state.scenarioId);
+  return {
+    turn: state.turn,
+    accounts: state.accounts,
+    shares: state.shares,
+    firms: state.firms,
+    prices: state.prices,
+    priceHistory: state.priceHistory,
+    sectorReports: state.sectorReports,
+    valuationHistory: state.valuationHistory,
+    volumeHistory: state.volumeHistory,
+    news: state.news.filter((n) => n.turn <= state.turn),
+    decisions: state.decisions,
+    wealthHistory: state.wealthHistory,
+    rules: {
+      turns: scenario.turns,
+      investors: scenario.investors,
+      elasticityEnabled: scenario.elasticityEnabled,
+      storageEnabled: scenario.storageEnabled,
+      dividendsEnabled: scenario.dividendsEnabled,
+    },
+    investors: scenario.investors,
+  };
+}

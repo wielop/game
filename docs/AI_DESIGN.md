@@ -1,0 +1,45 @@
+# Rywale AI
+
+Kod: `src/engine/ai/`. Bez modeli językowych i bez losowych sztywnych skryptów.
+
+## Zasady
+
+Ten sam kapitał, ceny, limit 3 działań, walidacja i wykonanie co gracz. Wejście: `PublicView` (bez seeda,
+harmonogramu wydarzeń i pamięci innych). Losowy jest tylko błąd oceny (±2,5–4% prognozy), osobny dla
+rywala, tygodnia i spółki.
+
+## Jak myśli
+
+1. **Przekonania** (`beliefs.ts`): z wiadomości. Ostrzeżenie → prawdopodobieństwo zależne od charakteru,
+   gaśnie po 2 tygodniach. Awaria → pewna, z własnym założeniem o czasie trwania.
+2. **Prognoza** (`forecast.ts`): ten sam solver co gra, bez wahań popytu: wariant spokojny i wariant dla każdego
+   przekonania; wynik ważony prawdopodobieństwem. Kane (bez analizy drugiego rzędu) przecenia tylko spółkę, której wiadomość dotyczy.
+3. **Ocena działań:**
+   `zwrot + strategia + synergia + okazja cenowa − ryzyko − płynność − koncentracja − koszt`,
+   składowe znormalizowane do ok. [−1, 1], wagi per rywal.
+4. **Sprzedaż:** ucieczka od spodziewanej straty albo rotacja do dużo lepszej okazji, gdy brakuje gotówki.
+5. **Zarząd:** dla kontrolowanej spółki porównuje prognozy limitów produkcji 100/75/50%.
+6. **Pamięć:** ostatnie zakupy/sprzedaże (bez szarpania portfelem) i tryb: akumulacja / obrona / odbudowa.
+
+Każda decyzja ma uzasadnienie złożone z liczb, które ją wywołały; widać je po rozliczeniu tygodnia.
+
+## Charaktery
+
+| | Kane | Voss | Crowe |
+|---|---|---|---|
+| Horyzont | 5 | 4 | 4 |
+| Wiara w ostrzeżenie (niskie/podwyższone) | 10% / 25% | 35% / 65% | 45% / 75% |
+| Rezerwa gotówki (zwykle/w obronie) | 5% / 5% | 3% / 12% | 12% / 50% |
+| Maks. pozycja | 75% | 30% | 45% |
+| Analiza łańcucha | nie | tak | tak |
+| Szuka kontroli | tak | nie | nie |
+| Wyróżnik | energia, ruda, transport | dywersyfikacja | kupuje spadki |
+
+Crowe docelowo handluje wierzytelnościami (M2). Arthur Sterling i Adrian Wolfe wymagają kredytu (M2/M3).
+
+## Znane słabości
+
+- Prognoza zakłada, że inni nic nie zrobią; rywale nie modelują się nawzajem.
+- Crowe gromadzi gotówkę, ale kupuje podobne spółki co Voss.
+- Kane przegrywa, bo kontrola jest nieopłacalna (BALANCE_REPORT F-04).
+- Brak poziomów trudności.

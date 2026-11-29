@@ -1,0 +1,129 @@
+import { useState } from 'react';
+import { BALANCE } from '../engine/config/balance';
+import { scenarioConfig } from '../engine/config/scenarios';
+import { investorWealth, ranking } from '../engine/scoring';
+import { INVESTOR_IDS, SECTOR_IDS } from '../engine/types';
+import { Delta, Stat } from './components/common';
+import { OrderPanel } from './components/OrderPanel';
+import { WeekReport } from './components/WeekReport';
+import { UiContext, type ScreenId } from './context';
+import { money, percent, SECTOR_COLORS, sectorName } from './format';
+import { Company } from './screens/Company';
+import { Competitors } from './screens/Competitors';
+import { EconomicNetwork } from './screens/EconomicNetwork';
+import { Finance } from './screens/Finance';
+import { GameSummary } from './screens/GameSummary';
+import { Intelligence } from './screens/Intelligence';
+import { Market } from './screens/Market';
+import { Overview } from './screens/Overview';
+import { StartScreen } from './screens/StartScreen';
+import { useGame } from './useGame';
+
+const NAV: { id: ScreenId; label: string }[] = [
+  { id: 'overview', label: 'Centrum' },
+  { id: 'market', label: 'Rynek' },
+  { id: 'company', label: 'Spółki' },
+  { id: 'map', label: 'Mapa' },
+  { id: 'news', label: 'Informacje' },
+  { id: 'rivals', label: 'Rywale' },
+  { id: 'finance', label: 'Finanse' },
+];
+
+const HELP: Record<ScreenId, string> = {
+  overview: 'Tu widzisz wiadomości na bieżący tydzień, ranking, swój portfel i stan sektorów. Zacznij od wiadomości.',
+  market: 'Porównuj spółki i dodawaj zlecenia. „Rentowność” to tygodniowy zysk operacyjny na udział wobec kursu. Kolumny można sortować.',
+  company: 'Raport jednej spółki: właściciele, wycena, wyniki, dostawcy i odbiorcy. Przy 51 udziałach pojawi się panel zarządu.',
+  map: 'Kto od kogo kupuje. Symulator po prawej liczy skutki założonej awarii na tym samym modelu, którym działa gospodarka.',
+  news: 'Ceny towarów, niedobory z przyczynami i serwis informacyjny. Ostrzeżenia nie są pewnością.',
+  rivals: 'Ranking, publiczne portfele rywali i uzasadnienia ich decyzji z minionych tygodni.',
+  finance: 'Twój wynik na każdej spółce i pełna księga pieniędzy.',
+  summary: 'Podsumowanie zakończonej rozgrywki. Zakładki po lewej nadal działają, jeśli chcesz przeanalizować przebieg.',
+};
+
+export function App() {
+  const api = useGame();
+  const [screen, setScreen] = useState<ScreenId>('overview');
+  const [selectedFirm, setSelectedFirm] = useState('nord');
+  const [report, setReport] = useState(false);
+  const [help, setHelp] = useState(false);
+
+  if (!api.session) {
+    return (
+      <StartScreen
+        api={{
+          ...api,
+          start: (seed) => { setScreen('overview'); setReport(false); api.start(seed); },
+          resume: () => { setScreen(api.saved.data?.state.status === 'finished' ? 'summary' : 'overview'); setReport(false); api.resume(); },
+        }}
+      />
+    );
+  }
+
+  const { state: game, pending } = api.session;
+  const scenario = scenarioConfig(game.scenarioId);
+  const wealth = investorWealth(game, 'player');
+  const place = ranking(game.wealthHistory.at(-1)!, [...INVESTOR_IDS]).find((r) => r.investorId === 'player')!.place;
+  const open = (id: ScreenId) => { setScreen(id); window.scrollTo(0, 0); };
+  const openFirm = (id: string) => { setSelectedFirm(id); open('company'); };
+  const shown: ScreenId = screen === 'summary' && game.status !== 'finished' ? 'overview' : screen;
+
+  return (
+    <UiContext.Provider value={{ game, pending, queue: api.queue, open, openFirm, selectedFirm }}>
+      <div className="app" inert={report}>
+        <header className="top">
+          <div className="brand">
+            <button type="button" onClick={api.leave} title="Zapisz i wróć do menu">Capital Wars</button>
+            <span data-testid="week">{game.status === 'finished' ? 'Rozgrywka zakończona' : `Tydzień ${game.turn} / ${scenario.turns}`}</span>
+          </div>
+          <div className="stats">
+            <Stat label="Gotówka" value={money(wealth.cash)} testId="top-cash" />
+            <Stat label="Majątek realizowalny" value={money(wealth.realizable)} testId="top-wealth" hint="Wynik gry: gotówka + udziały po cenie sprzedaży" />
+            <Stat label="Portfel po kursie" value={money(wealth.paper - wealth.cash)} />
+            <Stat label="Płynność" value={percent(wealth.cash / Math.max(1, wealth.realizable))} hint="Udział gotówki w majątku" />
+            <Stat label="Ranking" value={`${place} / ${INVESTOR_IDS.length}`} />
+            <Stat label="Działania" value={game.status === 'finished' ? '—' : `${BALANCE.rules.actionsPerTurn - pending.length} / ${BALANCE.rules.actionsPerTurn}`} hint="Pozostałe w tym tygodniu" />
+          </div>
+          <button type="button" className="help-toggle" aria-expanded={help} aria-label="Pomoc do ekranu" onClick={() => setHelp(!help)}>?</button>
+        </header>
+        <div className="ticker" aria-label="Ceny towarów">
+          {SECTOR_IDS.map((s) => (
+            <span key={s}>
+              <i style={{ background: SECTOR_COLORS[s] }} />
+              {sectorName(s)} <b>{money(game.prices[s])}</b>
+              <Delta value={game.prices[s] / (game.priceHistory.at(-2)?.[s] ?? game.prices[s]) - 1} />
+            </span>
+          ))}
+        </div>
+        <div className={`layout ${shown === 'summary' ? 'no-orders' : ''}`}>
+          <nav aria-label="Główne ekrany">
+            {NAV.map((item) => (
+              <button type="button" key={item.id} className={shown === item.id ? 'on' : ''} aria-current={shown === item.id ? 'page' : undefined} onClick={() => open(item.id)} data-testid={`nav-${item.id}`}>
+                {item.label}
+              </button>
+            ))}
+            {game.status === 'finished' && <button type="button" className={shown === 'summary' ? 'on' : ''} onClick={() => open('summary')} data-testid="nav-summary">Wynik</button>}
+            <button type="button" className="exit" onClick={api.leave} data-testid="to-menu">Menu</button>
+          </nav>
+          <main>
+            {api.saveError && <p className="alert alert-warning" role="alert">{api.saveError}</p>}
+            {help && <p className="help" role="note">{HELP[shown]}</p>}
+            {shown === 'overview' && <Overview />}
+            {shown === 'market' && <Market />}
+            {shown === 'company' && <Company />}
+            {shown === 'map' && <EconomicNetwork />}
+            {shown === 'news' && <Intelligence />}
+            {shown === 'rivals' && <Competitors />}
+            {shown === 'finance' && <Finance />}
+            {shown === 'summary' && <GameSummary onNewGame={(seed) => { api.start(seed); open('overview'); }} />}
+          </main>
+          {shown !== 'summary' && (
+            <OrderPanel onRemove={api.unqueue} error={api.engineError} onEnd={() => { if (api.endTurn()) setReport(true); }} />
+          )}
+        </div>
+      </div>
+      {report && (
+        <WeekReport onClose={() => { setReport(false); open(game.status === 'finished' ? 'summary' : 'overview'); }} />
+      )}
+    </UiContext.Provider>
+  );
+}

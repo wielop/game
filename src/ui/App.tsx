@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { BALANCE } from '../engine/config/balance';
-import { scenarioConfig } from '../engine/config/scenarios';
+import { getBalance } from '../engine/config/versions';
 import { investorWealth, ranking } from '../engine/scoring';
 import { INVESTOR_IDS, SECTOR_IDS } from '../engine/types';
 import { Delta, Stat } from './components/common';
@@ -37,7 +36,7 @@ const HELP: Record<ScreenId, string> = {
   news: 'Ceny towarów, niedobory z przyczynami i serwis informacyjny. Ostrzeżenia nie są pewnością.',
   rivals: 'Ranking, publiczne portfele rywali i uzasadnienia ich decyzji z minionych tygodni.',
   finance: 'Twój wynik na każdej spółce i pełna księga pieniędzy.',
-  summary: 'Podsumowanie zakończonej rozgrywki. Zakładki po lewej nadal działają, jeśli chcesz przeanalizować przebieg.',
+  summary: 'Bilans kariery: ranking, najlepsze i najgorsze inwestycje, najważniejsze decyzje. Możesz tu zaglądać w każdej chwili.',
 };
 
 export function App() {
@@ -60,20 +59,21 @@ export function App() {
   }
 
   const { state: game, pending } = api.session;
-  const scenario = scenarioConfig(game.scenarioId);
+  const rules = getBalance(game.balanceVersion);
   const wealth = investorWealth(game, 'player');
   const place = ranking(game.wealthHistory.at(-1)!, [...INVESTOR_IDS]).find((r) => r.investorId === 'player')!.place;
   const open = (id: ScreenId) => { setScreen(id); window.scrollTo(0, 0); };
   const openFirm = (id: string) => { setSelectedFirm(id); open('company'); };
-  const shown: ScreenId = screen === 'summary' && game.status !== 'finished' ? 'overview' : screen;
+  const shown = screen;
 
   return (
-    <UiContext.Provider value={{ game, pending, queue: api.queue, open, openFirm, selectedFirm }}>
+    <UiContext.Provider value={{ game, rules, pending, queue: api.queue, open, openFirm, selectedFirm }}>
       <div className="app" inert={report}>
         <header className="top">
           <div className="brand">
             <button type="button" onClick={api.leave} title="Zapisz i wróć do menu">Capital Wars</button>
-            <span data-testid="week">{game.status === 'finished' ? 'Rozgrywka zakończona' : `Tydzień ${game.turn} / ${scenario.turns}`}</span>
+            <span data-testid="week">{game.status === 'finished' ? 'Rozgrywka zakończona' : game.turns === null ? `Tydzień ${game.turn}` : `Tydzień ${game.turn} / ${game.turns}`}</span>
+            <span data-testid="balance">balans: {rules.label}</span>
           </div>
           <div className="stats">
             <Stat label="Gotówka" value={money(wealth.cash)} testId="top-cash" />
@@ -81,7 +81,7 @@ export function App() {
             <Stat label="Portfel po kursie" value={money(wealth.paper - wealth.cash)} />
             <Stat label="Płynność" value={percent(wealth.cash / Math.max(1, wealth.realizable))} hint="Udział gotówki w majątku" />
             <Stat label="Ranking" value={`${place} / ${INVESTOR_IDS.length}`} />
-            <Stat label="Działania" value={game.status === 'finished' ? '—' : `${BALANCE.rules.actionsPerTurn - pending.length} / ${BALANCE.rules.actionsPerTurn}`} hint="Pozostałe w tym tygodniu" />
+            <Stat label="Działania" value={game.status === 'finished' ? '—' : `${rules.rules.actionsPerTurn - pending.length} / ${rules.rules.actionsPerTurn}`} hint="Pozostałe w tym tygodniu" />
           </div>
           <button type="button" className="help-toggle" aria-expanded={help} aria-label="Pomoc do ekranu" onClick={() => setHelp(!help)}>?</button>
         </header>
@@ -101,7 +101,7 @@ export function App() {
                 {item.label}
               </button>
             ))}
-            {game.status === 'finished' && <button type="button" className={shown === 'summary' ? 'on' : ''} onClick={() => open('summary')} data-testid="nav-summary">Wynik</button>}
+            <button type="button" className={shown === 'summary' ? 'on' : ''} onClick={() => open('summary')} data-testid="nav-summary">Bilans</button>
             <button type="button" className="exit" onClick={api.leave} data-testid="to-menu">Menu</button>
           </nav>
           <main>

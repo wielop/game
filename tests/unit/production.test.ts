@@ -1,21 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { BALANCE } from '../../src/engine/config/balance';
+import { CLASSIC, deriveBalance } from '../../src/engine/config/balance';
+import { FIRMS } from '../../src/engine/config/world';
 import { scenarioConfig } from '../../src/engine/config/scenarios';
 import { finalDemand, type FinalDemand } from '../../src/engine/demand';
-import { solveProduction, type MarketSnapshot } from '../../src/engine/production';
+import { solveProduction, workingCapital, type MarketSnapshot } from '../../src/engine/production';
 import { inputNeeded, sum, toQty, toUnits, valueOf } from '../../src/engine/resources';
 import { SECTOR_IDS, type BySector } from '../../src/engine/types';
 
-const prices = Object.fromEntries(SECTOR_IDS.map((s) => [s, BALANCE.sectors[s].basePrice])) as BySector<number>;
+const prices = Object.fromEntries(SECTOR_IDS.map((s) => [s, CLASSIC.sectors[s].basePrice])) as BySector<number>;
 const reference = scenarioConfig('reference-baseline');
 
 function snapshot(patch: Partial<MarketSnapshot> = {}): MarketSnapshot {
   return {
+    balance: CLASSIC,
     prices,
-    firms: BALANCE.firms.map((f) => ({
-      id: f.id, sector: f.sector, capacity: toQty(f.capacity), cash: 1e10, arrears: 0, stock: {},
+    firms: FIRMS.map((f) => ({
+      id: f.id, sector: f.sector, capacity: toQty(f.capacity), cash: 1e10, arrears: 0, stock: {}, storageDue: 0,
     })),
-    demand: finalDemand(prices, reference),
+    demand: finalDemand(CLASSIC, prices, reference),
     householdCash: 1e11,
     externalCash: 1e11,
     storageEnabled: false,
@@ -41,7 +43,7 @@ function assertPhysics(input: MarketSnapshot) {
   }
   for (const firm of input.firms) {
     const plan = result.firms[firm.id];
-    for (const [input_, perMille] of Object.entries(BALANCE.sectors[firm.sector].recipe)) {
+    for (const [input_, perMille] of Object.entries(CLASSIC.sectors[firm.sector].recipe)) {
       const s = input_ as keyof BySector<number>;
       const available = (firm.stock[s] ?? 0) + (plan.received[s] ?? 0);
       expect(plan.consumed[s] ?? 0).toBeLessThanOrEqual(available);
@@ -106,7 +108,7 @@ describe('production solver', () => {
     const r = assertPhysics(input);
     expect(r.firms.atlas.output).toBe(0);
     expect(r.firms.atlas.fixedPaid).toBe(100_000);
-    expect(r.firms.atlas.fixedUnpaid).toBe(BALANCE.sectors.steel.fixedCost - 100_000);
+    expect(r.firms.atlas.fixedUnpaid).toBe(CLASSIC.sectors.steel.fixedCost - 100_000);
     expect(r.firms.atlas.limiting).toBe('cash');
     // The healthy rival picks up what it can.
     expect(r.firms.nova.output).toBe(toQty(16));
@@ -115,7 +117,7 @@ describe('production solver', () => {
   it('partial cash scales output down instead of creating debt', () => {
     const input = snapshot();
     const atlas = input.firms.find((f) => f.id === 'atlas')!;
-    atlas.cash = BALANCE.sectors.steel.fixedCost + valueOf(toQty(5), 520_000);
+    atlas.cash = CLASSIC.sectors.steel.fixedCost + valueOf(toQty(5), 520_000);
     const r = assertPhysics(input);
     expect(toUnits(r.firms.atlas.output)).toBeCloseTo(5, 3);
     expect(r.firms.atlas.fixedUnpaid).toBe(0);
@@ -163,6 +165,39 @@ describe('production solver', () => {
         if (i % 2 === 0 && rnd() < 0.3) firm.stock = { ore: Math.floor(rnd() * toQty(5)), steel: Math.floor(rnd() * toQty(5)) };
       }
       assertPhysics(input);
+    }
+  });
+});
+
+describe('protected working capital (BAL-01)', () => {
+  const protect = deriveBalance(CLASSIC, 'test:protect', 'test', { rules: { protectWorkingCapital: true } });
+
+  it('pays overheads and arrears only above one week of production costs', () => {
+    const input = snapshot({ balance: protect });
+    const atlas = input.firms.find((f) => f.id === 'atlas')!;
+    atlas.cash = workingCapital(protect, 'steel', atlas.capacity, prices);
+    atlas.arrears = 50_000_000;
+    const r = solveProduction(input);
+    expect(r.firms.atlas.output).toBeGreaterThan(0);
+    expect(r.firms.atlas.arrearsPaid).toBe(0);
+    expect(r.firms.atlas.fixedPaid).toBe(0);
+    expect(r.firms.atlas.fixedUnpaid).toBe(CLASSIC.sectors.steel.fixedCost);
+  });
+  it('in 0.1.0 the same firm hands its last cent to creditors and stops', () => {
+    const input = snapshot();
+    const atlas = input.firms.find((f) => f.id === 'atlas')!;
+    atlas.cash = workingCapital(CLASSIC, 'steel', atlas.capacity, prices);
+    atlas.arrears = 50_000_000;
+    expect(solveProduction(input).firms.atlas.output).toBe(0);
+  });
+  it('changes nothing for a firm with money to spare', () => {
+    const rich = solveProduction(snapshot({ balance: protect }));
+    expect(rich).toEqual(solveProduction(snapshot()));
+  });
+  it('never spends more than a poor household holds, to the cent', () => {
+    for (let cash = 5_000_000; cash < 5_000_400; cash++) {
+      const r = solveProduction(snapshot({ householdCash: cash }));
+      expect(sum(r.flows.filter((f) => f.buyer === 'households').map((f) => f.amount))).toBeLessThanOrEqual(cash);
     }
   });
 });

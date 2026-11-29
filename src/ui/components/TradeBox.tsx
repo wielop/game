@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { BALANCE } from '../../engine/config/balance';
 import { buyCost, holding, sellProceeds } from '../../engine/exchange';
 import { checkOrders } from '../../engine/orders';
 import type { Order } from '../../engine/types';
@@ -8,7 +7,8 @@ import { firmName, money, percent } from '../format';
 import { withOrder } from '../useGame';
 
 export function TradeBox({ firmId, initialSide = 'buy' }: { firmId: string; initialSide?: 'buy' | 'sell' }) {
-  const { game, pending, queue } = useUi();
+  const { game, rules, pending, queue } = useUi();
+  const { market } = rules;
   const queued = pending.find((o) => o.firmId === firmId && o.type !== 'policy');
   // With nothing left to buy, start on the selling side.
   const soldOut = holding(game, firmId, 'marketFund') === 0 && holding(game, firmId, 'player') > 0;
@@ -27,9 +27,9 @@ export function TradeBox({ firmId, initialSide = 'buy' }: { firmId: string; init
   const valid = Number.isInteger(shares) && shares >= 1 && shares <= 100;
   const order: Order = { type: side, firmId, shares: valid ? shares : 0 };
   const check = checkOrders(game, 'player', withOrder(pending, order));
-  const amount = !valid ? 0 : side === 'buy' ? buyCost(price, shares) : sellProceeds(price, Math.min(shares, owned || shares));
+  const amount = !valid ? 0 : side === 'buy' ? buyCost(market, price, shares) : sellProceeds(market, price, Math.min(shares, owned || shares));
   const premium = valid && price > 0 ? Math.abs(amount / (price * shares) - 1) : 0;
-  const resale = valid && side === 'buy' ? sellProceeds(price, owned + shares) - sellProceeds(price, owned) : 0;
+  const resale = valid && side === 'buy' ? sellProceeds(market, price, owned + shares) - sellProceeds(market, price, owned) : 0;
 
   const largest = (): number => {
     for (let n = side === 'buy' ? free : owned; n > 0; n--) {
@@ -41,7 +41,7 @@ export function TradeBox({ firmId, initialSide = 'buy' }: { firmId: string; init
     setText(String(n));
     setAdded(false);
   };
-  const toControl = BALANCE.market.controlThreshold - owned;
+  const toControl = market.controlThreshold - owned;
 
   if (game.status !== 'playing') return <p className="muted">Rozgrywka jest zakończona.</p>;
 
@@ -78,7 +78,7 @@ export function TradeBox({ firmId, initialSide = 'buy' }: { firmId: string; init
       <dl className="trade-preview">
         <dt>{side === 'buy' ? 'Zapłacisz' : 'Otrzymasz'}</dt>
         <dd data-testid="trade-amount">{valid ? money(amount) : '—'}</dd>
-        <dt title="Spread 2% w każdą stronę plus 0,5% za każdy udział powyżej piątego w jednym zleceniu.">
+        <dt title={`Spread ${percent(market.halfSpread)} w każdą stronę plus ${percent(market.slippagePerShare, 1)} za każdy udział powyżej ${market.freeShares} w jednym zleceniu.`}>
           {side === 'buy' ? 'Narzut ponad kurs' : 'Dyskonto od kursu'}
         </dt>
         <dd>{valid ? percent(premium, 1) : '—'}</dd>

@@ -1,6 +1,8 @@
 /** Hard checks run after every resolved week and after loading a save. */
-import { BALANCE } from './config/balance';
+import { getBalance } from './config/versions';
+import { FIRMS } from './config/world';
 import { bookEquity } from './companies';
+import { FULL_CONDITION } from './maintenance';
 import { replayBalances, totalMoney } from './ledger';
 import type { GameState } from './types';
 
@@ -22,22 +24,24 @@ function checkNumbers(value: unknown, path: string): void {
 
 export function checkInvariants(state: GameState): void {
   checkNumbers(state, 'state');
+  const balance = getBalance(state.balanceVersion);
 
   // Money: closed pool, non-negative integers, fully explained by the ledger.
   if (totalMoney(state.accounts) !== totalMoney(state.openingAccounts)) fail('Total money changed');
-  const replayed = replayBalances(state.openingAccounts, state.ledger);
-  for (const [id, balance] of Object.entries(state.accounts)) {
-    if (!Number.isSafeInteger(balance) || balance < 0) fail(`Invalid balance of ${id}: ${balance}`);
-    if (replayed[id] !== balance) fail(`Ledger does not explain balance of ${id}`);
+  if (totalMoney(state.checkpoint) !== totalMoney(state.openingAccounts)) fail('Checkpoint money changed');
+  const replayed = replayBalances(state.checkpoint, state.ledger);
+  for (const [id, amount] of Object.entries(state.accounts)) {
+    if (!Number.isSafeInteger(amount) || amount < 0) fail(`Invalid balance of ${id}: ${amount}`);
+    if (replayed[id] !== amount) fail(`Ledger does not explain balance of ${id}`);
   }
   state.ledger.forEach((tx, i) => {
-    if (tx.id !== i + 1) fail(`Ledger ids are not sequential at ${i}`);
+    if (tx.id !== state.ledger[0].id + i) fail(`Ledger ids are not sequential at ${i}`);
     if (!Number.isSafeInteger(tx.amount) || tx.amount <= 0) fail(`Invalid ledger amount, tx ${tx.id}`);
     if (tx.from === tx.to) fail(`Self transfer, tx ${tx.id}`);
   });
 
   // Ownership: exactly 100 shares per firm, each with one owner.
-  for (const firm of BALANCE.firms) {
+  for (const firm of FIRMS) {
     const book = state.shares[firm.id];
     let total = 0;
     for (const [owner, shares] of Object.entries(book)) {
@@ -45,12 +49,15 @@ export function checkInvariants(state: GameState): void {
       if (!Number.isInteger(shares) || shares < 0) fail(`Invalid share count of ${firm.id}`);
       total += shares;
     }
-    if (total !== BALANCE.market.sharesPerFirm) fail(`${firm.id} has ${total} shares`);
+    if (total !== balance.market.sharesPerFirm) fail(`${firm.id} has ${total} shares`);
   }
 
   // Firms: no negative stock or liability; books reconcile with results.
   for (const firm of Object.values(state.firms)) {
     if (firm.arrears < 0 || firm.ppe < 0) fail(`Negative balance sheet item of ${firm.id}`);
+    if (!Number.isInteger(firm.condition) || firm.condition < 0 || firm.condition > FULL_CONDITION) {
+      fail(`Invalid technical condition of ${firm.id}`);
+    }
     for (const stock of Object.values(firm.inventory)) {
       if (!Number.isSafeInteger(stock.qty) || stock.qty < 0 || stock.cost < 0) {
         fail(`Invalid inventory of ${firm.id}`);
@@ -60,7 +67,7 @@ export function checkInvariants(state: GameState): void {
     if (!last) continue;
     if (bookEquity(firm, state.accounts[firm.id]) !== last.bookEquity) fail(`Stale report of ${firm.id}`);
     firm.reports.forEach((report, i) => {
-      const previous = i === 0 ? openingBookEquity(state, firm.id) : firm.reports[i - 1].bookEquity;
+      const previous = i === 0 ? firm.bookEquityBase : firm.reports[i - 1].bookEquity;
       if (report.bookEquity - previous !== report.netIncome - report.dividends) {
         fail(`Accounting identity broken for ${firm.id}, week ${report.turn}`);
       }
@@ -75,12 +82,4 @@ export function checkInvariants(state: GameState): void {
       if (report.delivered > report.desired) fail(`Delivered more ${sector} than ordered`);
     }
   }
-}
-
-function openingBookEquity(state: GameState, firmId: string): number {
-  const config = BALANCE.firms.find((f) => f.id === firmId)!;
-  return (
-    state.openingAccounts[firmId] +
-    Math.round(BALANCE.accounting.ppeMultiple * config.capacity * BALANCE.sectors[config.sector].basePrice)
-  );
 }

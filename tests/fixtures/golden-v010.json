@@ -1,0 +1,185 @@
+{
+ "script": {
+  "1": [
+   {
+    "type": "buy",
+    "firmId": "terra",
+    "shares": 51
+   },
+   {
+    "type": "buy",
+    "firmId": "volta",
+    "shares": 10
+   }
+  ],
+  "2": [
+   {
+    "type": "policy",
+    "firmId": "terra",
+    "dividend": "maximize",
+    "outputLimitPct": 75
+   }
+  ],
+  "4": [
+   {
+    "type": "sell",
+    "firmId": "volta",
+    "shares": 4
+   }
+  ],
+  "7": [
+   {
+    "type": "buy",
+    "firmId": "nord",
+    "shares": 8
+   }
+  ]
+ },
+ "games": {
+  "energy-crisis:golden-1": {
+   "ledger": "2417659722979ea5",
+   "wealth": "9f519d1b5efed653",
+   "quotes": "c997b2b189fc5bcf",
+   "prices": "70d92fdeba0078b5",
+   "decisions": "2ca35e2ad7b57172",
+   "final": {
+    "player": {
+     "cash": 17339983,
+     "realizable": 29875368,
+     "paper": 30664294
+    },
+    "kane": {
+     "cash": 6273847,
+     "realizable": 42918986,
+     "paper": 47366442
+    },
+    "voss": {
+     "cash": 4544131,
+     "realizable": 41509810,
+     "paper": 43276215
+    },
+    "crowe": {
+     "cash": 6779553,
+     "realizable": 43638521,
+     "paper": 45934138
+    }
+   }
+  },
+  "energy-crisis:golden-2": {
+   "ledger": "91ac8c2cc22313e9",
+   "wealth": "e01134c94f624bdb",
+   "quotes": "431ff9d8fb0301c3",
+   "prices": "f700d4f9c842a6ec",
+   "decisions": "d7cabd7cdf3f0d2a",
+   "final": {
+    "player": {
+     "cash": 17440575,
+     "realizable": 30143164,
+     "paper": 30936021
+    },
+    "kane": {
+     "cash": 3517372,
+     "realizable": 35664062,
+     "paper": 39771200
+    },
+    "voss": {
+     "cash": 5871588,
+     "realizable": 41027598,
+     "paper": 42501068
+    },
+    "crowe": {
+     "cash": 6158639,
+     "realizable": 39370825,
+     "paper": 40921277
+    }
+   }
+  },
+  "energy-crisis:golden-3": {
+   "ledger": "f486de4eff9c52f9",
+   "wealth": "1338ecfd59fc88f1",
+   "quotes": "b5bbf78749269df7",
+   "prices": "1d40208f99b0e378",
+   "decisions": "1efe2c9b265283c8",
+   "final": {
+    "player": {
+     "cash": 17392728,
+     "realizable": 30051072,
+     "paper": 30842879
+    },
+    "kane": {
+     "cash": 4147243,
+     "realizable": 43172068,
+     "paper": 47799953
+    },
+    "voss": {
+     "cash": 6044148,
+     "realizable": 41620334,
+     "paper": 43421276
+    },
+    "crowe": {
+     "cash": 7371706,
+     "realizable": 38122009,
+     "paper": 39305715
+    }
+   }
+  },
+  "reference-baseline:m0": {
+   "ledger": "25d3c96873c632cd",
+   "wealth": "98fffb0e61c28678",
+   "quotes": "6c0cc97ee67d2c76",
+   "prices": "6df8f8452e6e1f8f",
+   "decisions": "c570341f27fbdf17",
+   "final": {
+    "player": {
+     "cash": 0,
+     "realizable": 0,
+     "paper": 0
+    },
+    "kane": {
+     "cash": 0,
+     "realizable": 0,
+     "paper": 0
+    },
+    "voss": {
+     "cash": 0,
+     "realizable": 0,
+     "paper": 0
+    },
+    "crowe": {
+     "cash": 0,
+     "realizable": 0,
+     "paper": 0
+    }
+   }
+  },
+  "reference-shock:m0": {
+   "ledger": "8de323d1da5d5bb7",
+   "wealth": "98fffb0e61c28678",
+   "quotes": "caebfa32b1688d41",
+   "prices": "b9734c9e0fa0ef30",
+   "decisions": "c570341f27fbdf17",
+   "final": {
+    "player": {
+     "cash": 0,
+     "realizable": 0,
+     "paper": 0
+    },
+    "kane": {
+     "cash": 0,
+     "realizable": 0,
+     "paper": 0
+    },
+    "voss": {
+     "cash": 0,
+     "realizable": 0,
+     "paper": 0
+    },
+    "crowe": {
+     "cash": 0,
+     "realizable": 0,
+     "paper": 0
+    }
+   }
+  }
+ }
+}

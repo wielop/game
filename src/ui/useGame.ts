@@ -47,10 +47,11 @@ export function useGame() {
     }
   }, [session]);
 
+  /** The game is a career: it has no last week. */
   const start = useCallback((seed: string) => {
     resolving.current = 0;
     setEngineError(null);
-    setSession({ state: createGame({ scenarioId: 'energy-crisis', seed }), pending: [] });
+    setSession({ state: createGame({ scenarioId: 'energy-crisis', seed, turns: null }), pending: [] });
   }, []);
 
   const resume = useCallback(() => {

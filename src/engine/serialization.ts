@@ -1,7 +1,8 @@
 /** Canonical hashing and versioned saves. */
-import { BALANCE } from './config/balance';
 import { SCENARIOS } from './config/scenarios';
+import { hasBalance } from './config/versions';
 import { checkInvariants } from './invariants';
+import { migrateSave } from './migration';
 import { hashString } from './random';
 import { SCHEMA_VERSION } from './turn';
 import type { GameState, Order } from './types';
@@ -50,15 +51,18 @@ export function deserializeSave(text: string): SaveData {
     throw new SaveError('To nie jest zapis gry Capital Wars.');
   }
   const data: SaveData = { state: raw.state, pending: raw.pending };
-  if (data.state.schemaVersion !== SCHEMA_VERSION || data.state.balanceVersion !== BALANCE.version) {
+  const schema = data.state.schemaVersion;
+  if (!(schema >= 1 && schema <= SCHEMA_VERSION) || !hasBalance(data.state.balanceVersion)) {
     throw new SaveError('Zapis pochodzi z innej wersji gry i nie może zostać wczytany.');
   }
   if (!SCENARIOS[data.state.scenarioId]) throw new SaveError('Zapis dotyczy nieznanego scenariusza.');
+  // The checksum covers the text as it was written, so it is verified before migration.
   if (hashState(data) !== raw.checksum) throw new SaveError('Suma kontrolna zapisu się nie zgadza.');
   try {
-    checkInvariants(data.state);
+    const current = migrateSave(data);
+    checkInvariants(current.state);
+    return current;
   } catch (error) {
     throw new SaveError(`Zapis nie przechodzi kontroli księgowej: ${(error as Error).message}`);
   }
-  return data;
 }

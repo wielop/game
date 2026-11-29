@@ -2,7 +2,7 @@
 
 ```
 src/engine/   czysty TypeScript (strict), bez React, DOM, I/O i Math.random
-  config/       balans i scenariusze
+  config/       world (kto istnieje), balance (typ i 0.1.0), bal01, versions (rejestr), scenarios
   types.ts      typy domeny i stan gry
   random.ts     losowość bez stanu        math.ts       przenośne exp/ln
   resources.ts  stałoprzecinkowe ilości, podziały
@@ -17,15 +17,24 @@ src/engine/   czysty TypeScript (strict), bez React, DOM, I/O i Math.random
   ai/           przekonania, osobowości, decyzje
   scoring.ts    majątek i ranking         summary.ts    analiza rozgrywki
   invariants.ts kontrole twarde           serialization.ts zapis i hash
+  maintenance.ts zużycie i konserwacja    migration.ts  stare zapisy
+  analysis.ts   skąd wziął się zysk (dekompozycja co do centa)
+  circulation.ts obieg pieniądza          retention.ts  roczne okno historii
   turn.ts       jedyne miejsce zmieniające stan gry
 src/ui/       React; czyta stan, wysyła zlecenia
-scripts/      m0.ts (referencja), trace.ts (jedna partia), balance.ts + strategies.ts, e2e.sh
+scripts/      m0.ts (referencja), trace.ts (jedna partia), strategies.ts, lab/ (balans), e2e.sh
 tests/        unit, integration, e2e, fixtures
 ```
 
+## Wersje balansu
+
+Silnik nie ma globalnych parametrów: funkcje dostają `Balance`, a stan gry pamięta `balanceVersion`.
+Laboratorium rejestruje własne konfiguracje w locie. Zapis w schemacie 1 (gra 0.1.0) jest migrowany do 2 i gra
+dalej na `0.1.0`; test dowodzi, że przebieg jest identyczny co do centa.
+
 ## Przepływ
 
-`createGame(seed)` → `resolveTurn(stan, zlecenia, { expectedTurn })` → nowy stan. Wejściowy stan nie jest
+`createGame({ seed, turns: null })` → `resolveTurn(stan, zlecenia, { expectedTurn })` → nowy stan. Wejściowy stan nie jest
 modyfikowany. UI trzyma `{ state, pending }`, waliduje zlecenia tą samą funkcją co silnik i zapisuje sesję po każdej zmianie.
 
 ## Gwarancje
@@ -37,10 +46,8 @@ modyfikowany. UI trzyma `{ state, pending }`, waliduje zlecenia tą samą funkcj
 
 ## Granice i długi techniczne
 
-- `resolveTurn` klonuje stan przez JSON; historia i księga rosną liniowo. 12 tygodni: ~1300 transakcji,
-  zapis ~330 KB, ~15 ms na turę w Node. Dla 32 tygodni (szacunkowo ~1 MB) mieści się w LocalStorage; dalej
-  warto przejść na IndexedDB albo zapis seed + zlecenia.
-- Zmiana balansu unieważnia zapisy (`balanceVersion`). Nie ma migracji — trzeba ją dodać, zanim ktoś zacznie
-  zależeć od zapisów.
+- Kariera ma stały rozmiar: 52 tygodnie szczegółów, ok. 1,6 MB zapisu i 35–50 ms na turę przez co najmniej
+  1560 tygodni. `resolveTurn` nadal klonuje stan przez JSON.
+- Co jest poza oknem historii, przepada (poza saldami i wynikami życiowymi). Archiwum wymagałoby IndexedDB.
 - Teksty wiadomości i uzasadnień powstają w silniku po polsku; przed lokalizacją trzeba je zamienić na klucze z parametrami.
 - M2 doda `credit`, `contracts`, `bankruptcy`; zaległości (`arrears`) są zalążkiem zobowiązań.

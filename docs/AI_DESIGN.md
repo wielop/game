@@ -23,6 +23,14 @@ rywala, tygodnia i spółki.
 
 Każda decyzja ma uzasadnienie złożone z liczb, które ją wywołały; widać je po rozliczeniu tygodnia.
 
+## Kalibracja do balansu
+
+Progi zwrotu są skalowane przez `balance.ai.returnScale / 0,2`, a horyzont wydłużany o `extraHorizon`
+(`bal01`: 0,064 i +4), bo zwroty są tam ok. trzykrotnie niższe. Właściciel-AI ustawia też konserwację: wzmożoną,
+gdy majątek zużyty, ograniczoną przy braku gotówki. Nie dławi produkcji spółki zużytej lub bez gotówki i nie
+wybiera limitu, przy którym spółka traci. W karierze horyzont nie jest przycinany końcem gry. Sprzedaje najwyżej
+tyle, ile fundusz może zapłacić.
+
 ## Charaktery
 
 | | Kane | Voss | Crowe |

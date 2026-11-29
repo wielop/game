@@ -4,11 +4,13 @@ import { totalMoney } from '../../engine/ledger';
 import { positionResults } from '../../engine/summary';
 import type { TransactionReason } from '../../engine/types';
 import { FirmLink, Panel, Stat } from '../components/common';
+import { WealthSources } from '../components/WealthSources';
 import { useUi } from '../context';
 import { firmName, investorName, money, percent, signedMoney } from '../format';
 
 const REASONS: Record<TransactionReason, string> = {
   goods: 'Dostawa', wages: 'Płace', fixedCosts: 'Koszty stałe', arrears: 'Zaległości',
+  storage: 'Magazynowanie', maintenance: 'Konserwacja', circulation: 'Danina od bezczynnej gotówki',
   sharePurchase: 'Zakup udziałów', shareSale: 'Sprzedaż udziałów', dividend: 'Dywidenda',
 };
 
@@ -21,9 +23,10 @@ function party(id: string): string {
 }
 
 export function Finance() {
-  const { game } = useUi();
+  const { game, rules } = useUi();
   const [scope, setScope] = useState<'mine' | 'all'>('mine');
   const [limit, setLimit] = useState(40);
+  const [allWeeks, setAllWeeks] = useState(false);
   const wealth = investorWealth(game, 'player');
   const positions = positionResults(game, 'player');
   const ledger = game.ledger.filter((t) => scope === 'all' || t.from === 'player' || t.to === 'player').reverse();
@@ -46,6 +49,13 @@ export function Finance() {
           <Stat label="Zadłużenie" value="brak" hint="Kredyty nie są dostępne w tym etapie gry" />
         </div>
       </Panel>
+      {rules.circulation.enabled && (
+        <p className="muted">
+          Gotówka inwestora ponad {money(rules.circulation.investors.above)} traci co tydzień{' '}
+          {percent(rules.circulation.investors.rate)} nadwyżki na rzecz gospodarki. Dotyczy tak samo rywali.
+        </p>
+      )}
+      <WealthSources />
       <Panel title="Wynik na spółkach">
         {positions.length === 0 ? <p className="muted">Nie masz jeszcze żadnych transakcji.</p> : (
           <div className="scroll"><table>
@@ -64,8 +74,9 @@ export function Finance() {
         <Panel title="Przepływy tygodniowe">
           <div className="scroll"><table>
             <thead><tr><th>Tydzień</th><th>Zakupy</th><th>Sprzedaże</th><th>Dywidendy</th><th>Gotówka na koniec</th></tr></thead>
-            <tbody>{weeks.map((w) => <tr key={w.week}><td>t{w.week}</td><td className="num">{money(w.bought)}</td><td className="num">{money(w.sold)}</td><td className="num">{money(w.dividends)}</td><td className="num">{money(w.cash)}</td></tr>)}</tbody>
+            <tbody>{(allWeeks ? weeks : weeks.slice(-12)).map((w) => <tr key={w.week}><td>t{w.week}</td><td className="num">{money(w.bought)}</td><td className="num">{money(w.sold)}</td><td className="num">{money(w.dividends)}</td><td className="num">{money(w.cash)}</td></tr>)}</tbody>
           </table></div>
+          {weeks.length > 12 && <button type="button" onClick={() => setAllWeeks(!allWeeks)}>{allWeeks ? 'Tylko ostatnie 12 tygodni' : `Pokaż wszystkie tygodnie (${weeks.length})`}</button>}
         </Panel>
       )}
       <Panel
@@ -73,7 +84,8 @@ export function Finance() {
         aside={<div className="chips"><button type="button" className={scope === 'mine' ? 'on' : ''} onClick={() => setScope('mine')}>Moje</button><button type="button" className={scope === 'all' ? 'on' : ''} onClick={() => setScope('all')}>Cała gospodarka</button></div>}
       >
         <p className={intact ? 'ok' : 'errors'}>
-          {intact ? '✓ Księga zbilansowana' : '✕ Błąd księgi'}: w obiegu {money(totalMoney(game.accounts))}, operacji {game.ledger.length}.
+          {intact ? '✓ Księga zbilansowana' : '✕ Błąd księgi'}: w obiegu {money(totalMoney(game.accounts))}, operacji {game.ledger.length}
+          {game.historyWeeks ? ` z ostatnich ${game.historyWeeks} tygodni (starsze są zsumowane w saldach)` : ''}.
         </p>
         {ledger.length === 0 ? <p className="muted">Brak operacji.</p> : (
           <>

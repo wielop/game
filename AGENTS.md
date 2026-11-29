@@ -1,7 +1,9 @@
 # CAPITAL WARS — zasady dalszego rozwoju
 
-Nadrzędny dokument: `CODEX_SPEC.md`. Stan: M0 i M1 gotowe, M2 nie rozpoczęte — **najpierw ocena
-gameplayu przez właściciela** (`docs/DEVELOPMENT_STATUS.md`, otwarte decyzje w `docs/DECISION_LOG.md`).
+Nadrzędny dokument: `CODEX_SPEC.md`. **Gra jest karierą bez limitu czasu** (decyzja właściciela) — nie dodawaj
+trybów o ustalonej długości. `createGame({ turns: liczba })` istnieje tylko dla referencji, zgodności i laboratorium.
+Stan: M0, M1 i BAL-01 gotowe (0.1.1). Następne zadanie: DOM-01
+(`docs/ROADMAP.md`) — **nie zaczynaj bez polecenia właściciela**. Otwarte decyzje: `docs/DECISION_LOG.md`.
 
 ## Polecenia
 
@@ -14,19 +16,27 @@ npm test               # unit + integration (Vitest)
 npm run test:e2e       # Playwright; na WSL sam pobiera brakujące biblioteki do .sys-libs/
 npm run check          # typecheck + testy + build
 npm run sim:m0         # zgodność z stress_test_results.csv
-npm run sim:trace -- <seed>      # przebieg jednej partii z decyzjami AI
-npm run sim:balance -- 100 [strategie,po,przecinku]
+npm run sim:trace -- <seed> [balans]   # przebieg jednej partii z decyzjami AI
+npm run sim:balance -- --configs 0.1.0,bal01 --seeds 100 [--turns 52] [--strategies a,b] [--prefix val]
+npm run sim:balance -- --config 'x={"multiple":64,"upkeep":1,"sectors":true,"floor":"replacement"}'
+npx tsx scripts/lab/summary.ts <raport>            # jedna linia na konfigurację
+npx tsx scripts/lab/longrun.ts bal01 1560 [strategia]  # stabilność kariery
+npx tsx scripts/lab/survival.ts 0.5 520                # czy spółki przeżywają; czy zaniedbanie się opłaca
+npx tsx scripts/lab/zombies.ts 0.5 260                 # nadużywający właściciel: trwała niewypłacalność
+npx tsx scripts/lab/dividends.ts bal01 30              # badanie dywidend
+npx tsx scripts/lab/diagnose.ts bal01                  # kursy, rentowność, koszt przejęcia
 ```
 
 Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
 
 ## Niezmienniki (sprawdza `engine/invariants.ts` co turę)
 
-1. Suma pieniędzy stała; salda ≥ 0, całkowite centy; księga odtwarza każde saldo.
+1. Suma pieniędzy stała; salda ≥ 0, całkowite centy; księga odtwarza każde saldo od sald kontrolnych (`checkpoint`).
 2. Każda spółka ma dokładnie 100 udziałów, każdy z jednym właścicielem.
 3. Zapasy i zobowiązania ≥ 0; sprzedaż ≤ oferta; produkcja ≤ moce.
 4. Δ kapitału spółki = wynik netto − dywidendy.
 5. Brak NaN i Infinity.
+6. Stan techniczny w zakresie 0–100%.
 
 ## Reguły kodu
 
@@ -34,8 +44,14 @@ Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
 - Pieniądze wyłącznie przez `ledger.transfer`; stan gry zmienia tylko `turn.ts` (i `exchange.settleTrades`).
 - AI i narzędzia analizy dostają tylko `PublicView`. Żadnej wiedzy o przyszłości.
 - Gracz i AI przez tę samą `checkOrders`.
-- Parametry w `engine/config`. Każda zmiana: nowa `version`, wpis w DECISION_LOG z porównaniem przed/po
-  (`sim:balance`), aktualizacja BALANCE_REPORT. Zmiana wersji unieważnia zapisy — rozważ migrację.
+- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`) nie zmieniaj** — utwórz nową przez
+  `deriveBalance`, zarejestruj w `versions.ts`, porównaj w laboratorium na tych samych seedach i opisz.
+  Stare zapisy grają dalej na swojej konfiguracji.
+- Zmiana kształtu stanu: podnieś `SCHEMA_VERSION`, dopisz migrację w `migration.ts` i test na starym zapisie.
+- Testy `compatibility` porównują z odciskami wygenerowanymi przez tag `v0.1.0`. Nie regeneruj ich.
+- Wszystko, co rośnie z czasem, musi mieć okno w `retention.ts` albo sumę w stanie. Nie indeksuj historii numerem
+  tygodnia bez `historyStart`.
+- Każdą zmianę ekonomii sprawdź w karierze (`longrun`, `survival`, `zombies`), nie tylko w 12 tygodniach.
 - Zdarzenia zmieniają parametry gospodarki, nigdy ceny udziałów.
 - Interfejs po polsku, kod po angielsku. Żadnych martwych przycisków.
 - Nie modyfikuj plików referencyjnych w katalogu głównym; `stress_test.py` uruchamiaj tylko z kopii.

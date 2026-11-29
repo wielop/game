@@ -14,17 +14,30 @@
  *  9. Invariant checks. Any failure aborts the whole week.
  */
 import { decide } from './ai/decide';
-import { BALANCE, firmConfig } from './config/balance';
+import { accumulate, emptyTotals } from './analysis';
+import { depreciationOf, firmLevy, levyOn } from './circulation';
+import { CAREER_HISTORY_WEEKS, compact } from './retention';
 import { scenarioConfig, type ScenarioConfig } from './config/scenarios';
-import { bookEquity, firmResult, inventoryValue, openingPpe } from './companies';
+import { DEFAULT_BALANCE_VERSION, getBalance } from './config/versions';
+import { FIRMS, firmConfig } from './config/world';
+import { bookEquity, firmResult, inventoryValue } from './companies';
 import { finalDemand } from './demand';
-import { dividendPerShare } from './dividends';
+import { cashReserve, dividendPerShare, upkeepBudget } from './dividends';
 import { activeEvents, scriptedNews, usableCapacity } from './events';
 import { settleTrades } from './exchange';
-import { arrearsNews, controlNews, explainShortages, marketNews, policyNews } from './intelligence';
+import { arrearsNews, controlNews, explainShortages, marketNews, policyNews, wearNews } from './intelligence';
 import { checkInvariants } from './invariants';
 import { transfer } from './ledger';
-import { marketPressure, nextQuote } from './market';
+import {
+  autonomousLevel,
+  capacityFactor,
+  FULL_CONDITION,
+  maintenanceStep,
+  replacementValue,
+  restoreCost,
+  weeklyWear,
+} from './maintenance';
+import { marketPressure, nextQuote, safetyStock } from './market';
 import { checkOrders } from './orders';
 import { hashString } from './random';
 import { controllerOf } from './ownership';
@@ -54,9 +67,16 @@ import {
 import { valueFirm } from './valuation';
 import { publicView } from './view';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
-export const DEFAULT_POLICY: FirmPolicy = { dividend: 'standard', outputLimitPct: 100 };
+/** The valuation window and the AI need a few past weeks. */
+export const MIN_HISTORY_WEEKS = 8;
+
+export const DEFAULT_POLICY: FirmPolicy = {
+  dividend: 'standard',
+  outputLimitPct: 100,
+  maintenance: 'standard',
+};
 
 export class OrderError extends Error {
   override name = 'OrderError';
@@ -74,26 +94,51 @@ export class StaleTurnError extends Error {
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
-function sectorPrices(): BySector<Cents> {
-  return Object.fromEntries(SECTOR_IDS.map((s) => [s, BALANCE.sectors[s].basePrice])) as BySector<Cents>;
+export interface GameOptions {
+  scenarioId: string;
+  seed: string;
+  /** Ignored when the scenario pins its own balance (reference scenarios). */
+  balanceVersion?: string;
+  /** Weeks to play; null = career without a limit; omitted = the scenario length. */
+  turns?: number | null;
+  /** Weeks kept in detail; by default everything, or one year in a career. */
+  historyWeeks?: number | null;
 }
 
-export function createGame(options: { scenarioId: string; seed: string }): GameState {
+export function createGame(options: GameOptions): GameState {
   const scenario = scenarioConfig(options.scenarioId);
+  const balance = getBalance(scenario.balanceVersion ?? options.balanceVersion ?? DEFAULT_BALANCE_VERSION);
+  const requested = options.turns === undefined ? scenario.turns : options.turns;
+  const turns = scenario.balanceVersion ? scenario.turns : requested;
+  if (turns !== null && (!Number.isInteger(turns) || turns < 1)) {
+    throw new RangeError(`Game length must be a positive number of weeks or null, got ${turns}`);
+  }
+  const historyWeeks =
+    options.historyWeeks === undefined ? (turns === null ? CAREER_HISTORY_WEEKS : null) : options.historyWeeks;
+  if (historyWeeks !== null && (!Number.isInteger(historyWeeks) || historyWeeks < MIN_HISTORY_WEEKS)) {
+    throw new RangeError(`History must keep at least ${MIN_HISTORY_WEEKS} weeks`);
+  }
+  if (turns === null && !balance.circulation.enabled) {
+    throw new RangeError(`Balance ${balance.version} cannot be played without a time limit`);
+  }
   const accounts: Record<AccountId, Cents> = {};
   for (const id of INVESTOR_IDS) {
-    accounts[id] = scenario.investors.includes(id) ? BALANCE.accounts.investor : 0;
+    accounts[id] = scenario.investors.includes(id) ? balance.accounts.investor : 0;
   }
-  for (const id of SYSTEM_ACCOUNT_IDS) accounts[id] = BALANCE.accounts.system[id];
-  for (const firm of BALANCE.firms) accounts[firm.id] = BALANCE.sectors[firm.sector].openingCash;
+  for (const id of SYSTEM_ACCOUNT_IDS) accounts[id] = balance.accounts.system[id];
+  for (const firm of FIRMS) accounts[firm.id] = balance.sectors[firm.sector].openingCash;
 
-  const prices = sectorPrices();
+  const prices = Object.fromEntries(
+    SECTOR_IDS.map((s) => [s, balance.sectors[s].basePrice]),
+  ) as BySector<Cents>;
   const firms: Record<FirmId, FirmState> = {};
-  for (const { id } of BALANCE.firms) {
+  for (const { id } of FIRMS) {
     firms[id] = {
       id,
-      ppe: openingPpe(id),
+      ppe: replacementValue(balance, id),
       arrears: 0,
+      condition: FULL_CONDITION,
+      bookEquityBase: accounts[id] + replacementValue(balance, id),
       inventory: {},
       policy: { ...DEFAULT_POLICY },
       controller: null,
@@ -106,36 +151,44 @@ export function createGame(options: { scenarioId: string; seed: string }): GameS
   const list = Object.values(firms);
   const baseline = solveProduction(
     buildSnapshot({
+      balance,
       firms: list,
       accounts,
       prices,
-      capacity: Object.fromEntries(list.map((f) => [f.id, usableCapacity(f.id, 100, { ...scenario, events: [] }, 1)])),
-      demand: finalDemand(prices, scenario),
+      capacity: Object.fromEntries(
+        list.map((f) => [f.id, usableCapacity(balance, { ...f, outputLimitPct: 100 }, { ...scenario, events: [] }, 1)]),
+      ),
+      demand: finalDemand(balance, prices, scenario),
       storageEnabled: scenario.storageEnabled,
     }),
   );
   for (const firm of list) {
-    const { ebitda } = firmResult(firm, baseline.firms[firm.id], baseline.flows, scenario.storageEnabled);
-    firm.ebitdaHistory = Array.from({ length: BALANCE.valuation.ebitdaWindow }, () => ebitda);
+    const plan = baseline.firms[firm.id];
+    const { ebitda } = firmResult(balance, firm, plan, baseline.flows, scenario.storageEnabled);
+    const upkeep = restoreCost(balance, firm.id, weeklyWear(balance, firm.id, plan.output));
+    firm.ebitdaHistory = Array.from({ length: balance.valuation.ebitdaWindow }, () => ebitda - upkeep);
   }
 
   const valuations: Record<FirmId, Valuation> = {};
-  for (const firm of list) valuations[firm.id] = valueFirm(firm, accounts[firm.id]);
+  for (const firm of list) valuations[firm.id] = valueFirm(balance, firm, accounts[firm.id]);
 
   const state: GameState = {
     schemaVersion: SCHEMA_VERSION,
-    balanceVersion: BALANCE.version,
+    balanceVersion: balance.version,
     scenarioId: scenario.id,
     seed: options.seed,
+    turns,
+    historyWeeks,
+    historyStart: 0,
+    checkpoint: { ...accounts },
+    totals: Object.fromEntries(INVESTOR_IDS.map((id) => [id, emptyTotals()])) as GameState['totals'],
     turn: 1,
     status: 'playing',
     openingAccounts: { ...accounts },
     accounts,
     ledger: [],
     firms,
-    shares: Object.fromEntries(
-      BALANCE.firms.map((f) => [f.id, { marketFund: BALANCE.market.sharesPerFirm }]),
-    ),
+    shares: Object.fromEntries(FIRMS.map((f) => [f.id, { marketFund: balance.market.sharesPerFirm }])),
     prices,
     priceHistory: [prices],
     sectorReports: [],
@@ -196,6 +249,7 @@ export function resolveTurn(
     if (!check.ok) throw new OrderError(investorId, check.errors);
   }
 
+  const balance = getBalance(state.balanceVersion);
   const draft = clone(state);
   const turn = draft.turn;
   Object.assign(draft.aiMemory, memories);
@@ -206,13 +260,14 @@ export function resolveTurn(
       draft.firms[order.firmId].policy = {
         dividend: order.dividend,
         outputLimitPct: order.outputLimitPct,
+        maintenance: order.maintenance,
       };
     }
   }
 
   // 4. Trades.
   const fills = settleTrades(draft, intents);
-  const volume: Record<FirmId, number> = Object.fromEntries(BALANCE.firms.map((f) => [f.id, 0]));
+  const volume: Record<FirmId, number> = Object.fromEntries(FIRMS.map((f) => [f.id, 0]));
   for (const fill of fills) volume[fill.order.firmId] += fill.shares;
   draft.volumeHistory.push(volume);
   for (const intent of intents) {
@@ -226,19 +281,31 @@ export function resolveTurn(
   }
 
   // 5. Production and goods.
-  const list = BALANCE.firms.map((f) => draft.firms[f.id]);
+  const list = FIRMS.map((f) => draft.firms[f.id]);
   const capacity: Record<FirmId, Qty> = {};
+  const worn: Record<FirmId, boolean> = {};
   for (const firm of list) {
-    capacity[firm.id] = usableCapacity(firm.id, firm.policy.outputLimitPct, scenario, turn);
+    capacity[firm.id] = usableCapacity(
+      balance,
+      { id: firm.id, condition: firm.condition, outputLimitPct: firm.policy.outputLimitPct },
+      scenario,
+      turn,
+    );
+    worn[firm.id] = capacityFactor(balance, firm.condition) < FULL_CONDITION;
   }
   const openingPrices = draft.prices;
+  const previous = draft.sectorReports[draft.sectorReports.length - 1];
   const solution = solveProduction(
     buildSnapshot({
+      balance,
+      expected: previous
+        ? (Object.fromEntries(SECTOR_IDS.map((s) => [s, previous[s].desired])) as BySector<Qty>)
+        : undefined,
       firms: list,
       accounts: draft.accounts,
       prices: openingPrices,
       capacity,
-      demand: finalDemand(openingPrices, scenario, { seed: draft.seed, turn }),
+      demand: finalDemand(balance, openingPrices, scenario, { seed: draft.seed, turn }),
       storageEnabled: scenario.storageEnabled,
     }),
   );
@@ -247,7 +314,7 @@ export function resolveTurn(
     from: AccountId,
     to: AccountId,
     amount: Cents,
-    reason: 'goods' | 'wages' | 'fixedCosts' | 'arrears' | 'dividend',
+    reason: 'goods' | 'wages' | 'fixedCosts' | 'arrears' | 'storage' | 'maintenance' | 'dividend' | 'circulation',
     extra: { ref: string; firmId?: FirmId; sector?: SectorId; qty?: Qty; shares?: number },
   ) => {
     if (amount > 0) transfer(draft, { turn, from, to, amount, reason, ...extra });
@@ -257,6 +324,7 @@ export function resolveTurn(
     const plan = solution.firms[firm.id];
     pay(firm.id, 'external', plan.arrearsPaid, 'arrears', { ref: `T${turn}-arrears-${firm.id}`, firmId: firm.id });
     pay(firm.id, 'external', plan.fixedPaid, 'fixedCosts', { ref: `T${turn}-fixed-${firm.id}`, firmId: firm.id });
+    pay(firm.id, 'external', plan.storagePaid, 'storage', { ref: `T${turn}-storage-${firm.id}`, firmId: firm.id });
   }
   for (const flow of solution.flows) {
     pay(flow.buyer, flow.seller, flow.amount, 'goods', {
@@ -274,19 +342,46 @@ export function resolveTurn(
   }
 
   // 6 & 7. Accounts and dividends.
+  const conditionChanges: { firmId: FirmId; before: number; after: number }[] = [];
   for (const firm of list) {
     const plan = solution.firms[firm.id];
-    const result = firmResult(firm, plan, solution.flows, scenario.storageEnabled);
-    const depreciation = Math.round(firm.ppe * BALANCE.accounting.depreciationRate);
+    const result = firmResult(balance, firm, plan, solution.flows, scenario.storageEnabled);
+    const depreciation = depreciationOf(balance, firm.ppe, replacementValue(balance, firm.id));
     firm.inventory = result.inventory;
-    firm.arrears += plan.fixedUnpaid - plan.arrearsPaid;
+    firm.arrears += plan.fixedUnpaid + plan.storageUnpaid - plan.arrearsPaid;
     firm.ppe -= depreciation;
-    firm.ebitdaHistory.push(result.ebitda);
+
+    // Upkeep is paid from the cash on hand after this week's sales and bills.
+    const level = firm.controller
+      ? firm.policy.maintenance
+      : autonomousLevel(
+          balance,
+          firm.condition,
+          draft.accounts[firm.id],
+          cashReserve(balance, firm.id, openingPrices),
+        );
+    const upkeep = maintenanceStep(
+      balance,
+      firm.id,
+      firm.condition,
+      plan.output,
+      level,
+      upkeepBudget(balance, firm.id, draft.accounts[firm.id], capacity[firm.id], openingPrices),
+    );
+    pay(firm.id, 'external', upkeep.spend, 'maintenance', {
+      ref: `T${turn}-maintenance-${firm.id}`,
+      firmId: firm.id,
+    });
+    conditionChanges.push({ firmId: firm.id, before: firm.condition, after: upkeep.condition });
+    firm.condition = upkeep.condition;
+    const ebitda = result.ebitda - upkeep.spend;
+    firm.ebitdaHistory.push(result.ebitda - upkeep.required);
 
     let dividends = 0;
     if (scenario.dividendsEnabled) {
       const policy = firm.controller ? firm.policy.dividend : DEFAULT_POLICY.dividend;
       const perShare = dividendPerShare(
+        balance,
         firm.id,
         draft.accounts[firm.id],
         firm.arrears,
@@ -305,6 +400,9 @@ export function resolveTurn(
       }
     }
 
+    const levy = firmLevy(balance, draft.accounts[firm.id], cashReserve(balance, firm.id, openingPrices));
+    pay(firm.id, 'external', levy, 'circulation', { ref: `T${turn}-levy-${firm.id}`, firmId: firm.id });
+
     const sector = firmConfig(firm.id).sector;
     const cash = draft.accounts[firm.id];
     firm.reports.push({
@@ -322,9 +420,13 @@ export function resolveTurn(
       wages: result.wages,
       waste: result.waste,
       fixedCosts: result.fixedCosts,
-      ebitda: result.ebitda,
+      storageCost: result.storageCost,
+      maintenance: upkeep.spend,
+      levy,
+      condition: firm.condition,
+      ebitda,
       depreciation,
-      netIncome: result.ebitda - depreciation,
+      netIncome: ebitda - depreciation - levy,
       dividends,
       cash,
       inventoryValue: inventoryValue(firm.inventory),
@@ -334,13 +436,33 @@ export function resolveTurn(
     });
   }
 
+  // Idle cash of households, the fund and investors returns to the economy.
+  const investorLevy: Partial<Record<InvestorId, Cents>> = {};
+  if (balance.circulation.enabled) {
+    const { households, marketFund, investors } = balance.circulation;
+    for (const [id, rule] of [
+      ['households', households],
+      ['marketFund', marketFund],
+      ...scenario.investors.map((id) => [id, investors] as const),
+    ] as const) {
+      const amount = levyOn(rule, draft.accounts[id]);
+      pay(id, 'external', amount, 'circulation', { ref: `T${turn}-levy-${id}` });
+      investorLevy[id as InvestorId] = amount;
+    }
+  }
+
   // 8. Quotes, valuations, control, news, ranking.
-  const explanations = explainShortages(solution, activeEvents(scenario, turn), draft.firms);
+  const explanations = explainShortages(solution, activeEvents(scenario, turn), draft.firms, worn);
   const prices = {} as BySector<Cents>;
   const sectorReports = {} as BySector<SectorReport>;
   for (const sector of SECTOR_IDS) {
     const flow = solution.sectors[sector];
-    prices[sector] = nextQuote(openingPrices[sector], BALANCE.sectors[sector].basePrice, marketPressure(flow));
+    prices[sector] = nextQuote(
+      balance.pricing,
+      openingPrices[sector],
+      balance.sectors[sector].basePrice,
+      marketPressure(balance.pricing, flow, safetyStock(balance, sector)),
+    );
     sectorReports[sector] = {
       turn,
       ...flow,
@@ -356,8 +478,8 @@ export function resolveTurn(
   const controlChanges: Parameters<typeof controlNews>[1] = [];
   const valuations: Record<FirmId, Valuation> = {};
   for (const firm of list) {
-    valuations[firm.id] = valueFirm(firm, draft.accounts[firm.id]);
-    const controller = controllerOf(draft.shares[firm.id]);
+    valuations[firm.id] = valueFirm(balance, firm, draft.accounts[firm.id]);
+    const controller = controllerOf(draft.shares[firm.id], balance.market.controlThreshold);
     if (controller !== firm.controller) {
       controlChanges.push({ firmId: firm.id, from: firm.controller, to: controller });
       firm.controller = controller;
@@ -368,13 +490,31 @@ export function resolveTurn(
   draft.news.push(
     ...scriptedNews(scenario, turn + 1),
     ...controlNews(turn, controlChanges),
-    ...policyNews(turn, intents),
+    ...policyNews(balance, turn, intents),
+    ...wearNews(balance, turn, conditionChanges),
     ...marketNews(turn, sectorReports, openingPrices),
     ...arrearsNews(turn, draft.firms),
   );
   draft.wealthHistory.push(wealthSnapshot(draft, turn));
+
+  const paidNow = draft.ledger.filter((t) => t.turn === turn && t.reason === 'dividend');
+  const before = draft.valuationHistory[draft.valuationHistory.length - 2];
+  for (const id of scenario.investors) {
+    accumulate(balance.market, draft.totals[id], {
+      before,
+      after: valuations,
+      held: Object.fromEntries(FIRMS.map((f) => [f.id, draft.shares[f.id][id] ?? 0])),
+      trades: fills
+        .filter((f) => f.investorId === id && f.shares > 0)
+        .map((f) => ({ firmId: f.order.firmId, side: f.order.type, shares: f.shares, amount: f.amount })),
+      dividends: paidNow.filter((t) => t.to === id).map((t) => ({ firmId: t.firmId!, amount: t.amount })),
+      levy: investorLevy[id] ?? 0,
+    });
+  }
+
   draft.turn += 1;
-  if (turn >= scenario.turns) draft.status = 'finished';
+  if (draft.turns !== null && turn >= draft.turns) draft.status = 'finished';
+  compact(draft);
 
   // 9.
   checkInvariants(draft);
@@ -382,7 +522,7 @@ export function resolveTurn(
 }
 
 export function runScenario(
-  options: { scenarioId: string; seed: string },
+  options: GameOptions,
   playerOrders: (state: GameState, scenario: ScenarioConfig) => Order[] = () => [],
 ): GameState {
   const scenario = scenarioConfig(options.scenarioId);

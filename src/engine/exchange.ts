@@ -3,27 +3,30 @@
  * Quotes come from fundamentals; the spread and price impact apply to the volume
  * of one investor in one firm in one week.
  */
-import { BALANCE } from './config/balance';
+import type { Balance } from './config/balance';
+import { getBalance } from './config/versions';
 import { transfer } from './ledger';
 import { rngFor } from './random';
 import { sum } from './resources';
 import type { AccountId, Cents, FirmId, GameState, InvestorId, Order } from './types';
 
 /** Price of the k-th share (1-based) of a single weekly order. */
-export function marginalPrice(price: Cents, k: number, side: 'buy' | 'sell'): Cents {
-  const { halfSpread, slippagePerShare, freeShares } = BALANCE.market;
+export function marginalPrice(market: Balance['market'], price: Cents, k: number, side: 'buy' | 'sell'): Cents {
+  const { halfSpread, slippagePerShare, freeShares } = market;
   const impact = halfSpread + slippagePerShare * Math.max(0, k - freeShares);
   return Math.max(0, Math.round(price * (side === 'buy' ? 1 + impact : 1 - impact)));
 }
 
-function orderValue(price: Cents, shares: number, side: 'buy' | 'sell'): Cents {
+function orderValue(market: Balance['market'], price: Cents, shares: number, side: 'buy' | 'sell'): Cents {
   let total = 0;
-  for (let k = 1; k <= shares; k++) total += marginalPrice(price, k, side);
+  for (let k = 1; k <= shares; k++) total += marginalPrice(market, price, k, side);
   return total;
 }
 
-export const buyCost = (price: Cents, shares: number): Cents => orderValue(price, shares, 'buy');
-export const sellProceeds = (price: Cents, shares: number): Cents => orderValue(price, shares, 'sell');
+export const buyCost = (market: Balance['market'], price: Cents, shares: number): Cents =>
+  orderValue(market, price, shares, 'buy');
+export const sellProceeds = (market: Balance['market'], price: Cents, shares: number): Cents =>
+  orderValue(market, price, shares, 'sell');
 
 export function holding(state: Pick<GameState, 'shares'>, firmId: FirmId, owner: AccountId): number {
   return state.shares[firmId][owner] ?? 0;
@@ -47,9 +50,9 @@ export interface Fill {
 }
 
 /** Largest quantity up to `wanted` whose price fits into `limit`. */
-function fitting(price: Cents, wanted: number, limit: Cents, side: 'buy' | 'sell'): number {
+function fitting(market: Balance['market'], price: Cents, wanted: number, limit: Cents): number {
   let shares = wanted;
-  while (shares > 0 && orderValue(price, shares, side) > limit) shares--;
+  while (shares > 0 && orderValue(market, price, shares, 'buy') > limit) shares--;
   return shares;
 }
 
@@ -62,6 +65,7 @@ export function settleTrades(
   state: GameState,
   orders: { investorId: InvestorId; order: Order }[],
 ): Fill[] {
+  const { market } = getBalance(state.balanceVersion);
   const quotes = state.valuationHistory[state.valuationHistory.length - 1];
   const fills: Fill[] = [];
 
@@ -77,7 +81,7 @@ export function settleTrades(
   ) => {
     const price = quotes[order.firmId].price;
     const buying = order.type === 'buy';
-    const amount = shares > 0 ? orderValue(price, shares, order.type) : 0;
+    const amount = shares > 0 ? orderValue(market, price, shares, order.type) : 0;
     if (shares > 0 && amount > 0) {
       const ref = `T${state.turn}-${investorId}-${order.type}-${order.firmId}`;
       transfer(state, {
@@ -103,7 +107,7 @@ export function settleTrades(
 
   // Sales: if the fund cannot pay for everything, all sellers are scaled alike.
   const sales = trades('sell');
-  const owed = sum(sales.map((s) => sellProceeds(quotes[s.order.firmId].price, s.shares)));
+  const owed = sum(sales.map((s) => sellProceeds(market, quotes[s.order.firmId].price, s.shares)));
   const fundCash = state.accounts.marketFund;
   for (const sale of sales) {
     const shares = owed <= fundCash ? sale.shares : Math.floor((sale.shares * fundCash) / owed);
@@ -136,7 +140,7 @@ export function settleTrades(
   // (which only differs from the plan if one of their sales was scaled down).
   for (const buy of purchases) {
     const price = quotes[buy.order.firmId].price;
-    const shares = fitting(price, buy.shares, state.accounts[buy.investorId], 'buy');
+    const shares = fitting(market, price, buy.shares, state.accounts[buy.investorId]);
     record(buy.investorId, buy.order, shares);
   }
 

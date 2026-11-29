@@ -261,3 +261,11 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
   .market button { padding-left: 8px; padding-right: 8px; }
   .trade-row td { padding: 8px 0; }
 }
+
+/* Sources of wealth */
+.sources td:first-child { white-space: nowrap; }
+.sources .bar { width: 45%; }
+.sources .bar i { display: block; height: 8px; border-radius: 0 4px 4px 0; background: var(--up); }
+.sources .bar i.down { background: var(--down); }
+.sources td:last-child { text-align: right; }
+@media (max-width: 620px) { .sources .bar { display: none; } .sources td:first-child { white-space: normal; } }

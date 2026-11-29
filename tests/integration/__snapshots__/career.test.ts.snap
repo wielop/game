@@ -1,0 +1,8 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`published balances stay frozen > have the recorded fingerprints 1`] = `
+[
+  "7ade717f21b7f638",
+  "cc8c3fe967be1fe0",
+]
+`;

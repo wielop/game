@@ -2,9 +2,11 @@
  * One validation path for humans and AI. Orders reserve cash and shares against
  * the opening position of the week.
  */
-import { BALANCE } from './config/balance';
+import { getBalance } from './config/versions';
+import { FIRMS } from './config/world';
 import { buyCost, sellProceeds } from './exchange';
 import {
+  MAINTENANCE_LEVELS,
   OUTPUT_LIMITS,
   type AccountId,
   type Cents,
@@ -16,6 +18,7 @@ import {
 } from './types';
 
 export interface OrderContext {
+  balanceVersion: string;
   accounts: Record<AccountId, Cents>;
   shares: Record<FirmId, Record<AccountId, number>>;
   firms: Record<FirmId, { controller: InvestorId | null; policy: FirmPolicy }>;
@@ -42,16 +45,17 @@ export function checkOrders(context: OrderContext, investorId: InvestorId, order
   const errors: string[] = [];
   const previews: OrderPreview[] = [];
   const cash = context.accounts[investorId] ?? 0;
+  const balance = getBalance(context.balanceVersion);
   const quotes = context.valuationHistory[context.valuationHistory.length - 1];
   let spend = 0;
   let income = 0;
 
-  if (orders.length > BALANCE.rules.actionsPerTurn) {
-    errors.push(`Można wykonać najwyżej ${BALANCE.rules.actionsPerTurn} działania w tygodniu.`);
+  if (orders.length > balance.rules.actionsPerTurn) {
+    errors.push(`Można wykonać najwyżej ${balance.rules.actionsPerTurn} działania w tygodniu.`);
   }
   const seen = new Set<string>();
   for (const order of orders) {
-    const name = BALANCE.firms.find((f) => f.id === order.firmId)?.name;
+    const name = FIRMS.find((f) => f.id === order.firmId)?.name;
     if (!name) {
       errors.push('Nieznana spółka.');
       continue;
@@ -67,12 +71,18 @@ export function checkOrders(context: OrderContext, investorId: InvestorId, order
     if (order.type === 'policy') {
       const firm = context.firms[order.firmId];
       if (firm.controller !== investorId) {
-        errors.push(`${name}: zarządzać może tylko właściciel co najmniej ${BALANCE.market.controlThreshold} udziałów.`);
-      } else if (!dividendPolicies.has(order.dividend) || !OUTPUT_LIMITS.includes(order.outputLimitPct)) {
+        errors.push(`${name}: zarządzać może tylko właściciel co najmniej ${balance.market.controlThreshold} udziałów.`);
+      } else if (
+        !dividendPolicies.has(order.dividend) ||
+        !OUTPUT_LIMITS.includes(order.outputLimitPct) ||
+        !MAINTENANCE_LEVELS.includes(order.maintenance) ||
+        (!balance.maintenance.enabled && order.maintenance !== 'standard')
+      ) {
         errors.push(`${name}: niedozwolone ustawienie zarządu.`);
       } else if (
         firm.policy.dividend === order.dividend &&
-        firm.policy.outputLimitPct === order.outputLimitPct
+        firm.policy.outputLimitPct === order.outputLimitPct &&
+        firm.policy.maintenance === order.maintenance
       ) {
         errors.push(`${name}: ta polityka już obowiązuje.`);
       }
@@ -80,8 +90,8 @@ export function checkOrders(context: OrderContext, investorId: InvestorId, order
       continue;
     }
 
-    if (!Number.isInteger(order.shares) || order.shares < 1 || order.shares > BALANCE.market.sharesPerFirm) {
-      errors.push(`${name}: liczba udziałów musi być liczbą całkowitą od 1 do ${BALANCE.market.sharesPerFirm}.`);
+    if (!Number.isInteger(order.shares) || order.shares < 1 || order.shares > balance.market.sharesPerFirm) {
+      errors.push(`${name}: liczba udziałów musi być liczbą całkowitą od 1 do ${balance.market.sharesPerFirm}.`);
       continue;
     }
     const price = quotes[order.firmId].price;
@@ -90,14 +100,14 @@ export function checkOrders(context: OrderContext, investorId: InvestorId, order
       if (order.shares > available) {
         errors.push(`${name}: fundusz rynku ma tylko ${available} udziałów.`);
       }
-      const amount = buyCost(price, order.shares);
+      const amount = buyCost(balance.market, price, order.shares);
       if (amount <= 0) errors.push(`${name}: udziały nie mają wartości rynkowej.`);
       spend += amount;
       previews.push({ order, amount });
     } else {
       const owned = context.shares[order.firmId][investorId] ?? 0;
       if (order.shares > owned) errors.push(`${name}: posiadasz tylko ${owned} udziałów.`);
-      const amount = sellProceeds(price, order.shares);
+      const amount = sellProceeds(balance.market, price, order.shares);
       income += amount;
       previews.push({ order, amount });
     }

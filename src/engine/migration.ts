@@ -1,0 +1,93 @@
+/**
+ * Upgrades saves written by older versions. A migrated game keeps the balance it
+ * was started with; only the shape of the data changes.
+ */
+import { scenarioConfig } from './config/scenarios';
+import { accumulate, emptyTotals } from './analysis';
+import { getBalance } from './config/versions';
+import { FIRMS } from './config/world';
+import { FULL_CONDITION, replacementValue } from './maintenance';
+import type { SaveData } from './serialization';
+import { INVESTOR_IDS, type GameState, type Order, type Valuation } from './types';
+
+const withUpkeep = (order: Order): Order =>
+  order.type === 'policy' ? { ...order, maintenance: order.maintenance ?? 'standard' } : order;
+
+/** Schema 1 (game 0.1.0) -> 2: game length, technical condition, upkeep and valuation parts. */
+function fromSchema1(data: SaveData): SaveData {
+  const copy = JSON.parse(JSON.stringify(data)) as SaveData;
+  const { state } = copy;
+  const balance = getBalance(state.balanceVersion);
+  const { ebitdaMultiple, ppeFloor, inventoryHaircut } = balance.valuation;
+
+  for (const { id } of FIRMS) {
+    const firm = state.firms[id];
+    firm.condition = FULL_CONDITION;
+    firm.policy = { ...firm.policy, maintenance: 'standard' };
+    firm.bookEquityBase = state.openingAccounts[id] + replacementValue(balance, id);
+    firm.reports = firm.reports.map((r) => ({
+      ...r, storageCost: 0, maintenance: 0, levy: 0, condition: FULL_CONDITION,
+    }));
+
+    // The parts of every past valuation follow from the balance sheet of that week.
+    state.valuationHistory = state.valuationHistory.map((week, index) => {
+      const report = index === 0 ? undefined : firm.reports[index - 1];
+      const old = week[id];
+      const ppe = report ? report.ppe : replacementValue(balance, id);
+      const parts: Valuation = {
+        ...old,
+        earningsValue: ebitdaMultiple * Math.max(0, old.normalizedEbitda),
+        floorValue: Math.round(ppeFloor * ppe),
+        cash: report ? report.cash : state.openingAccounts[id],
+        inventoryValue: Math.round(inventoryHaircut * (report?.inventoryValue ?? 0)),
+        arrears: report?.arrears ?? 0,
+        backlog: 0,
+      };
+      return { ...week, [id]: parts };
+    });
+  }
+  state.decisions = state.decisions.map((d) => ({ ...d, order: withUpkeep(d.order) }));
+  state.historyWeeks = null;
+  state.historyStart = 0;
+  state.checkpoint = { ...state.openingAccounts };
+  state.totals = rebuildTotals(state);
+  state.turns = scenarioConfig(state.scenarioId).turns;
+  state.schemaVersion = 2;
+  return { state, pending: copy.pending.map(withUpkeep) };
+}
+
+/** Lifetime totals from the complete history that old saves still carry. */
+function rebuildTotals(state: GameState): GameState['totals'] {
+  const { market } = getBalance(state.balanceVersion);
+  const totals = Object.fromEntries(INVESTOR_IDS.map((id) => [id, emptyTotals()])) as GameState['totals'];
+  const held = Object.fromEntries(
+    INVESTOR_IDS.map((id) => [id, {} as Record<string, number>]),
+  ) as Record<(typeof INVESTOR_IDS)[number], Record<string, number>>;
+  for (let week = 1; week < state.valuationHistory.length; week++) {
+    for (const id of INVESTOR_IDS) {
+      const trades = state.decisions.flatMap((d) =>
+        d.turn === week && d.investorId === id && d.order.type !== 'policy' && d.filledShares
+          ? [{ firmId: d.order.firmId, side: d.order.type, shares: d.filledShares, amount: d.amount! }]
+          : [],
+      );
+      for (const t of trades) {
+        held[id][t.firmId] = (held[id][t.firmId] ?? 0) + (t.side === 'buy' ? t.shares : -t.shares);
+      }
+      accumulate(market, totals[id], {
+        before: state.valuationHistory[week - 1],
+        after: state.valuationHistory[week],
+        held: held[id],
+        trades,
+        dividends: state.ledger
+          .filter((t) => t.turn === week && t.reason === 'dividend' && t.to === id)
+          .map((t) => ({ firmId: t.firmId!, amount: t.amount })),
+        levy: 0,
+      });
+    }
+  }
+  return totals;
+}
+
+export function migrateSave(data: SaveData): SaveData {
+  return data.state.schemaVersion === 1 ? fromSchema1(data) : data;
+}

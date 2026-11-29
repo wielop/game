@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import { BALANCE } from '../../engine/config/balance';
+import { FIRMS } from '../../engine/config/world';
 import { holding } from '../../engine/exchange';
 import { SECTOR_IDS, type SectorId } from '../../engine/types';
 import { Sparkline } from '../components/Charts';
@@ -11,13 +11,13 @@ import { money, percent, SECTOR_COLORS, sectorName } from '../format';
 type SortKey = 'sector' | 'price' | 'change' | 'yield' | 'dividend' | 'free' | 'mine';
 
 export function Market() {
-  const { game, pending } = useUi();
+  const { game, rules, pending } = useUi();
   const [filter, setFilter] = useState<SectorId | 'all'>('all');
   const [sort, setSort] = useState<{ key: SortKey; down: boolean }>({ key: 'sector', down: false });
   const [trading, setTrading] = useState<string | null>(null);
   const quotes = game.valuationHistory[game.valuationHistory.length - 1];
 
-  const rows = BALANCE.firms
+  const rows = FIRMS
     .map((firm, index) => {
       const price = quotes[firm.id].price;
       const previous = game.valuationHistory.at(-2)?.[firm.id].price ?? price;
@@ -28,7 +28,7 @@ export function Market() {
         price,
         change: previous ? price / previous - 1 : 0,
         yield: price > 0 ? quotes[firm.id].normalizedEbitda / 100 / price : 0,
-        dividend: last ? last.dividends / BALANCE.market.sharesPerFirm : 0,
+        dividend: last ? last.dividends / rules.market.sharesPerFirm : 0,
         free: holding(game, firm.id, 'marketFund'),
         mine: holding(game, firm.id, 'player'),
         volume: game.volumeHistory.at(-1)?.[firm.id] ?? 0,
@@ -119,8 +119,10 @@ export function Market() {
           </table>
         </div>
         <p className="muted">
-          Kurs wynika wyłącznie z wyników i majątku spółki (16 × średni tygodniowy zysk operacyjny lub 55% majątku
-          produkcyjnego, plus gotówka i 70% zapasów, minus długi). Transakcje go nie przesuwają.
+          Kurs wynika wyłącznie z wyników i majątku spółki ({rules.valuation.ebitdaMultiple} × średni tygodniowy zysk
+          operacyjny lub {percent(rules.valuation.ppeFloor)} majątku produkcyjnego, plus gotówka i{' '}
+          {percent(rules.valuation.inventoryHaircut)} zapasów, minus zaległości
+          {rules.maintenance.enabled ? ' i koszt odrobienia zaniedbanej konserwacji' : ''}). Transakcje go nie przesuwają.
         </p>
       </Panel>
     </div>

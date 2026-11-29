@@ -1,5 +1,6 @@
 /** End-of-game (and mid-game) analysis derived from the ledger and history. */
-import { BALANCE, firmConfig } from './config/balance';
+import { getBalance } from './config/versions';
+import { firmConfig } from './config/world';
 import { holding, sellProceeds } from './exchange';
 import type { Cents, DecisionRecord, FirmId, GameState, InvestorId } from './types';
 
@@ -14,30 +15,23 @@ export interface PositionResult {
   profit: Cents;
 }
 
-/** Result per company: money out, money back and what is still held. */
+/** Lifetime result per company: money out, money back and what is still held. */
 export function positionResults(state: GameState, investorId: InvestorId): PositionResult[] {
+  const { market } = getBalance(state.balanceVersion);
   const quotes = state.valuationHistory[state.valuationHistory.length - 1];
-  const rows = new Map<FirmId, PositionResult>();
-  const row = (firmId: FirmId) => {
-    let current = rows.get(firmId);
-    if (!current) {
-      current = { firmId, invested: 0, sales: 0, dividends: 0, shares: 0, value: 0, profit: 0 };
-      rows.set(firmId, current);
-    }
-    return current;
-  };
-  for (const tx of state.ledger) {
-    if (!tx.firmId) continue;
-    if (tx.reason === 'sharePurchase' && tx.from === investorId) row(tx.firmId).invested += tx.amount;
-    if (tx.reason === 'shareSale' && tx.to === investorId) row(tx.firmId).sales += tx.amount;
-    if (tx.reason === 'dividend' && tx.to === investorId) row(tx.firmId).dividends += tx.amount;
-  }
-  for (const r of rows.values()) {
-    r.shares = holding(state, r.firmId, investorId);
-    r.value = r.shares > 0 ? sellProceeds(quotes[r.firmId].price, r.shares) : 0;
-    r.profit = r.sales + r.dividends + r.value - r.invested;
-  }
-  return [...rows.values()].sort((a, b) => b.profit - a.profit);
+  return Object.entries(state.totals[investorId].positions)
+    .map(([firmId, totals]) => {
+      const shares = holding(state, firmId, investorId);
+      const value = shares > 0 ? sellProceeds(market, quotes[firmId].price, shares) : 0;
+      return {
+        firmId,
+        ...totals,
+        shares,
+        value,
+        profit: totals.sales + totals.dividends + value - totals.invested,
+      };
+    })
+    .sort((a, b) => b.profit - a.profit);
 }
 
 export interface TradeReview {
@@ -60,7 +54,7 @@ export function tradeReviews(state: GameState, investorId: InvestorId): TradeRev
       // Dividends per share collected by a holder since the week of the trade.
       const paid = state.firms[decision.order.firmId].reports
         .filter((r) => r.turn >= decision.turn)
-        .reduce((total, r) => total + r.dividends / BALANCE.market.sharesPerFirm, 0);
+        .reduce((total, r) => total + r.dividends / getBalance(state.balanceVersion).market.sharesPerFirm, 0);
       const change = unitPrice > 0 ? (priceNow + paid) / unitPrice - 1 : 0;
       return { decision, unitPrice, priceNow, edge: decision.order.type === 'buy' ? change : -change };
     });
@@ -71,19 +65,24 @@ export function tradeReviews(state: GameState, investorId: InvestorId): TradeRev
  * at the quotes they settled on. Negative = cost.
  */
 export function tradingCost(state: GameState, investorId: InvestorId, week: number): Cents {
-  const quotes = state.valuationHistory[week - 1];
+  const { market } = getBalance(state.balanceVersion);
+  const quotes = state.valuationHistory[week - 1 - state.historyStart];
   let result = 0;
   for (const d of state.decisions) {
     if (d.turn !== week || d.investorId !== investorId || d.order.type === 'policy' || !d.filledShares) continue;
     const firmId = d.order.firmId;
-    // Trades of one week touch each firm once, so later weeks are the only other change.
-    const after = state.decisions
-      .filter((o) => o.turn <= week && o.investorId === investorId && o.order.firmId === firmId && o.order.type !== 'policy')
+    // Today's holding minus everything traded since gives the holding after that week.
+    const later = state.decisions
+      .filter((o) => o.turn > week && o.investorId === investorId && o.order.firmId === firmId && o.order.type !== 'policy')
       .reduce((n, o) => n + (o.order.type === 'buy' ? 1 : -1) * (o.filledShares ?? 0), 0);
+    const after = holding(state, firmId, investorId) - later;
     const bought = d.order.type === 'buy';
     const before = after - (bought ? d.filledShares : -d.filledShares);
     const price = quotes[firmId].price;
-    result += sellProceeds(price, after) - sellProceeds(price, before) + (bought ? -d.amount! : d.amount!);
+    result +=
+      sellProceeds(market, price, after) -
+      sellProceeds(market, price, before) +
+      (bought ? -d.amount! : d.amount!);
   }
   return result;
 }

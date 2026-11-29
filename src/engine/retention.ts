@@ -1,0 +1,46 @@
+/**
+ * Keeps a game without an end bounded: detail older than the retention window is
+ * dropped. Money stays provable (the dropped transactions are folded into the
+ * checkpoint balances) and lifetime results live in `totals`.
+ */
+import type { GameState } from './types';
+
+/** Weeks kept in detail by a career game. */
+export const CAREER_HISTORY_WEEKS = 52;
+
+export function compact(state: GameState): void {
+  const window = state.historyWeeks;
+  if (window === null) return;
+  /** Oldest week whose detail is kept. */
+  const first = state.turn - window;
+  if (first <= 1) return;
+
+  const cut = state.ledger.findIndex((t) => t.turn >= first);
+  if (cut > 0) {
+    for (const t of state.ledger.slice(0, cut)) {
+      state.checkpoint[t.from] -= t.amount;
+      state.checkpoint[t.to] += t.amount;
+    }
+    state.ledger = state.ledger.slice(cut);
+  }
+  for (const firm of Object.values(state.firms)) {
+    const old = firm.reports.filter((r) => r.turn < first);
+    if (old.length > 0) {
+      firm.bookEquityBase = old[old.length - 1].bookEquity;
+      firm.reports = firm.reports.slice(old.length);
+    }
+    firm.ebitdaHistory = firm.ebitdaHistory.slice(-Math.max(8, window));
+  }
+  // The quote that closed the week before the window is needed to judge its first week.
+  const drop = first - 1 - state.historyStart;
+  if (drop > 0) {
+    state.valuationHistory = state.valuationHistory.slice(drop);
+    state.priceHistory = state.priceHistory.slice(drop);
+    state.historyStart += drop;
+  }
+  state.sectorReports = state.sectorReports.filter((r) => r.energy.turn >= first);
+  state.volumeHistory = state.volumeHistory.slice(-window);
+  state.decisions = state.decisions.filter((d) => d.turn >= first);
+  state.news = state.news.filter((n) => n.turn >= first);
+  state.wealthHistory = state.wealthHistory.filter((w) => w.week >= first - 1);
+}

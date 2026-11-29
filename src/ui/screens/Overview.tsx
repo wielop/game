@@ -1,4 +1,4 @@
-import { BALANCE } from '../../engine/config/balance';
+import { FIRMS } from '../../engine/config/world';
 import { holding, sellProceeds } from '../../engine/exchange';
 import { isShortage } from '../../engine/intelligence';
 import { ranking } from '../../engine/scoring';
@@ -10,7 +10,7 @@ import { useUi } from '../context';
 import { compact, INVESTOR_COLORS, investorName, money, percent, signedMoney } from '../format';
 
 export function Overview() {
-  const { game, open, openFirm } = useUi();
+  const { game, rules, open, openFirm } = useUi();
   const quotes = game.valuationHistory[game.valuationHistory.length - 1];
   const published = game.news.filter((n) => n.turn <= game.turn);
   const fresh = published.filter((n) => n.turn === game.turn).sort((a, b) => b.importance - a.importance);
@@ -21,7 +21,7 @@ export function Overview() {
   const lastWeek = game.sectorReports.at(-1);
   const positions = positionResults(game, 'player').filter((p) => p.shares > 0);
   const table = ranking(game.wealthHistory.at(-1)!, [...INVESTOR_IDS]);
-  const yields = BALANCE.firms
+  const yields = FIRMS
     .map((f) => ({ ...f, yield: quotes[f.id].price > 0 ? quotes[f.id].normalizedEbitda / 100 / quotes[f.id].price : 0 }))
     .sort((a, b) => b.yield - a.yield)
     .slice(0, 4);
@@ -57,8 +57,12 @@ export function Overview() {
 
       <div className="columns">
         <Panel title={fresh.length === 0 ? 'Ostatnie wiadomości' : `Wiadomości na tydzień ${game.turn}`}>
-          {fresh.length === 0 && <p className="muted">Spokojny tydzień: bez niedoborów i dużych zmian cen. Wcześniejsze doniesienia:</p>}
-          <NewsList items={news} showWeek={fresh.length === 0} />
+          {fresh.length === 0 && (
+            <p className="muted">
+              Spokojny tydzień: bez niedoborów i dużych zmian cen.{news.length > 0 ? ' Wcześniejsze doniesienia:' : ' Od ponad roku nic istotnego się nie wydarzyło.'}
+            </p>
+          )}
+          {news.length > 0 && <NewsList items={news} showWeek={fresh.length === 0} />}
         </Panel>
         <Panel title="Ranking" aside={<button type="button" className="link" onClick={() => open('rivals')}>Rywale →</button>}>
           <table className="ranking">
@@ -68,7 +72,7 @@ export function Overview() {
                   <td>{r.place}.</td>
                   <td><i className="swatch" style={{ background: INVESTOR_COLORS[r.investorId] }} />{investorName(r.investorId)}</td>
                   <td className="num">{money(r.realizable)}</td>
-                  <td className="num"><Delta value={r.realizable / BALANCE.accounts.investor - 1} /></td>
+                  <td className="num"><Delta value={r.realizable / rules.accounts.investor - 1} /></td>
                 </tr>
               ))}
             </tbody>
@@ -95,7 +99,7 @@ export function Overview() {
                       <td className="num">{p.shares}</td>
                       <td className="num">{money(quotes[p.firmId].price)}</td>
                       <td className="num"><Delta value={previous ? quotes[p.firmId].price / previous - 1 : 0} /></td>
-                      <td className="num">{money(sellProceeds(quotes[p.firmId].price, holding(game, p.firmId, 'player')))}</td>
+                      <td className="num">{money(sellProceeds(rules.market, quotes[p.firmId].price, holding(game, p.firmId, 'player')))}</td>
                       <td className="num">{money(p.dividends)}</td>
                       <td className={`num ${p.profit >= 0 ? 'up' : 'down'}`}>{signedMoney(p.profit)}</td>
                     </tr>

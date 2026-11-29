@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buyCost, holding, marginalPrice, sellProceeds, settleTrades } from '../../src/engine/exchange';
+import { CLASSIC } from '../../src/engine/config/balance';
 import { checkInvariants } from '../../src/engine/invariants';
 import { checkOrders } from '../../src/engine/orders';
 import { controllerOf } from '../../src/engine/ownership';
@@ -12,17 +13,17 @@ const sell = (firmId: string, shares: number): Order => ({ type: 'sell', firmId,
 
 describe('quotes', () => {
   it('applies a ±2% half spread and 0.5% per share beyond five', () => {
-    expect(marginalPrice(100_000, 1, 'buy')).toBe(102_000);
-    expect(marginalPrice(100_000, 5, 'buy')).toBe(102_000);
-    expect(marginalPrice(100_000, 6, 'buy')).toBe(102_500);
-    expect(marginalPrice(100_000, 15, 'sell')).toBe(93_000);
-    expect(buyCost(100_000, 6)).toBe(5 * 102_000 + 102_500);
+    expect(marginalPrice(CLASSIC.market, 100_000, 1, 'buy')).toBe(102_000);
+    expect(marginalPrice(CLASSIC.market, 100_000, 5, 'buy')).toBe(102_000);
+    expect(marginalPrice(CLASSIC.market, 100_000, 6, 'buy')).toBe(102_500);
+    expect(marginalPrice(CLASSIC.market, 100_000, 15, 'sell')).toBe(93_000);
+    expect(buyCost(CLASSIC.market, 100_000, 6)).toBe(5 * 102_000 + 102_500);
   });
   it('a round trip always loses money', () => {
-    for (const n of [1, 5, 6, 20, 51, 100]) expect(sellProceeds(654_321, n)).toBeLessThan(buyCost(654_321, n));
+    for (const n of [1, 5, 6, 20, 51, 100]) expect(sellProceeds(CLASSIC.market, 654_321, n)).toBeLessThan(buyCost(CLASSIC.market, 654_321, n));
   });
   it('even a full-company sale has a positive price', () => {
-    expect(marginalPrice(100_000, 100, 'sell')).toBeGreaterThan(0);
+    expect(marginalPrice(CLASSIC.market, 100_000, 100, 'sell')).toBeGreaterThan(0);
   });
 });
 
@@ -33,7 +34,7 @@ describe('order validation', () => {
   it('accepts a valid purchase and reports the cost', () => {
     const result = check([buy('nord', 5)]);
     expect(result.ok).toBe(true);
-    expect(result.previews[0].amount).toBe(buyCost(state.valuationHistory[0].nord.price, 5));
+    expect(result.previews[0].amount).toBe(buyCost(CLASSIC.market, state.valuationHistory[0].nord.price, 5));
     expect(result.cashAfter).toBe(state.accounts.player - result.previews[0].amount);
   });
   it.each<[string, Order[]]>([
@@ -46,7 +47,7 @@ describe('order validation', () => {
     ['selling what you do not own', [sell('nord', 1)]],
     ['not enough cash', [buy('nord', 60)]],
     ['unknown firm', [buy('acme', 1)]],
-    ['managing without control', [{ type: 'policy', firmId: 'nord', dividend: 'maximize', outputLimitPct: 100 }]],
+    ['managing without control', [{ type: 'policy', firmId: 'nord', dividend: 'maximize', outputLimitPct: 100, maintenance: 'standard' }]],
   ])('rejects %s', (_name, orders) => expect(check(orders).ok).toBe(false));
 
   it('rejects the combined cost of orders that are affordable one by one', () => {
@@ -73,7 +74,7 @@ describe('settlement', () => {
 
   it('transfers shares and money between real owners', () => {
     const s = newGame();
-    const cost = buyCost(s.valuationHistory[0].titan.price, 7);
+    const cost = buyCost(CLASSIC.market, s.valuationHistory[0].titan.price, 7);
     settleTrades(s, [{ investorId: 'player', order: buy('titan', 7) }]);
     expect(s.shares.titan).toEqual({ marketFund: 93, player: 7 });
     expect(s.accounts.player).toBe(25_000_000 - cost);
@@ -135,8 +136,8 @@ describe('settlement', () => {
 
 describe('control', () => {
   it('needs 51 shares and never goes to the market fund', () => {
-    expect(controllerOf({ marketFund: 100 })).toBeNull();
-    expect(controllerOf({ marketFund: 50, player: 50 })).toBeNull();
-    expect(controllerOf({ marketFund: 49, player: 51 })).toBe('player');
+    expect(controllerOf({ marketFund: 100 }, 51)).toBeNull();
+    expect(controllerOf({ marketFund: 50, player: 50 }, 51)).toBeNull();
+    expect(controllerOf({ marketFund: 49, player: 51 }, 51)).toBe('player');
   });
 });

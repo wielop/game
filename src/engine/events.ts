@@ -2,8 +2,10 @@
  * Events change physical parameters only (capacity, later demand or credit).
  * Prices, results and valuations follow from the economy itself.
  */
-import { firmConfig } from './config/balance';
+import type { Balance } from './config/balance';
 import type { ScenarioConfig } from './config/scenarios';
+import { firmConfig } from './config/world';
+import { capacityFactor, FULL_CONDITION } from './maintenance';
 import { toQty } from './resources';
 import type { FirmId, NewsItem, OutputLimit, Qty } from './types';
 
@@ -11,17 +13,20 @@ export function activeEvents(scenario: ScenarioConfig, turn: number) {
   return scenario.events.filter((e) => turn >= e.startTurn && turn <= e.endTurn);
 }
 
+/** Capacity left after wear, active events and the owner's limit. */
 export function usableCapacity(
-  firmId: FirmId,
-  outputLimitPct: OutputLimit,
+  balance: Balance,
+  firm: { id: FirmId; condition: number; outputLimitPct: OutputLimit },
   scenario: ScenarioConfig,
   turn: number,
 ): Qty {
-  let capacity = toQty(firmConfig(firmId).capacity);
+  let capacity = toQty(firmConfig(firm.id).capacity);
+  const factor = capacityFactor(balance, firm.condition);
+  if (factor < FULL_CONDITION) capacity = Math.floor((capacity * factor) / FULL_CONDITION);
   for (const event of activeEvents(scenario, turn)) {
-    if (event.firmId === firmId) capacity = Math.round(capacity * (1 - event.capacityLoss));
+    if (event.firmId === firm.id) capacity = Math.round(capacity * (1 - event.capacityLoss));
   }
-  return Math.floor((capacity * outputLimitPct) / 100);
+  return Math.floor((capacity * firm.outputLimitPct) / 100);
 }
 
 /** News that becomes public when the given week opens. */

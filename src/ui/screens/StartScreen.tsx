@@ -16,8 +16,8 @@ export function StartScreen({ api }: { api: GameApi }) {
         <p className="eyebrow">Turowa gra ekonomiczno-strategiczna</p>
         <h1>Capital Wars</h1>
         <p className="lead">
-          Masz 250 000 $ i dwanaście tygodni. Trzech rywali zaczyna z tym samym. Wygrywa ten, kto na końcu może
-          spieniężyć największy majątek.
+          Masz 250 000 $. Trzech rywali zaczyna z tym samym. Buduj majątek tak długo, jak chcesz — kariera nie ma
+          limitu czasu, a ranking pokazuje, kto może dziś spieniężyć najwięcej.
         </p>
         <div className="scenario">
           <h2>Scenariusz: {scenario.name}</h2>
@@ -29,7 +29,7 @@ export function StartScreen({ api }: { api: GameApi }) {
         </div>
         {save && (
           <button type="button" className="primary big" onClick={api.resume} data-testid="continue">
-            Kontynuuj — {save.state.status === 'finished' ? 'zakończona rozgrywka' : `tydzień ${save.state.turn} z ${scenario.turns}`} (seed {save.state.seed})
+            Kontynuuj — {save.state.status === 'finished' ? 'zakończona rozgrywka' : `tydzień ${save.state.turn}${save.state.turns ? ` z ${save.state.turns}` : ''}`} (seed {save.state.seed})
           </button>
         )}
         {api.saved.error && <p className="errors" role="alert">{api.saved.error} Rozpocznij nową grę — stary zapis zostanie nadpisany.</p>}
@@ -41,16 +41,17 @@ export function StartScreen({ api }: { api: GameApi }) {
           }}
         >
           <label>
-            Numer rozgrywki (seed)
+            Numer kariery (seed)
             <input value={seed} onChange={(e) => setSeed(e.target.value)} maxLength={24} data-testid="seed" />
           </label>
           <button type="button" onClick={() => setSeed(randomSeed())}>Losuj</button>
           <button type="submit" className={save ? '' : 'primary'} data-testid="new-game">
-            {confirm ? 'Tak, nadpisz zapis' : 'Nowa gra'}
+            {confirm ? 'Tak, nadpisz zapis' : 'Nowa kariera'}
           </button>
         </form>
-        {confirm && <p className="muted" role="status">Nowa gra zastąpi zapisaną rozgrywkę. Kliknij ponownie, aby potwierdzić.</p>}
+        {confirm && <p className="muted" role="status">Nowa kariera zastąpi zapisaną rozgrywkę. Kliknij ponownie, aby potwierdzić.</p>}
         <p className="muted">Ten sam seed i te same decyzje dają identyczny przebieg. Gra zapisuje się automatycznie w tej przeglądarce.</p>
+        <p className="muted">Kryzys energetyczny przypada na pierwsze tygodnie. Kolejne wstrząsy dojdą w następnym etapie.</p>
       </div>
     </main>
   );

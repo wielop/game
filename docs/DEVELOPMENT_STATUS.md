@@ -1,75 +1,65 @@
-# Stan prac — 2026-11-29
+# Stan prac — 2026-11-29, wersja 0.1.1
 
-**M0 i M1 gotowe. M2 i M3 nierozpoczęte** — czekają na ocenę gameplayu przez właściciela.
+**M0, M1 i BAL-01 gotowe. Gra jest karierą bez limitu czasu.** DOM-01, MKT-01, CAP-01, M2 i M3 nierozpoczęte.
 
-## Co jest zaimplementowane
+## Zmiany w 0.1.1
 
-**M0:** niezależny silnik, 12 spółek, 6 sektorów, receptury, popyt, księga transakcji, ceny, deterministyczne tury,
-niezmienniki co turę.
-
-**M1:** giełda udziałów, wyceny, portfel, 3 rywali AI z uzasadnieniami, raporty spółek, mapa zależności z
-symulatorem wstrząsu, kryzys energetyczny w 12 tygodni, ranking, kontrola spółek (dywidendy i limit produkcji),
-zapis i wznowienie, restart, podsumowanie, interfejs po polsku.
+- Wersjonowany balans: nowe kariery na `bal01`, stare zapisy dalej na `0.1.0` (migracja zapisu, przebieg co do centa).
+- Konserwacja i stan techniczny; wybór poziomu przez właściciela; autonomiczne zarządy.
+- Kariera: bez ostatniego tygodnia, obieg pieniądza, roczne okno historii, „Bilans” w każdej chwili.
+- „Skąd wzięła się zmiana majątku” w Finansach i Bilansie.
+- Laboratorium balansu (`scripts/lab/`).
+- Tryby o stałej długości usunięte z gry (zostają w silniku dla testów referencyjnych).
 
 ## Kryteria akceptacji pierwszej wersji
 
 | # | Kryterium | Stan |
 |---|---|---|
-| 1 | Nowa gra | ✅ |
-| 2 | Analiza działających spółek | ✅ |
-| 3 | Kupno i sprzedaż udziałów | ✅ |
-| 4 | Rywalizacja z AI | ✅ (rywale nierówni, F-08) |
-| 5 | Reakcje łańcuchowe | ✅ |
-| 6 | Przejęcie kontroli | ✅ działa, ale się nie opłaca (F-04) |
+| 1 | Nowa gra | ✅ nowa kariera |
+| 2–5 | Analiza spółek, handel, rywale, reakcje łańcuchowe | ✅ (reakcje tylko podczas jednego kryzysu) |
+| 6 | Przejęcie kontroli | ✅ działa; opłaca się dopiero w dłuższym horyzoncie |
 | 7 | Kontrakty i finansowanie | ❌ M2 |
-| 8 | Decyzje z ryzykiem | ⚠️ częściowo: termin, koncentracja, płynność |
-| 9 | Realne straty lub bankructwo | ❌ straty tylko przejściowe (F-01); bankructwa w M2 |
-| 10 | Koniec partii i wynik | ✅ |
+| 8 | Decyzje z ryzykiem | ⚠️ termin, koncentracja, płynność, konserwacja |
+| 9 | Realne straty lub bankructwo | ⚠️ straty możliwe; bankructwo w M2 |
+| 10 | Koniec partii i wynik | ➖ zastąpione: kariera bez końca, bilans na żądanie |
 | 11 | Kolejna partia | ✅ |
 | 12 | Zapis i wznowienie | ✅ |
-| — | Spójny system | ✅ |
 
 ## Wyniki testów
 
 | Zestaw | Wynik |
 |---|---|
-| `npm run typecheck` (strict; silnik bez DOM) | bez błędów |
-| Testy jednostkowe | 68 / 68 |
-| Testy integracyjne | 40 / 40 |
-| Przeglądarka (Playwright, Chromium) | 5 / 5 |
+| `npm run typecheck` | bez błędów |
+| Jednostkowe | 85 / 85 |
+| Integracyjne | 89 / 89 |
+| Przeglądarka (Playwright, Chromium) | 7 / 7 |
 | `npm run sim:m0` vs `stress_test_results.csv` | odchylenie maks. 0,00005 |
-| Symulacje balansu | 1000 gier (10 strategii × 100 seedów), bez błędów silnika |
+| Zgodność z `v0.1.0` | 5 przebiegów i stary zapis identyczne (księga, ceny, kursy, decyzje) |
+| Kariera 1560 tygodni | stabilna; zapis 1,6 MB; tura 35–44 ms |
+| Walidacja balansu | 3000 gier na osobnych seedach |
 
-Test przeglądarkowy rozgrywa pełne 12 tygodni skryptem: handel, usunięcie zlecenia, przejęcie, zarząd, symulator,
-podwójne kliknięcie, przeładowanie i wznowienie, podsumowanie, restart; sprawdza też determinizm w UI, uszkodzony
-zapis i układ na telefonie oraz laptopie. Wygląd przejrzano na zrzutach ekranu.
-
-Przypadki skrajne z testami: zerowa produkcja energii, zerowy popyt, brak gotówki kupującego, brak udziałów,
-równoczesny zakup, brak gotówki funduszu, awaria kluczowego dostawcy, zaległości płatnicze.
-Bez testów, bo mechaniki nie istnieją: niewypłacalność inwestora, płynność banku, niewykonany kontrakt, wymuszona sprzedaż.
+Testy istniejące przed BAL-01 zachowały oczekiwane liczby. Zmieniono w nich tylko wywołania (jawna konfiguracja
+`0.1.0`) i dodano pole `maintenance` w poleceniach zarządu. Testy przeglądarkowe przepisano z partii
+12-tygodniowej na karierę.
 
 ## Niezweryfikowane
 
-- Żaden człowiek nie przeszedł jeszcze partii: przyjemność, trudność i czas do pierwszej decyzji (cel 60 s).
-- Firefox i Safari (testowany tylko Chromium).
-- Czytnik ekranu (są etykiety i obsługa klawiatury, bez audytu).
+- Nikt nie grał w 0.1.1: przyjemność, waga decyzji, nużenie klikaniem tygodni.
+- Firefox i Safari. Czytnik ekranu.
+- Kariery dłuższe niż 1560 tygodni; kariera z graczem aktywnie handlującym — do 400–520 tygodni.
 
 ## Znane problemy
 
-- Ekonomiczne: `BALANCE_REPORT.md`, F-01…F-09.
-- Jeden slot zapisu; zmiana wersji balansu unieważnia zapisy.
-- Rationing udziałów: zlecenie może zostać zrealizowane częściowo, co gracz widzi dopiero po turze.
-- Na telefonie tabela rynku pokazuje tylko nazwę, kurs i przycisk handlu.
-- Brak wdrożenia online (nie było skonfigurowanego środowiska).
+Najważniejsze (pełna lista w `BALANCE_01.md`, sekcja 9):
 
-## Niezrealizowane z promptu głównego
+1. Po kryzysie nic nowego się nie dzieje.
+2. Po ok. 5 latach wszystkie udziały są wykupione i rynek stoi.
+3. Strategia „gracz wydarzeń” nadal dominuje.
+4. Przejęcie przegrywa z rozproszeniem; maksymalna dywidenda dominuje.
+5. Zaniedbywanie konserwacji działa jak tani monopol.
+6. Historia starsza niż rok nie jest dostępna; jeden slot zapisu.
+7. Brak wdrożenia online.
 
-Kredyty, kontrakty dostaw, wierzytelności, bankructwa, aukcje (M2). Pięciu rywali, 32 tygodnie, kolejne
-scenariusze (M3). Polityka cenowa, konserwacja, rozbudowa mocy, gromadzenie zapasów, stan techniczny
-infrastruktury, poziomy trudności, wpływ wcześniejszych decyzji na wydarzenia.
+## Następny krok
 
-## Proponowana kolejność
-
-1. Zagrać 2–3 partie i spisać wrażenia.
-2. Rozstrzygnąć D-01…D-04 (ekonomia) — przed kredytami.
-3. M2: jeden typ kredytu, kontrakt dostaw, zagrożona wierzytelność, upadłość z aukcją.
+Playtest kariery 0.1.1, potem DOM-01 (`ROADMAP.md`). Nie zaczynać bez polecenia właściciela.

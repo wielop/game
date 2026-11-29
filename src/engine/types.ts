@@ -35,6 +35,9 @@ export type TransactionReason =
   | 'wages'
   | 'fixedCosts'
   | 'arrears'
+  | 'storage'
+  | 'maintenance'
+  | 'circulation'
   | 'sharePurchase'
   | 'shareSale'
   | 'dividend';
@@ -64,9 +67,13 @@ export type DividendPolicy = 'retain' | 'standard' | 'maximize';
 export const OUTPUT_LIMITS = [100, 75, 50] as const;
 export type OutputLimit = (typeof OUTPUT_LIMITS)[number];
 
+export const MAINTENANCE_LEVELS = ['none', 'reduced', 'standard', 'intensive'] as const;
+export type MaintenanceLevel = (typeof MAINTENANCE_LEVELS)[number];
+
 export interface FirmPolicy {
   dividend: DividendPolicy;
   outputLimitPct: OutputLimit;
+  maintenance: MaintenanceLevel;
 }
 
 /** What stopped a firm from producing more in a given week. */
@@ -88,6 +95,13 @@ export interface FirmReport {
   wages: Cents;
   waste: Cents;
   fixedCosts: Cents;
+  /** Holding cost of stored goods. */
+  storageCost: Cents;
+  maintenance: Cents;
+  /** Charge on idle cash returned to the economy; part of net income, not of EBITDA. */
+  levy: Cents;
+  /** Technical condition at the end of the week, ppm. */
+  condition: number;
   ebitda: Cents;
   depreciation: Cents;
   netIncome: Cents;
@@ -102,15 +116,22 @@ export interface FirmReport {
 export interface FirmState {
   id: FirmId;
   ppe: Cents;
-  /** Unpaid fixed costs: the only liability a firm can have in M1. */
+  /** Unpaid fixed and storage costs: the only liability a firm can have in M1. */
   arrears: Cents;
+  /** Technical condition of the infrastructure, ppm (1 000 000 = as new). */
+  condition: number;
+  /** Book equity before the oldest report that is still kept. */
+  bookEquityBase: Cents;
   /** Input stocks (and, theoretically, unsold output). */
   inventory: Partial<BySector<Stock>>;
   policy: FirmPolicy;
   controller: InvestorId | null;
   /** Newest last. Seeded with opening estimates only for `ebitdaHistory`. */
   reports: FirmReport[];
-  /** Weekly EBITDA, including opening estimates used by the valuation window. */
+  /**
+   * Weekly EBITDA used by the valuation window, including opening estimates.
+   * With maintenance enabled the actual upkeep is replaced by the required one.
+   */
   ebitdaHistory: Cents[];
 }
 
@@ -132,7 +153,17 @@ export interface SectorReport {
 
 export interface Valuation {
   normalizedEbitda: Cents;
+  /** Multiple times normalised EBITDA. */
+  earningsValue: Cents;
+  /** Asset floor. */
+  floorValue: Cents;
   enterpriseValue: Cents;
+  cash: Cents;
+  /** Inventory after the haircut. */
+  inventoryValue: Cents;
+  arrears: Cents;
+  /** Cost of restoring the infrastructure to full condition. */
+  backlog: Cents;
   equity: Cents;
   /** Fundamental price of one share. */
   price: Cents;
@@ -172,7 +203,13 @@ export interface NewsItem {
 export type Order =
   | { type: 'buy'; firmId: FirmId; shares: number }
   | { type: 'sell'; firmId: FirmId; shares: number }
-  | { type: 'policy'; firmId: FirmId; dividend: DividendPolicy; outputLimitPct: OutputLimit };
+  | {
+      type: 'policy';
+      firmId: FirmId;
+      dividend: DividendPolicy;
+      outputLimitPct: OutputLimit;
+      maintenance: MaintenanceLevel;
+    };
 
 export interface DecisionRecord {
   turn: number;
@@ -206,14 +243,61 @@ export interface WealthSnapshot {
   values: Record<InvestorId, WealthEntry>;
 }
 
+/** Changes of one firm's equity, split by cause. */
+export interface ValueParts {
+  /** Change of cash held by the companies (earnings kept, net of dividends). */
+  firmCash: Cents;
+  /** Change of enterprise value caused by earnings. */
+  earnings: Cents;
+  /** Change of enterprise value caused by the asset floor. */
+  assets: Cents;
+  inventory: Cents;
+  /** Growth (negative) or repair (positive) of the maintenance backlog. */
+  upkeep: Cents;
+  arrears: Cents;
+  /** Price rounding and the zero bound of equity. */
+  other: Cents;
+}
+
+export interface AttributionParts extends ValueParts {
+  /** Half spread paid on trades. */
+  spread: Cents;
+  /** Price impact beyond the spread paid on trades. */
+  slippage: Cents;
+  /** Charge on the investor's own idle cash. */
+  levy: Cents;
+}
+
+export interface PositionTotals {
+  invested: Cents;
+  sales: Cents;
+  dividends: Cents;
+}
+
+export interface InvestorTotals {
+  positions: Record<FirmId, PositionTotals>;
+  parts: AttributionParts;
+}
+
 export interface GameState {
   schemaVersion: number;
   balanceVersion: string;
   scenarioId: string;
   seed: string;
+  /** Length of this game in weeks; null = career without a time limit. */
+  turns: number | null;
+  /** How many past weeks are kept in detail; null = all of them. */
+  historyWeeks: number | null;
+  /** Week of the first entry of `valuationHistory` and `priceHistory`. */
+  historyStart: number;
+  /** Balances just before the oldest transaction still in the ledger. */
+  checkpoint: Record<AccountId, Cents>;
+  /** Lifetime results per investor, unaffected by dropping old history. */
+  totals: Record<InvestorId, InvestorTotals>;
   /** Week about to be played, 1-based. */
   turn: number;
   status: 'playing' | 'finished';
+  /** Balances at the start of the game. */
   openingAccounts: Record<AccountId, Cents>;
   accounts: Record<AccountId, Cents>;
   ledger: Transaction[];

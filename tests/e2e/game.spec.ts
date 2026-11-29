@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 const SHOTS = process.env.SHOTS_DIR;
@@ -21,7 +22,7 @@ async function newGame(page: Page, seed: string) {
   await page.goto('/');
   await page.getByTestId('seed').fill(seed);
   await page.getByTestId('new-game').click();
-  await expect(page.getByTestId('week')).toHaveText('Tydzień 1 / 12');
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 1');
 }
 
 async function trade(page: Page, firm: string, shares: number) {
@@ -39,7 +40,7 @@ async function endWeek(page: Page) {
   await page.getByTestId('close-report').click();
 }
 
-test('a full 12 week game: trade, control, analyse, finish, restart', async ({ page }) => {
+test('a career: trade, control, analyse, review the balance sheet, start over', async ({ page }) => {
   const errors = watchErrors(page);
   await newGame(page, 'E2E');
   await expect(page.getByTestId('guide')).toBeVisible();
@@ -64,13 +65,13 @@ test('a full 12 week game: trade, control, analyse, finish, restart', async ({ p
   await expect(page.getByTestId('week-report')).toContainText('Twoje zlecenia');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/14-report-week1.png`, animations: 'disabled' });
   await page.getByTestId('close-report').click();
-  await expect(page.getByTestId('week')).toHaveText('Tydzień 2 / 12');
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 2');
   // Cash = planned cash after trades + dividends received.
   expect(await amount(page, 'top-cash')).toBeGreaterThanOrEqual(planned);
   await shot(page, '03-week2-overview');
 
   await endWeek(page);
-  await expect(page.getByTestId('week')).toHaveText('Tydzień 3 / 12');
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 3');
 
   // Week 3: manage it, read the warning, run the shock simulator.
   await page.getByTestId('nav-market').click();
@@ -79,6 +80,8 @@ test('a full 12 week game: trade, control, analyse, finish, restart', async ({ p
   const controlled = await management.isVisible();
   if (controlled) {
     await management.getByTestId('dividend-select').selectOption('maximize');
+    await expect(page.getByTestId('condition')).toContainText('%');
+    await management.getByTestId('maintenance-select').selectOption('intensive');
     await management.getByTestId('queue-policy').click();
     await expect(page.getByTestId('order-panel')).toContainText('Zarząd Terra Resources');
   }
@@ -96,7 +99,7 @@ test('a full 12 week game: trade, control, analyse, finish, restart', async ({ p
   // Double click resolves only one week.
   await page.getByTestId('end-turn').dblclick();
   await expect(page.getByTestId('week-report')).toBeVisible();
-  await expect(page.getByTestId('week')).toHaveText('Tydzień 4 / 12');
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 4');
   await page.getByTestId('close-report').click();
 
   // Save and resume, including a prepared but unresolved order.
@@ -104,13 +107,13 @@ test('a full 12 week game: trade, control, analyse, finish, restart', async ({ p
   const before = { cash: await amount(page, 'top-cash'), wealth: await amount(page, 'top-wealth') };
   await page.reload();
   await page.getByTestId('continue').click();
-  await expect(page.getByTestId('week')).toHaveText('Tydzień 4 / 12');
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 4');
   await expect(page.getByTestId('order-panel')).toContainText('Kup 4 ud. Greenfield');
   expect(await amount(page, 'top-cash')).toBe(before.cash);
   expect(await amount(page, 'top-wealth')).toBe(before.wealth);
 
   await endWeek(page); // week 4: the failure
-  await expect(page.getByTestId('week')).toHaveText('Tydzień 5 / 12');
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 5');
   await expect(page.getByText('Awaria w Nord Energy').first()).toBeVisible();
   await shot(page, '06-crisis-overview');
   await endWeek(page); // week 5
@@ -123,31 +126,28 @@ test('a full 12 week game: trade, control, analyse, finish, restart', async ({ p
   await shot(page, '09-rivals');
   await page.getByTestId('nav-finance').click();
   await expect(page.getByText('Księga zbilansowana')).toBeVisible();
+  // The breakdown of wealth explains the change shown in the header exactly.
+  const change = (await amount(page, 'top-wealth')) - 250000;
+  expect(Math.abs((await amount(page, 'sources-total')) - Math.abs(change))).toBeLessThanOrEqual(1);
   await shot(page, '10-finance');
   await page.getByTestId('nav-company').click();
   await shot(page, '11-company');
 
-  for (let week = 6; week <= 11; week++) await endWeek(page);
-  await expect(page.getByTestId('week')).toHaveText('Tydzień 12 / 12');
-  await page.getByTestId('end-turn').click();
-  await expect(page.getByTestId('week-report')).toBeVisible();
-  await shot(page, '12-last-report');
-  await page.getByTestId('close-report').click();
+  for (let week = 6; week <= 13; week++) await endWeek(page);
+  // No time limit: week 13 is just another week.
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 14');
+  await expect(page.getByTestId('end-turn')).toBeEnabled();
 
-  await expect(page.getByTestId('summary')).toBeVisible();
+  await page.getByTestId('nav-summary').click();
+  await expect(page.getByTestId('summary')).toContainText('Bilans po 13 tygodniach');
   await expect(page.getByTestId('final-wealth')).toContainText('$');
-  await expect(page.getByTestId('week')).toHaveText('Rozgrywka zakończona');
-  await expect(page.getByTestId('end-turn')).toHaveCount(0);
   await shot(page, '13-summary');
-  await page.getByTestId('nav-market').click();
-  await expect(page.getByTestId('trade-open-nord')).toBeDisabled();
-
-  // Resume a finished game, then start another.
-  await page.reload();
-  await page.getByTestId('continue').click();
-  await expect(page.getByTestId('summary')).toBeVisible();
+  // Replacing a running career needs a second click.
   await page.getByTestId('restart').click();
-  await expect(page.getByTestId('week')).toHaveText('Tydzień 1 / 12');
+  await expect(page.getByText('Obecna kariera zostanie nadpisana')).toBeVisible();
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 14');
+  await page.getByTestId('restart').click();
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 1');
   expect(await amount(page, 'top-cash')).toBe(250000);
   expect(errors).toEqual([]);
 });
@@ -180,7 +180,7 @@ test('invalid orders are explained and a damaged save is refused', async ({ page
   // Overwriting a save needs a second click.
   await page.getByTestId('to-menu').click();
   await page.getByTestId('new-game').click();
-  await expect(page.getByText('Nowa gra zastąpi zapisaną rozgrywkę')).toBeVisible();
+  await expect(page.getByText('Nowa kariera zastąpi zapisaną rozgrywkę')).toBeVisible();
 
   await page.evaluate(() => {
     const key = 'capital-wars.save.v1';
@@ -189,6 +189,53 @@ test('invalid orders are explained and a damaged save is refused', async ({ page
   await page.reload();
   await expect(page.getByRole('alert')).toContainText('Suma kontrolna');
   await expect(page.getByTestId('continue')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('a career past one year: history is trimmed, saving and resuming still work', async ({ page }) => {
+  const errors = watchErrors(page);
+  await newGame(page, 'LONG');
+  await expect(page.getByTestId('balance')).toContainText('BAL-01');
+  await trade(page, 'volta', 6);
+  await trade(page, 'terra', 51);
+  const started = Date.now();
+  for (let week = 1; week <= 64; week++) await endWeek(page);
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 65');
+  await trade(page, 'agro', 3);
+  const before = await amount(page, 'top-wealth');
+  await page.reload();
+  await page.getByTestId('continue').click();
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 65');
+  await expect(page.getByTestId('order-panel')).toContainText('Kup 3 ud. Agro United');
+  expect(await amount(page, 'top-wealth')).toBe(before);
+  await endWeek(page);
+  const saved = await page.evaluate(() => localStorage.getItem('capital-wars.save.v1')!.length);
+  console.log(`65 tygodni w przeglądarce: ${((Date.now() - started) / 1000).toFixed(0)} s skryptem, zapis ${(saved / 1e6).toFixed(2)} MB`);
+  expect(saved).toBeLessThan(3_500_000);
+  for (const screen of ['overview', 'news', 'finance', 'rivals', 'map', 'company', 'summary']) {
+    await page.getByTestId(`nav-${screen}`).click();
+    await shot(page, `16-long-${screen}`);
+  }
+  await page.getByTestId('nav-finance').click();
+  await expect(page.getByText('Księga zbilansowana')).toContainText('z ostatnich 52 tygodni');
+  const change = (await amount(page, 'top-wealth')) - 250000;
+  expect(Math.abs((await amount(page, 'sources-total')) - Math.abs(change))).toBeLessThanOrEqual(1);
+  expect(errors).toEqual([]);
+});
+
+test('a save from version 0.1.0 resumes under its original balance', async ({ page }) => {
+  const errors = watchErrors(page);
+  const save = readFileSync(new URL('../fixtures/save-v010.json', import.meta.url), 'utf8').trim();
+  await page.goto('/');
+  await page.evaluate((text) => localStorage.setItem('capital-wars.save.v1', text), save);
+  await page.reload();
+  await page.getByTestId('continue').click();
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 4 / 12');
+  await expect(page.getByTestId('balance')).toContainText('Klasyczny 0.1.0');
+  await endWeek(page);
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 5 / 12');
+  await page.getByTestId('nav-company').click();
+  await expect(page.getByTestId('condition')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

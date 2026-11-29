@@ -29,7 +29,7 @@ function validate(accounts: Record<AccountId, Cents>, p: Payment): void {
 
 export function transfer(books: Books, payment: Payment): Transaction {
   validate(books.accounts, payment);
-  const tx: Transaction = { id: books.ledger.length + 1, ...payment };
+  const tx: Transaction = { id: (books.ledger[books.ledger.length - 1]?.id ?? 0) + 1, ...payment };
   books.accounts[payment.from] -= payment.amount;
   books.accounts[payment.to] += payment.amount;
   books.ledger.push(tx);

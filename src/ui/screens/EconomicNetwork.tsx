@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
-import { BALANCE, firmConfig } from '../../engine/config/balance';
+import type { Balance } from '../../engine/config/balance';
+import { FIRMS, firmConfig } from '../../engine/config/world';
+import { capacityFactor, FULL_CONDITION } from '../../engine/maintenance';
 import { holding } from '../../engine/exchange';
 import { forecast } from '../../engine/forecast';
 import { toQty } from '../../engine/resources';
@@ -30,13 +32,13 @@ interface Edge {
 }
 
 /** Every sector that needs the product of `sector`, directly or indirectly. */
-function downstream(sector: SectorId): Map<SectorId, boolean> {
+function downstream(sectors: Balance['sectors'], sector: SectorId): Map<SectorId, boolean> {
   const result = new Map<SectorId, boolean>();
   const queue: [SectorId, boolean][] = [[sector, true]];
   while (queue.length) {
     const [current, direct] = queue.shift()!;
     for (const s of SECTOR_IDS) {
-      if (current in BALANCE.sectors[s].recipe && !result.has(s)) {
+      if (current in sectors[s].recipe && !result.has(s)) {
         result.set(s, direct);
         queue.push([s, false]);
       }
@@ -46,7 +48,7 @@ function downstream(sector: SectorId): Map<SectorId, boolean> {
 }
 
 export function EconomicNetwork() {
-  const { game, selectedFirm, openFirm } = useUi();
+  const { game, rules, selectedFirm, openFirm } = useUi();
   const [selected, setSelected] = useState(selectedFirm);
   const risk = game.news.filter((n) => n.turn <= game.turn && (n.risk || n.outage)).at(-1);
   const [shockFirm, setShockFirm] = useState(risk?.risk?.firmId ?? risk?.outage?.firmId ?? 'nord');
@@ -62,19 +64,20 @@ export function EconomicNetwork() {
         .map((t) => ({ from: t.to, to: t.from, sector: t.sector!, amount: t.amount, qty: t.qty! }));
     }
     // Before the first week: possible links implied by the recipes.
-    return BALANCE.firms.flatMap((seller) => [
-      ...BALANCE.firms.filter((b) => seller.sector in BALANCE.sectors[b.sector].recipe).map((b) => ({ from: seller.id, to: b.id, sector: seller.sector, amount: 0, qty: 0 })),
+    return FIRMS.flatMap((seller) => [
+      ...FIRMS.filter((b) => seller.sector in rules.sectors[b.sector].recipe).map((b) => ({ from: seller.id, to: b.id, sector: seller.sector, amount: 0, qty: 0 })),
       ...(['households', 'external'] as const)
-        .filter((b) => BALANCE.finalDemand[b][seller.sector])
+        .filter((b) => rules.finalDemand[b][seller.sector])
         .map((b) => ({ from: seller.id, to: b, sector: seller.sector, amount: 0, qty: 0 })),
     ]);
-  }, [game, week]);
+  }, [game, rules, week]);
   const biggest = Math.max(1, ...edges.map((e) => e.amount));
 
   const projection = useMemo(() => {
     if (!simulated || simulated.turn !== game.turn || game.status !== 'playing') return null;
     const view = publicView(game);
-    const horizon = Math.min(Math.max(simulated.duration + 2, 4), view.rules.turns - view.turn + 1);
+    const left = view.rules.turns === null ? Infinity : view.rules.turns - view.turn + 1;
+    const horizon = Math.min(Math.max(simulated.duration + 2, 4), left);
     const calm = forecast(view, { horizon });
     const shocked = forecast(view, {
       horizon,
@@ -83,23 +86,23 @@ export function EconomicNetwork() {
     const span = Math.min(simulated.duration, horizon);
     const during = (run: typeof calm, id: string) => run.firms[id].output.slice(0, span).reduce((a, b) => a + b, 0);
     const firms = Object.fromEntries(
-      BALANCE.firms.map((f) => {
+      FIRMS.map((f) => {
         const base = during(calm, f.id);
         return [f.id, { output: base > 0 ? during(shocked, f.id) / base - 1 : 0, value: shocked.firms[f.id].totalReturn - calm.firms[f.id].totalReturn }];
       }),
     );
     const sectors = SECTOR_IDS.map((s) => {
       const sum = (run: typeof calm) => run.sectors.slice(0, span).reduce((a, w) => a + w[s].delivered, 0);
-      const peak = Math.max(...shocked.sectors.map((w) => w[s].nextPrice / BALANCE.sectors[s].basePrice));
+      const peak = Math.max(...shocked.sectors.map((w) => w[s].nextPrice / rules.sectors[s].basePrice));
       return { sector: s, delivered: sum(calm) > 0 ? sum(shocked) / sum(calm) - 1 : 0, peak: peak - 1 };
     });
     return { horizon, firms, sectors };
-  }, [simulated, game]);
+  }, [simulated, game, rules]);
 
-  const isFirm = BALANCE.firms.some((f) => f.id === selected);
+  const isFirm = FIRMS.some((f) => f.id === selected);
   const suppliers = edges.filter((e) => e.to === selected);
   const customers = edges.filter((e) => e.from === selected);
-  const dependents = isFirm ? downstream(firmConfig(selected).sector) : new Map<SectorId, boolean>();
+  const dependents = isFirm ? downstream(rules.sectors, firmConfig(selected).sector) : new Map<SectorId, boolean>();
   const name = (id: string) => BUYER_NAMES[id] ?? firmName(id);
 
   const path = (e: Edge) => {
@@ -145,7 +148,9 @@ export function EconomicNetwork() {
               const report = firm?.reports.at(-1);
               const hit = projection?.firms[id];
               const starved = report && (SECTOR_IDS as readonly string[]).includes(report.limiting);
-              const down = firm && report && report.capacity < toQty(firmConfig(id).capacity) * (firm.policy.outputLimitPct / 100) - 1;
+              const usable = firm ? (capacityFactor(rules, firm.condition) / FULL_CONDITION) * (firm.policy.outputLimitPct / 100) : 1;
+              // The factor of the week's start is at least today's, so a small margin avoids false alarms.
+              const down = firm && report && report.capacity < toQty(firmConfig(id).capacity) * usable * 0.97;
               const mine = firm ? holding(game, id, 'player') : 0;
               const related = id === selected || edges.some((e) => (e.from === selected && e.to === id) || (e.to === selected && e.from === id));
               const status = hit
@@ -197,7 +202,7 @@ export function EconomicNetwork() {
               <h3>Kto zależy od tej branży</h3>
               {dependents.size === 0 ? <p className="muted">Nikt w przemyśle — to koniec łańcucha.</p> : (
                 <ul className="plain">
-                  {BALANCE.firms.filter((f) => dependents.has(f.sector)).map((f) => (
+                  {FIRMS.filter((f) => dependents.has(f.sector)).map((f) => (
                     <li key={f.id}><FirmLink firmId={f.id} /> <span className="muted">{dependents.get(f.sector) ? 'bezpośrednio' : 'pośrednio'}</span></li>
                   ))}
                 </ul>
@@ -211,7 +216,7 @@ export function EconomicNetwork() {
           <div className="sim-form">
             <label>Spółka
               <select value={shockFirm} onChange={(e) => setShockFirm(e.target.value)}>
-                {BALANCE.firms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                {FIRMS.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
               </select>
             </label>
             <label>Utrata mocy: {loss}%

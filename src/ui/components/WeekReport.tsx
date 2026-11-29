@@ -8,16 +8,20 @@ import { Delta, NewsList } from './common';
 
 export function WeekReport({ onClose }: { onClose: () => void }) {
   const { game } = useUi();
-  const week = game.wealthHistory.length - 1;
-  const now = game.wealthHistory[week].values.player.realizable;
-  const before = game.wealthHistory[week - 1].values.player.realizable;
+  const week = game.turn - 1;
+  const latest = game.wealthHistory[game.wealthHistory.length - 1];
+  const now = latest.values.player.realizable;
+  const before = game.wealthHistory[game.wealthHistory.length - 2].values.player.realizable;
   const mine = game.decisions.filter((d) => d.turn === week && d.investorId === 'player');
   const rivals = game.decisions.filter((d) => d.turn === week && d.investorId !== 'player');
   const dividends = game.ledger
     .filter((t) => t.turn === week && t.reason === 'dividend' && t.to === 'player')
     .reduce((sum, t) => sum + t.amount, 0);
   const news = game.news.filter((n) => n.turn === week + 1).sort((a, b) => b.importance - a.importance);
-  const place = ranking(game.wealthHistory[week], [...INVESTOR_IDS]).find((r) => r.investorId === 'player')!.place;
+  const place = ranking(latest, [...INVESTOR_IDS]).find((r) => r.investorId === 'player')!.place;
+  const levy = game.ledger
+    .filter((t) => t.turn === week && t.reason === 'circulation' && t.from === 'player')
+    .reduce((sum, t) => sum + t.amount, 0);
   const cost = tradingCost(game, 'player', week);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
@@ -45,6 +49,12 @@ export function WeekReport({ onClose }: { onClose: () => void }) {
           <p className="muted" data-testid="trading-cost">
             W tej zmianie jest <b className="down">{signedMoney(cost)}</b> kosztu transakcji: spread i narzut za wielkość
             pakietu liczą się przy kupnie i jeszcze raz w wycenie sprzedaży. Zwraca się dopiero z zysków spółki.
+          </p>
+        )}
+        {levy > 0 && (
+          <p className="muted">
+            Danina od bezczynnej gotówki: <b className="down">−{money(levy)}</b>. Gotówka ponad próg wraca co tydzień
+            do gospodarki — zainwestowana nie podlega daninie.
           </p>
         )}
         {mine.length > 0 && (

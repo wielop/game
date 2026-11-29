@@ -4,7 +4,8 @@
  */
 import { assess } from '../src/engine/ai/decide';
 import { PERSONALITIES } from '../src/engine/ai/personalities';
-import { BALANCE } from '../src/engine/config/balance';
+import { getBalance } from '../src/engine/config/versions';
+import { FIRMS } from '../src/engine/config/world';
 import { buyCost, holding } from '../src/engine/exchange';
 import { checkOrders } from '../src/engine/orders';
 import { rngFor } from '../src/engine/random';
@@ -13,7 +14,8 @@ import { publicView, type PublicView } from '../src/engine/view';
 
 export type Strategy = (view: PublicView, seed: string) => Order[];
 
-const ids = BALANCE.firms.map((f) => f.id);
+const ids = FIRMS.map((f) => f.id);
+const rulesOf = (view: PublicView) => getBalance(view.balanceVersion);
 const quote = (view: PublicView, id: string) => view.valuationHistory.at(-1)![id].price;
 const owned = (view: PublicView, id: string) => holding(view, id, 'player');
 
@@ -21,7 +23,17 @@ const owned = (view: PublicView, id: string) => holding(view, id, 'player');
 function take(view: PublicView, wanted: Order[]): Order[] {
   const orders: Order[] = [];
   for (const order of wanted) {
-    if (orders.length >= BALANCE.rules.actionsPerTurn) break;
+    if (orders.length >= rulesOf(view).rules.actionsPerTurn) break;
+    if (order.type === 'sell') {
+      // A large position is sold in as big a block as the market fund can pay for.
+      for (let shares = order.shares; shares > 0; shares--) {
+        if (checkOrders(view, 'player', [...orders, { ...order, shares }]).ok) {
+          orders.push({ ...order, shares });
+          break;
+        }
+      }
+      continue;
+    }
     if (order.type !== 'buy') {
       if (checkOrders(view, 'player', [...orders, order]).ok) orders.push(order);
       continue;
@@ -51,6 +63,13 @@ const earningsYield = (view: PublicView, id: string) =>
 
 const ranked = (by: (id: string) => number) => [...ids].sort((a, b) => by(b) - by(a));
 
+/** Price change over the last `weeks` weeks. */
+const momentum = (view: PublicView, id: string, weeks: number) => {
+  const history = view.valuationHistory.slice(-(weeks + 1));
+  const first = history[0][id].price;
+  return first > 0 ? quote(view, id) / first - 1 : 0;
+};
+
 export const STRATEGIES: Record<string, { label: string; run: Strategy }> = {
   hold: { label: 'Trzymanie gotówki', run: () => [] },
   random: {
@@ -64,6 +83,58 @@ export const STRATEGIES: Record<string, { label: string; run: Strategy }> = {
           ? sell(id, 1 + Math.floor(rng() * mine))
           : buy(id, 1 + Math.floor(rng() * 12));
       });
+      return take(view, wanted);
+    },
+  },
+  patient: {
+    label: 'Losowy wybór bez przetasowań (kup i trzymaj)',
+    run: (view, seed) => {
+      const rng = rngFor(seed, 'patient-strategy', view.turn);
+      const wanted = Array.from({ length: 3 }, () => buy(ids[Math.floor(rng() * ids.length)], 4 + Math.floor(rng() * 8)));
+      return view.turn <= 4 ? take(view, wanted) : [];
+    },
+  },
+  oneStock: {
+    label: 'Wszystko w jedną losową spółkę',
+    run: (view, seed) => {
+      const id = ids[Math.floor(rngFor(seed, 'one-stock')() * ids.length)];
+      return view.turn <= 3 ? take(view, [buy(id, 100)]) : [];
+    },
+  },
+  momentum: {
+    label: 'Pogoń za wzrostem (kupuje po zwyżce, sprzedaje po spadku)',
+    run: (view) => {
+      if (view.turn < 2) return [];
+      const sales = ids.filter((id) => owned(view, id) > 0 && momentum(view, id, 1) < -0.02).map((id) => sell(id, owned(view, id)));
+      const purchases = ranked((id) => momentum(view, id, 2))
+        .filter((id) => momentum(view, id, 2) > 0.02)
+        .map((id) => buy(id, 15));
+      return take(view, [...sales, ...purchases]);
+    },
+  },
+  badTiming: {
+    label: 'Zły moment (Nord przed awarią, sprzedaż w dołku)',
+    run: (view) => {
+      if (view.turn <= 3) return take(view, [buy('nord', 14), buy('atlas', 10), buy('terra', 10)]);
+      if (view.turn === 7) return take(view, ids.filter((id) => owned(view, id) > 0).map((id) => sell(id, owned(view, id))));
+      return [];
+    },
+  },
+  neglect: {
+    label: 'Przejęcie i wstrzymana konserwacja',
+    run: (view) => {
+      const wanted: Order[] = [];
+      for (const id of ['terra', 'titan']) {
+        const firm = view.firms[id];
+        if (firm.controller !== 'player') {
+          wanted.push(buy(id, Math.min(26, rulesOf(view).market.controlThreshold - owned(view, id))));
+        } else if (firm.policy.dividend !== 'maximize' || (rulesOf(view).maintenance.enabled && firm.policy.maintenance !== 'none')) {
+          wanted.push({
+            type: 'policy', firmId: id, dividend: 'maximize', outputLimitPct: 100,
+            maintenance: rulesOf(view).maintenance.enabled ? 'none' : 'standard',
+          });
+        }
+      }
       return take(view, wanted);
     },
   },
@@ -91,9 +162,9 @@ export const STRATEGIES: Record<string, { label: string; run: Strategy }> = {
         const firm = view.firms[id];
         if (firm.controller === 'player') {
           if (firm.policy.outputLimitPct !== 50 || firm.policy.dividend !== 'maximize') {
-            wanted.push({ type: 'policy', firmId: id, dividend: 'maximize', outputLimitPct: 50 });
+            wanted.push({ type: 'policy', firmId: id, dividend: 'maximize', outputLimitPct: 50, maintenance: 'standard' });
           }
-        } else wanted.push(buy(id, Math.min(26, 51 - owned(view, id))));
+        } else wanted.push(buy(id, Math.min(26, rulesOf(view).market.controlThreshold - owned(view, id))));
       }
       if (['terra', 'titan'].every((id) => view.firms[id].controller === 'player')) {
         wanted.push(...ranked((id) => earningsYield(view, id)).map((id) => buy(id, 5)));
@@ -106,9 +177,11 @@ export const STRATEGIES: Record<string, { label: string; run: Strategy }> = {
     run: (view) => {
       const wanted: Order[] = [];
       for (const id of ['terra', 'titan']) {
-        if (view.firms[id].controller !== 'player') wanted.push(buy(id, Math.min(26, 51 - owned(view, id))));
+        if (view.firms[id].controller !== 'player') {
+          wanted.push(buy(id, Math.min(26, rulesOf(view).market.controlThreshold - owned(view, id))));
+        }
         else if (view.firms[id].policy.dividend !== 'maximize') {
-          wanted.push({ type: 'policy', firmId: id, dividend: 'maximize', outputLimitPct: 100 });
+          wanted.push({ type: 'policy', firmId: id, dividend: 'maximize', outputLimitPct: 100, maintenance: 'standard' });
         }
       }
       return take(view, wanted);
@@ -122,9 +195,12 @@ export const STRATEGIES: Record<string, { label: string; run: Strategy }> = {
       const sales = ids
         .filter((id) => owned(view, id) > 0 && outlook[id].expected < 0)
         .map((id) => sell(id, owned(view, id)));
+      const { market, ai } = rulesOf(view);
       const net = (id: string) =>
-        outlook[id].expected - (buyCost(quote(view, id), 10) / (10 * quote(view, id)) - 1) - 0.02;
-      const purchases = ranked(net).filter((id) => net(id) > 0.03 && outlook[id].expected > 0).map((id) => buy(id, 12));
+        outlook[id].expected - (buyCost(market, quote(view, id), 10) / (10 * quote(view, id)) - 1) - market.halfSpread;
+      const purchases = ranked(net)
+        .filter((id) => net(id) > (0.03 * ai.returnScale) / 0.2 && outlook[id].expected > 0)
+        .map((id) => buy(id, 12));
       return take(view, [...sales, ...purchases]);
     },
   },

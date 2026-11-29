@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decide } from '../../src/engine/ai/decide';
-import { BALANCE } from '../../src/engine/config/balance';
+import { CLASSIC } from '../../src/engine/config/balance';
+import { FIRMS } from '../../src/engine/config/world';
 import { SCENARIOS } from '../../src/engine/config/scenarios';
 import { checkInvariants, InvariantError } from '../../src/engine/invariants';
 import { totalMoney } from '../../src/engine/ledger';
@@ -21,11 +22,11 @@ function randomOrders(state: GameState): Order[] {
   const rng = rngFor(state.seed, 'test-player', state.turn);
   const orders: Order[] = [];
   for (let i = 0; i < 8 && orders.length < 3; i++) {
-    const firm = BALANCE.firms[Math.floor(rng() * BALANCE.firms.length)];
+    const firm = FIRMS[Math.floor(rng() * FIRMS.length)];
     const owned = state.shares[firm.id].player ?? 0;
     let order: Order;
     if (state.firms[firm.id].controller === 'player' && rng() < 0.7) {
-      order = { type: 'policy', firmId: firm.id, dividend: rng() < 0.5 ? 'maximize' : 'retain', outputLimitPct: rng() < 0.5 ? 50 : 75 };
+      order = { type: 'policy', firmId: firm.id, dividend: rng() < 0.5 ? 'maximize' : 'retain', outputLimitPct: rng() < 0.5 ? 50 : 75, maintenance: 'standard' };
     } else if (owned > 0 && rng() < 0.3) {
       order = { type: 'sell', firmId: firm.id, shares: 1 + Math.floor(rng() * owned) };
     } else {
@@ -81,7 +82,7 @@ describe('full 12 week game', () => {
     for (const id of INVESTOR_IDS) {
       const rows = positionResults(state, id);
       const profit = rows.reduce((t, r) => t + r.profit, 0);
-      expect(investorWealth(state, id).realizable - BALANCE.accounts.investor).toBe(profit);
+      expect(investorWealth(state, id).realizable - CLASSIC.accounts.investor).toBe(profit);
     }
   });
 });
@@ -129,7 +130,7 @@ describe('energy crisis', () => {
 describe('control of a company', () => {
   const orders: Record<number, Order[]> = {
     1: [{ type: 'buy', firmId: 'terra', shares: 51 }],
-    2: [{ type: 'policy', firmId: 'terra', dividend: 'maximize', outputLimitPct: 50 }],
+    2: [{ type: 'policy', firmId: 'terra', dividend: 'maximize', outputLimitPct: 50, maintenance: 'standard' }],
   };
 
   it('starts the week after the majority is bought and unlocks management', () => {
@@ -157,7 +158,7 @@ describe('control of a company', () => {
   it('reverts to autonomous management when the majority is sold', () => {
     const state = playUntil(4, { ...orders, 3: [{ type: 'sell', firmId: 'terra', shares: 10 }] });
     expect(state.firms.terra.controller).toBeNull();
-    expect(state.firms.terra.policy).toEqual({ dividend: 'standard', outputLimitPct: 100 });
+    expect(state.firms.terra.policy).toEqual({ dividend: 'standard', outputLimitPct: 100, maintenance: 'standard' });
   });
 });
 
@@ -253,7 +254,7 @@ describe('competitors', () => {
 
   it('end up with different portfolios from each other', () => {
     const state = playUntil(4);
-    const held = (id: string) => BALANCE.firms.map((f) => state.shares[f.id][id] ?? 0).join(',');
+    const held = (id: string) => FIRMS.map((f) => state.shares[f.id][id] ?? 0).join(',');
     expect(new Set(['kane', 'voss', 'crowe'].map(held)).size).toBe(3);
   });
 });
@@ -263,14 +264,14 @@ describe('trading cost', () => {
     const state = playUntil(2, { 1: [{ type: 'buy', firmId: 'terra', shares: 20 }] });
     const price = state.valuationHistory[0].terra.price;
     const paid = state.decisions.find((d) => d.investorId === 'player')!.amount!;
-    expect(tradingCost(state, 'player', 1)).toBe(sellProceeds(price, 20) - paid);
+    expect(tradingCost(state, 'player', 1)).toBe(sellProceeds(CLASSIC.market, price, 20) - paid);
     const later = playUntil(3, {
       1: [{ type: 'buy', firmId: 'terra', shares: 20 }],
       2: [{ type: 'sell', firmId: 'terra', shares: 8 }],
     });
     const quote = later.valuationHistory[1].terra.price;
     const got = later.decisions.find((d) => d.investorId === 'player' && d.turn === 2)!.amount!;
-    expect(tradingCost(later, 'player', 2)).toBe(sellProceeds(quote, 12) - sellProceeds(quote, 20) + got);
+    expect(tradingCost(later, 'player', 2)).toBe(sellProceeds(CLASSIC.market, quote, 12) - sellProceeds(CLASSIC.market, quote, 20) + got);
   });
 });
 

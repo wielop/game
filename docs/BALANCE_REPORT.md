@@ -1,6 +1,12 @@
-# Raport balansu — konfiguracja 0.1.0, scenariusz „Kryzys energetyczny”
+# Raport balansu — konfiguracja 0.1.0 (historyczny punkt odniesienia)
 
-Odtworzenie: `npm run sim:balance` (100 seedów na strategię, ok. 90–110 s, wynik w `reports/balance.md`).
+> Aktualny balans i porównania: `BALANCE_01.md`. Od 0.1.1 nowe gry używają konfiguracji `bal01`.
+>
+> **Korekta (BAL-01):** teza „w 1000 gier nikt nie stracił” dotyczyła wyłącznie ówczesnych dziesięciu strategii.
+> Dodane później złe strategie tracą także w 0.1.0: „zły moment” −21% w 100% gier, „pogoń za wzrostem” strata
+> w 66% gier, „wszystko w jedną spółkę” strata w 42% gier.
+
+Surowe wyniki: `docs/balance/baseline-0.1.0.md`. Odtworzenie: tag `v0.1.0`, albo `npm run sim:balance -- --configs 0.1.0`.
 Każda strategia gracza gra przeciw trzem rywalom AI, widzi tylko publiczne informacje i ma 3 działania na tydzień.
 Start: 250 tys. $. Wynik: majątek realizowalny po 12 tygodniach.
 

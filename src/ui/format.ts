@@ -1,6 +1,6 @@
 import { toUnits } from '../engine/resources';
 import type { InvestorId, NewsKind, Order, SectorId } from '../engine/types';
-import { BALANCE } from '../engine/config/balance';
+import { FIRMS, SECTOR_NAMES } from '../engine/config/world';
 import { INVESTOR_NAMES } from '../engine/intelligence';
 
 const number = (digits: number) =>
@@ -41,9 +41,8 @@ export const INVESTOR_COLORS: Record<InvestorId, string> = {
 export const investorName = (id: string): string =>
   INVESTOR_NAMES[id as InvestorId] ?? (id === 'marketFund' ? 'Fundusz rynku' : id);
 
-export const sectorName = (id: SectorId): string => BALANCE.sectors[id].name;
-export const firmName = (id: string): string => BALANCE.firms.find((f) => f.id === id)?.name ?? id;
-export const firmSector = (id: string): SectorId => BALANCE.firms.find((f) => f.id === id)!.sector;
+export const sectorName = (id: SectorId): string => SECTOR_NAMES[id];
+export const firmName = (id: string): string => FIRMS.find((f) => f.id === id)?.name ?? id;
 
 export const NEWS_LABELS: Record<NewsKind, string> = {
   fact: 'Fakt',
@@ -58,10 +57,18 @@ export const DIVIDEND_LABELS = {
   maximize: 'Maksimum: cała nadwyżka',
 } as const;
 
+export const MAINTENANCE_LABELS = {
+  none: 'Wstrzymana',
+  reduced: 'Ograniczona: połowa zużycia',
+  standard: 'Standardowa: utrzymuje stan',
+  intensive: 'Wzmożona: odrabia zaległości',
+} as const;
+
 export function orderLabel(order: Order): string {
   if (order.type === 'policy') {
     const dividend = { retain: 'bez dywidend', standard: 'dywidendy standard', maximize: 'dywidendy maks.' }[order.dividend];
-    return `Zarząd ${firmName(order.firmId)}: produkcja ${order.outputLimitPct}%, ${dividend}`;
+    const upkeep = { none: ', bez konserwacji', reduced: ', konserwacja ogr.', standard: '', intensive: ', konserwacja wzm.' }[order.maintenance];
+    return `Zarząd ${firmName(order.firmId)}: produkcja ${order.outputLimitPct}%, ${dividend}${upkeep}`;
   }
   return `${order.type === 'buy' ? 'Kup' : 'Sprzedaj'} ${order.shares} ud. ${firmName(order.firmId)}`;
 }

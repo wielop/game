@@ -1,5 +1,5 @@
 /** Final (non-industrial) demand. Industrial demand is derived from recipes. */
-import { BALANCE } from './config/balance';
+import type { Balance } from './config/balance';
 import type { ScenarioConfig } from './config/scenarios';
 import { pow } from './math';
 import { rngFor } from './random';
@@ -11,9 +11,14 @@ export interface FinalDemand {
   external: Partial<BySector<Qty>>;
 }
 
-export function elasticityMultiplier(price: Cents, basePrice: Cents, elasticity: number): number {
+export function elasticityMultiplier(
+  bounds: Pick<Balance['elasticity'], 'minMultiplier' | 'maxMultiplier'>,
+  price: Cents,
+  basePrice: Cents,
+  elasticity: number,
+): number {
   if (elasticity === 0) return 1;
-  const { minMultiplier, maxMultiplier } = BALANCE.elasticity;
+  const { minMultiplier, maxMultiplier } = bounds;
   return clamp(pow(price / basePrice, -elasticity), minMultiplier, maxMultiplier);
 }
 
@@ -22,6 +27,7 @@ export function elasticityMultiplier(price: Cents, basePrice: Cents, elasticity:
  * seeded variation of a future week.
  */
 export function finalDemand(
+  balance: Balance,
   prices: BySector<Cents>,
   scenario: Pick<ScenarioConfig, 'elasticityEnabled' | 'demandNoise'>,
   noise?: { seed: string; turn: number },
@@ -29,12 +35,18 @@ export function finalDemand(
   const result: FinalDemand = { households: {}, external: {} };
   for (const buyer of ['households', 'external'] as const) {
     for (const sector of SECTOR_IDS) {
-      const units = BALANCE.finalDemand[buyer][sector];
+      const units = balance.finalDemand[buyer][sector];
       if (!units) continue;
-      const elasticity = scenario.elasticityEnabled ? (BALANCE.elasticity[buyer][sector] ?? 0) : 0;
-      let multiplier = elasticityMultiplier(prices[sector], BALANCE.sectors[sector].basePrice, elasticity);
-      if (noise && scenario.demandNoise > 0) {
-        multiplier *= noiseMultiplier(noise.seed, noise.turn, buyer, sector, scenario.demandNoise);
+      const elasticity = scenario.elasticityEnabled ? (balance.elasticity[buyer][sector] ?? 0) : 0;
+      let multiplier = elasticityMultiplier(
+        balance.elasticity,
+        prices[sector],
+        balance.sectors[sector].basePrice,
+        elasticity,
+      );
+      const amplitude = scenario.demandNoise * balance.demandNoiseScale;
+      if (noise && amplitude > 0) {
+        multiplier *= noiseMultiplier(noise.seed, noise.turn, buyer, sector, amplitude);
       }
       result[buyer][sector] = toQty(units * multiplier);
     }

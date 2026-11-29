@@ -1,7 +1,7 @@
 /**
  * Firm accounting (accrual basis).
  *
- *   EBITDA     = revenue - inputCost - wages - waste - fixed costs
+ *   EBITDA     = revenue - inputCost - wages - waste - fixed - storage - maintenance
  *   Net income = EBITDA - depreciation
  *   Equity     = cash + inventory at cost + PPE - arrears
  *   Change in equity = net income - dividends        (checked by invariants)
@@ -9,24 +9,17 @@
  * Cost of unsold output is capitalised into inventory, so `inputCost` and `wages`
  * of a week with unsold goods cover only what was actually sold.
  */
-import { BALANCE, firmConfig } from './config/balance';
-import type { FirmPlan, GoodsFlow, Solution } from './production';
+import type { Balance } from './config/balance';
+import { firmConfig } from './config/world';
+import type { FirmPlan, GoodsFlow } from './production';
 import { sum } from './resources';
 import {
   SECTOR_IDS,
   type BySector,
   type Cents,
-  type FirmId,
   type FirmState,
   type Stock,
 } from './types';
-
-export function openingPpe(firmId: FirmId): Cents {
-  const config = firmConfig(firmId);
-  return Math.round(
-    BALANCE.accounting.ppeMultiple * config.capacity * BALANCE.sectors[config.sector].basePrice,
-  );
-}
 
 export function inventoryValue(inventory: FirmState['inventory']): Cents {
   return sum(Object.values(inventory).map((s: Stock) => s.cost));
@@ -43,6 +36,8 @@ export interface FirmResult {
   wages: Cents;
   waste: Cents;
   fixedCosts: Cents;
+  storageCost: Cents;
+  /** Operating result before maintenance, which is decided after sales. */
   ebitda: Cents;
   inventory: FirmState['inventory'];
 }
@@ -64,6 +59,7 @@ function takeStock(inventory: FirmState['inventory'], key: keyof BySector<unknow
 }
 
 export function firmResult(
+  balance: Balance,
   firm: FirmState,
   plan: FirmPlan,
   flows: GoodsFlow[],
@@ -103,7 +99,7 @@ export function firmResult(
   const unsoldCost = unsold > 0 ? Math.floor((productionCost * unsold) / plan.output) : 0;
   const unsoldWages = productionCost > 0 ? Math.round((plan.wages * unsoldCost) / productionCost) : 0;
   if (unsoldCost > 0 || unsold > 0) {
-    if (storageEnabled && BALANCE.sectors[sectorId].storable) {
+    if (storageEnabled && balance.sectors[sectorId].storable) {
       addStock(inventory, sectorId, unsold, unsoldCost);
     } else {
       waste += unsoldCost;
@@ -112,6 +108,7 @@ export function firmResult(
   const wages = plan.wages - unsoldWages;
   const inputCost = consumedCost - (unsoldCost - unsoldWages) + stockCost;
   const fixedCosts = plan.fixedPaid + plan.fixedUnpaid;
+  const storageCost = plan.storagePaid + plan.storageUnpaid;
 
   return {
     revenue,
@@ -120,19 +117,9 @@ export function firmResult(
     wages,
     waste,
     fixedCosts,
-    ebitda: revenue - inputCost - wages - waste - fixedCosts,
+    storageCost,
+    ebitda: revenue - inputCost - wages - waste - fixedCosts - storageCost,
     inventory,
   };
 }
 
-export function solutionResults(
-  firms: FirmState[],
-  solution: Solution,
-  storageEnabled: boolean,
-): Record<FirmId, FirmResult> {
-  const result: Record<FirmId, FirmResult> = {};
-  for (const firm of firms) {
-    result[firm.id] = firmResult(firm, solution.firms[firm.id], solution.flows, storageEnabled);
-  }
-  return result;
-}

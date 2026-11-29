@@ -3,11 +3,14 @@
  * analysis tool. It runs the real economic rules forward under an ASSUMED
  * capacity shock, without demand noise and without anyone's future orders.
  */
-import { BALANCE, firmConfig } from './config/balance';
+import { getBalance } from './config/versions';
+import { FIRMS, firmConfig } from './config/world';
 import { firmResult } from './companies';
 import { finalDemand } from './demand';
-import { dividendPerShare } from './dividends';
-import { marketPressure, nextQuote } from './market';
+import { cashReserve, dividendPerShare, upkeepBudget } from './dividends';
+import { depreciationOf, firmLevy } from './circulation';
+import { autonomousLevel, capacityFactor, FULL_CONDITION, maintenanceStep, replacementValue } from './maintenance';
+import { marketPressure, nextQuote, safetyStock } from './market';
 import { solveProduction, type SectorFlow } from './production';
 import { toQty } from './resources';
 import { buildSnapshot } from './snapshot';
@@ -56,13 +59,14 @@ export interface ForecastOptions {
 }
 
 export function forecast(view: PublicView, options: ForecastOptions): Forecast {
-  const firms: FirmState[] = BALANCE.firms.map(({ id }) => {
+  const balance = getBalance(view.balanceVersion);
+  const firms: FirmState[] = FIRMS.map(({ id }) => {
     const firm = view.firms[id];
     return {
       ...firm,
       policy: options.policies?.[id] ?? firm.policy,
       inventory: { ...firm.inventory },
-      ebitdaHistory: firm.ebitdaHistory.slice(-BALANCE.valuation.ebitdaWindow),
+      ebitdaHistory: firm.ebitdaHistory.slice(-balance.valuation.ebitdaWindow),
     };
   });
   const accounts = { ...view.accounts };
@@ -74,11 +78,17 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
     series[f.id] = { ebitda: [], output: [] };
   }
   const sectors: Forecast['sectors'] = [];
+  const last = view.sectorReports[view.sectorReports.length - 1];
+  let expected: Partial<BySector<Qty>> | undefined = last
+    ? (Object.fromEntries(SECTOR_IDS.map((s) => [s, last[s].desired])) as BySector<Qty>)
+    : undefined;
 
   for (let week = 0; week < options.horizon; week++) {
     const capacity: Record<FirmId, Qty> = {};
     for (const firm of firms) {
       let units = toQty(firmConfig(firm.id).capacity);
+      const factor = capacityFactor(balance, firm.condition);
+      if (factor < FULL_CONDITION) units = Math.floor((units * factor) / FULL_CONDITION);
       for (const shock of options.shocks ?? []) {
         if (shock.firmId === firm.id && week >= shock.startIn && week < shock.startIn + shock.duration) {
           units = Math.round(units * (1 - shock.capacityLoss));
@@ -88,11 +98,13 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
     }
     const solution = solveProduction(
       buildSnapshot({
+        balance,
+        expected,
         firms,
         accounts,
         prices,
         capacity,
-        demand: finalDemand(prices, { elasticityEnabled: view.rules.elasticityEnabled, demandNoise: 0 }),
+        demand: finalDemand(balance, prices, { elasticityEnabled: view.rules.elasticityEnabled, demandNoise: 0 }),
         storageEnabled: view.rules.storageEnabled,
       }),
     );
@@ -102,39 +114,61 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
     }
     for (const firm of firms) {
       const plan = solution.firms[firm.id];
-      const result = firmResult(firm, plan, solution.flows, view.rules.storageEnabled);
-      const outgoing = plan.wages + plan.fixedPaid + plan.arrearsPaid;
-      accounts[firm.id] -= outgoing;
+      const result = firmResult(balance, firm, plan, solution.flows, view.rules.storageEnabled);
+      const upkeepAndRent = plan.fixedPaid + plan.arrearsPaid + plan.storagePaid;
+      accounts[firm.id] -= plan.wages + upkeepAndRent;
       accounts.households += plan.wages;
-      accounts.external += plan.fixedPaid + plan.arrearsPaid;
+      accounts.external += upkeepAndRent;
       firm.inventory = result.inventory;
-      firm.arrears += plan.fixedUnpaid - plan.arrearsPaid;
-      firm.ppe -= Math.round(firm.ppe * BALANCE.accounting.depreciationRate);
-      firm.ebitdaHistory = [...firm.ebitdaHistory, result.ebitda].slice(-BALANCE.valuation.ebitdaWindow);
-      series[firm.id].ebitda.push(result.ebitda);
+      firm.arrears += plan.fixedUnpaid + plan.storageUnpaid - plan.arrearsPaid;
+      const level = firm.controller
+        ? firm.policy.maintenance
+        : autonomousLevel(balance, firm.condition, accounts[firm.id], cashReserve(balance, firm.id, prices));
+      const upkeep = maintenanceStep(
+        balance,
+        firm.id,
+        firm.condition,
+        plan.output,
+        level,
+        upkeepBudget(balance, firm.id, accounts[firm.id], capacity[firm.id], prices),
+      );
+      accounts[firm.id] -= upkeep.spend;
+      accounts.external += upkeep.spend;
+      firm.condition = upkeep.condition;
+      firm.ppe -= depreciationOf(balance, firm.ppe, replacementValue(balance, firm.id));
+      firm.ebitdaHistory = [...firm.ebitdaHistory, result.ebitda - upkeep.required].slice(
+        -balance.valuation.ebitdaWindow,
+      );
+      series[firm.id].ebitda.push(result.ebitda - upkeep.spend);
       series[firm.id].output.push(plan.output);
       if (view.rules.dividendsEnabled) {
         const policy = firm.controller ? firm.policy.dividend : 'standard';
-        const perShare = dividendPerShare(firm.id, accounts[firm.id], firm.arrears, prices, policy);
+        const perShare = dividendPerShare(balance, firm.id, accounts[firm.id], firm.arrears, prices, policy);
         dividends[firm.id] += perShare;
-        accounts[firm.id] -= perShare * BALANCE.market.sharesPerFirm;
+        accounts[firm.id] -= perShare * balance.market.sharesPerFirm;
       }
+    }
+    for (const firm of firms) {
+      const levy = firmLevy(balance, accounts[firm.id], cashReserve(balance, firm.id, prices));
+      accounts[firm.id] -= levy;
+      accounts.external += levy;
     }
     const next = {} as BySector<Cents>;
     const report = {} as Forecast['sectors'][number];
     for (const s of SECTOR_IDS) {
       const flow = solution.sectors[s];
-      next[s] = nextQuote(prices[s], BALANCE.sectors[s].basePrice, marketPressure(flow));
+      next[s] = nextQuote(balance.pricing, prices[s], balance.sectors[s].basePrice, marketPressure(balance.pricing, flow, safetyStock(balance, s)));
       report[s] = { ...flow, price: prices[s], nextPrice: next[s] };
     }
     sectors.push(report);
     prices = next;
+    expected = Object.fromEntries(SECTOR_IDS.map((s) => [s, solution.sectors[s].desired])) as BySector<Qty>;
   }
 
   const current = view.valuationHistory[view.valuationHistory.length - 1];
   const result: Record<FirmId, FirmForecast> = {};
   for (const firm of firms) {
-    const price = valueFirm(firm, accounts[firm.id]).price;
+    const price = valueFirm(balance, firm, accounts[firm.id]).price;
     const base = current[firm.id].price;
     result[firm.id] = {
       ...series[firm.id],

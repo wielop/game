@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { BALANCE } from '../../engine/config/balance';
 import { isShortage } from '../../engine/intelligence';
 import { SECTOR_IDS, type NewsKind } from '../../engine/types';
 import { LineChart } from '../components/Charts';
@@ -8,8 +7,10 @@ import { useUi } from '../context';
 import { NEWS_LABELS, percent, SECTOR_COLORS, sectorName } from '../format';
 
 export function Intelligence() {
-  const { game } = useUi();
+  const { game, rules } = useUi();
   const [kind, setKind] = useState<NewsKind | 'all'>('all');
+  const [limit, setLimit] = useState(25);
+  const weeks = game.sectorReports.slice(-12);
   const kinds: NewsKind[] = ['fact', 'forecast', 'warning'];
   const news = game.news
     .filter((n) => n.turn <= game.turn && (kind === 'all' || n.kind === kind))
@@ -20,13 +21,13 @@ export function Intelligence() {
       <Panel title="Ceny towarów">
         <LineChart
           title="Cena względem bazowej (100% = start)"
-          labels={game.priceHistory.map((_, i) => (i === 0 ? 'start' : `po t${i}`))}
+          labels={game.priceHistory.map((_, i) => (game.historyStart + i === 0 ? 'start' : `po t${game.historyStart + i}`))}
           format={(v) => percent(v)}
           series={SECTOR_IDS.map((s) => ({
             id: s,
             name: sectorName(s),
             color: SECTOR_COLORS[s],
-            values: game.priceHistory.map((p) => p[s] / BALANCE.sectors[s].basePrice),
+            values: game.priceHistory.map((p) => p[s] / rules.sectors[s].basePrice),
           }))}
         />
         <p className="muted">
@@ -35,15 +36,15 @@ export function Intelligence() {
         </p>
       </Panel>
       {game.sectorReports.length > 0 && (
-        <Panel title="Niedobory: dostawy jako część zamówień">
+        <Panel title={`Niedobory: dostawy jako część zamówień${game.sectorReports.length > 12 ? ' (ostatnie 12 tygodni)' : ''}`}>
           <div className="scroll">
             <table className="heat">
-              <thead><tr><th>Sektor</th>{game.sectorReports.map((w) => <th key={w.energy.turn}>t{w.energy.turn}</th>)}</tr></thead>
+              <thead><tr><th>Sektor</th>{weeks.map((w) => <th key={w.energy.turn}>t{w.energy.turn}</th>)}</tr></thead>
               <tbody>
                 {SECTOR_IDS.map((s) => (
                   <tr key={s}>
                     <td>{sectorName(s)}</td>
-                    {game.sectorReports.map((w) => {
+                    {weeks.map((w) => {
                       const r = w[s];
                       const short = isShortage(r.desired, r.delivered);
                       return (
@@ -77,7 +78,8 @@ export function Intelligence() {
         }
       >
         <p className="muted"><b>Fakt</b> już się wydarzył. <b>Prognoza</b> i <b>ostrzeżenie</b> mogą się nie sprawdzić.</p>
-        <NewsList items={news} showWeek />
+        <NewsList items={news.slice(0, limit)} showWeek />
+        {news.length > limit && <button type="button" onClick={() => setLimit(limit + 50)}>Pokaż starsze ({news.length - limit})</button>}
       </Panel>
     </div>
   );

@@ -1,6 +1,7 @@
 # Model ekonomiczny
 
-Parametry: `src/engine/config/balance.ts` (wersja 0.1.0), scenariusze: `config/scenarios.ts`.
+Parametry: wersjonowane konfiguracje w `src/engine/config/` (`balance.ts` — typ i `0.1.0`, `versions.ts` —
+rejestr i wersja domyślna), scenariusze: `config/scenarios.ts`. Gra zapamiętuje wersję, z którą ją zaczęto.
 
 ## Kolejność tygodnia (`engine/turn.ts`)
 
@@ -10,7 +11,7 @@ Parametry: `src/engine/config/balance.ts` (wersja 0.1.0), scenariusze: `config/s
 4. Giełda: wszystkie sprzedaże, potem wszystkie zakupy, po kursie z poprzedniego zamknięcia.
 5. Wydarzenia ustalają moce. Plan popytu (od końca łańcucha), potem dostawy i produkcja (od energii).
    Płatności: zaległości, koszty stałe, towary, płace.
-6. Księgi spółek: wynik, zapasy, amortyzacja.
+6. Księgi spółek: wynik, zapasy; zużycie infrastruktury i płatność za konserwację; amortyzacja.
 7. Dywidendy.
 8. Nowe ceny towarów, wyceny, kontrola, raporty, wiadomości, ranking.
 9. Niezmienniki. Jakikolwiek błąd unieważnia cały tydzień.
@@ -52,6 +53,47 @@ kapitał       = gotówka + zapasy po koszcie + majątek − zaległości
 Δ kapitału    = wynik netto − dywidendy          (sprawdzane co tydzień dla każdej spółki)
 ```
 
+## Konserwacja i stan techniczny (gdy konfiguracja ją włącza)
+
+Trzy osobne rzeczy, każda liczona raz:
+
+| | Co to jest | Pieniądze | Wynik | Wycena |
+|---|---|---|---|---|
+| Amortyzacja | księgowy spadek majątku | brak | wynik netto | nie (próg liczony od wartości odtworzeniowej) |
+| Zużycie | fizyczna utrata stanu | brak | brak | zaległa naprawa odejmowana raz |
+| Konserwacja | płatność przywracająca stan | spółka → rynek zewnętrzny | koszt w EBITDA | w zysku do wyceny koszt **wymagany**, nie wydany |
+
+```
+zużycie     = starzenie + praca × produkcja / moce nominalne            (stan w ppm, 100% = nowy)
+koszt       = punkty stanu × costFactor × sectorCost × wartość odtworzeniowa
+wydatek     = min(koszt (poziom × zużycie, nie ponad 100%), gotówka)    (nigdy nie tworzy długu)
+moce        = nominalne × clamp(1 − capacityPenalty × max(0, próg − stan), min, 1)
+EBITDA do wyceny = EBITDA − (wymagana konserwacja zamiast wydanej)
+```
+
+Poziomy: wstrzymana 0, ograniczona 0,5, standardowa 1, wzmożona 1,5 zużycia. Zarząd autonomiczny: standard,
+wzmożona poniżej progu `intensiveBelow`, ograniczona przy braku gotówki. Zaniedbanie zostawia gotówkę w spółce,
+ale o tyle samo rośnie zaległa naprawa, więc **nie da się nim napompować wyceny** (test `neglect`).
+Fundament pod awarie (DOM-01): stan techniczny każdej spółki jest zapisywany co tydzień.
+
+## Reguły kariery (`bal01`)
+
+- **Gotówka obrotowa:** zaległości, koszty stałe, magazyn i konserwacja płacone są tylko z gotówki ponad tydzień
+  kosztów produkcji przy dostępnych mocach. Niewypłacalna spółka nadal może pracować i spłacać dług.
+- **Amortyzacja** zatrzymuje się na 40% wartości odtworzeniowej.
+- **Obieg pieniądza** (po dywidendach, przelewy `circulation` na rynek zewnętrzny): gospodarstwa — wszystko ponad
+  750 tys.; fundusz — wszystko ponad 3 mln; inwestorzy — 5% nadwyżki ponad 1 mln tygodniowo; spółki — 5% nadwyżki
+  ponad 5 rezerw gotówki. Dla spółki to koszt w wyniku netto (nie w EBITDA).
+- **Giełda przy małej gotówce funduszu:** sprzedaż większa niż gotówka funduszu jest odrzucana lub dzielona.
+- **Historia:** kariera trzyma 52 tygodnie szczegółów; starsze transakcje są zsumowane w saldach kontrolnych, a
+  wyniki życiowe inwestorów w `totals`. Odcięcie historii nie zmienia przebiegu gry (test).
+
+## Produkcja na zapas (opcja, domyślnie wyłączona)
+
+Producenci rudy, stali i żywności planują `zamówienia z poprzedniego tygodnia × (1 + bufor)`. Niesprzedane
+trafia do zapasu z tygodniowym kosztem składowania (płatność na rynek zewnętrzny). Dyskonto cenowe zaczyna się
+dopiero powyżej `popyt × (1 + bufor)`. Wynik eksperymentów: `BALANCE_01.md`.
+
 ## Wycena
 
 ```
@@ -76,7 +118,8 @@ Gotówka obrotowa jest liczona raz (w „gotówce”); EV nie zawiera osobnej ko
 
 ## Pieniądz
 
-Zamknięta pula 19,03 mln $ na 22 kontach (w M1 sektor publiczny i dwie instytucje finansowe są nieaktywne).
+Zamknięta pula 19,03 mln $ na 22 kontach (sektor publiczny i dwie instytucje finansowe są jeszcze nieaktywne).
+Konserwacja i magazynowanie trafiają na rynek zewnętrzny.
 Płace → gospodarstwa; koszty stałe → rynek zewnętrzny; rynek zewnętrzny płaci za budownictwo i stal.
 Każdy ruch to transakcja: płatnik, odbiorca, kwota, powód, referencja, tydzień, numer.
 

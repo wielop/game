@@ -2,21 +2,23 @@
  * Score = realizable wealth: cash plus what the market would pay today for every
  * holding sold as a single block. Paper wealth is shown separately.
  */
-import { BALANCE } from './config/balance';
+import { getBalance } from './config/versions';
+import { FIRMS } from './config/world';
 import { holding, sellProceeds } from './exchange';
 import { INVESTOR_IDS, type GameState, type InvestorId, type WealthEntry, type WealthSnapshot } from './types';
 
-type ScoringState = Pick<GameState, 'accounts' | 'shares' | 'valuationHistory'>;
+type ScoringState = Pick<GameState, 'accounts' | 'shares' | 'valuationHistory' | 'balanceVersion'>;
 
 export function investorWealth(state: ScoringState, investorId: InvestorId): WealthEntry {
+  const { market } = getBalance(state.balanceVersion);
   const quotes = state.valuationHistory[state.valuationHistory.length - 1];
   const cash = state.accounts[investorId] ?? 0;
   let realizable = cash;
   let paper = cash;
-  for (const firm of BALANCE.firms) {
+  for (const firm of FIRMS) {
     const shares = holding(state, firm.id, investorId);
     if (shares === 0) continue;
-    realizable += sellProceeds(quotes[firm.id].price, shares);
+    realizable += sellProceeds(market, quotes[firm.id].price, shares);
     paper += quotes[firm.id].price * shares;
   }
   return { cash, realizable, paper };

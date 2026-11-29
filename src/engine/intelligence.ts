@@ -2,7 +2,9 @@
  * Information derived from what actually happened: causal chains behind
  * shortages and the weekly news. Nothing here looks into the future.
  */
-import { BALANCE, firmConfig } from './config/balance';
+import { CLASSIC, type Balance } from './config/balance';
+import { FIRMS, firmConfig, PRODUCTION_ORDER, SECTOR_NAMES } from './config/world';
+import { FULL_CONDITION } from './maintenance';
 import type { CapacityEvent } from './config/scenarios';
 import type { Solution } from './production';
 import {
@@ -34,8 +36,9 @@ export const INVESTOR_NAMES: Record<InvestorId, string> = {
   crowe: 'Victor Crowe',
 };
 
+/** Rounding noise below 0.001 unit is not a shortage (same in every balance). */
 export function isShortage(desired: number, delivered: number): boolean {
-  return desired - delivered > BALANCE.pricing.tolerance;
+  return desired - delivered > CLASSIC.pricing.tolerance;
 }
 
 /**
@@ -46,14 +49,15 @@ export function explainShortages(
   solution: Solution,
   events: CapacityEvent[],
   firms: GameState['firms'],
+  capacityByWear: Record<FirmId, boolean> = {},
 ): Record<SectorId, { causes: string[]; chain: string[] }> {
   const result = {} as Record<SectorId, { causes: string[]; chain: string[] }>;
-  for (const sector of BALANCE.productionOrder) {
+  for (const sector of PRODUCTION_ORDER) {
     const flow = solution.sectors[sector];
     const causes = new Set<string>();
     let chain: string[] = [];
     if (isShortage(flow.desired, flow.delivered)) {
-      const producers = BALANCE.firms.filter((f) => f.sector === sector);
+      const producers = FIRMS.filter((f) => f.sector === sector);
       const direct = events.filter(
         (e) =>
           producers.some((p) => p.id === e.firmId) && solution.firms[e.firmId].limiting === 'capacity',
@@ -61,9 +65,15 @@ export function explainShortages(
       const limited = producers.filter(
         (p) => firms[p.id].policy.outputLimitPct < 100 && solution.firms[p.id].limiting === 'capacity',
       );
+      const worn = producers.filter(
+        (p) => capacityByWear[p.id] && solution.firms[p.id].limiting === 'capacity',
+      );
       if (direct.length > 0) {
         direct.forEach((e) => causes.add(e.id));
         chain = [...direct.map((e) => e.name)];
+      } else if (worn.length > 0) {
+        worn.forEach((p) => causes.add(`wear-${p.id}`));
+        chain = [`Zużyta infrastruktura: ${worn.map((p) => p.name).join(', ')}`];
       } else if (limited.length > 0) {
         limited.forEach((p) => causes.add(`policy-${p.id}`));
         chain = [`Właściciel ogranicza produkcję: ${limited.map((p) => p.name).join(', ')}`];
@@ -101,7 +111,7 @@ export function marketNews(
   const shortages = SECTOR_IDS.filter((s) => isShortage(reports[s].desired, reports[s].delivered));
   if (shortages.length > 0) {
     const fill = shortages
-      .map((s) => `${BALANCE.sectors[s].name} ${percent(reports[s].delivered / reports[s].desired)}`)
+      .map((s) => `${SECTOR_NAMES[s]} ${percent(reports[s].delivered / reports[s].desired)}`)
       .join(' · ');
     // The chain starts with the root cause; show each root once with the sectors it reached.
     const roots = new Map<string, SectorId[]>();
@@ -121,7 +131,7 @@ export function marketNews(
         `Źródło: ${[...roots.keys()].join('; ')}.`,
         `Najdłuższy łańcuch skutków: ${longest.join(' → ')}.`,
       ].join('\n'),
-      firmIds: BALANCE.firms.filter((f) => shortages.includes(f.sector)).map((f) => f.id),
+      firmIds: FIRMS.filter((f) => shortages.includes(f.sector)).map((f) => f.id),
       causeId: shortages.flatMap((s) => reports[s].causes)[0],
       importance: 2,
     });
@@ -144,7 +154,7 @@ export function marketNews(
             : m.change < 0
               ? 'dostawy wróciły do poziomu popytu, cena schodzi do kosztowej bazy'
               : 'cena wraca do poziomu bazowego';
-          return `${BALANCE.sectors[m.s].name}: ${m.change > 0 ? '+' : ''}${(m.change * 100).toFixed(1).replace('.', ',')}% — ${why}.`;
+          return `${SECTOR_NAMES[m.s]}: ${m.change > 0 ? '+' : ''}${(m.change * 100).toFixed(1).replace('.', ',')}% — ${why}.`;
         })
         .join('\n'),
       firmIds: [],
@@ -182,10 +192,12 @@ export function controlNews(
 }
 
 export function policyNews(
+  balance: Balance,
   turn: number,
   decisions: { investorId: InvestorId; order: Order }[],
 ): NewsItem[] {
   const dividends = { retain: 'brak dywidend', standard: 'standardowe dywidendy', maximize: 'maksymalne dywidendy' };
+  const upkeep = { none: 'bez konserwacji', reduced: 'konserwacja ograniczona', standard: 'konserwacja standardowa', intensive: 'konserwacja wzmożona' };
   return decisions.flatMap(({ investorId, order }) => {
     if (order.type !== 'policy') return [];
     const name = firmConfig(order.firmId).name;
@@ -196,7 +208,7 @@ export function policyNews(
         turn: turn + 1,
         kind: 'fact' as const,
         category: 'company' as const,
-        title: `${name}: limit produkcji ${order.outputLimitPct}%, ${dividends[order.dividend]}`,
+        title: `${name}: limit produkcji ${order.outputLimitPct}%, ${dividends[order.dividend]}${balance.maintenance.enabled ? `, ${upkeep[order.maintenance]}` : ''}`,
         body: `${who}. Polityka obowiązuje od tygodnia ${turn}.${order.outputLimitPct < 100 ? ' Mniejsza produkcja może wywołać niedobory u odbiorców.' : ''}`,
         firmIds: [order.firmId],
         causeId: `policy-${order.firmId}`,
@@ -204,6 +216,28 @@ export function policyNews(
       },
     ];
   });
+}
+
+/** Published once, when a firm's condition first starts to cost it capacity. */
+export function wearNews(
+  balance: Balance,
+  turn: number,
+  changes: { firmId: FirmId; before: number; after: number }[],
+): NewsItem[] {
+  const threshold = balance.maintenance.fullPerformance * FULL_CONDITION;
+  return changes
+    .filter((c) => balance.maintenance.enabled && c.before >= threshold && c.after < threshold)
+    .map((c) => ({
+      id: `wear-${turn}-${c.firmId}`,
+      turn: turn + 1,
+      kind: 'warning' as const,
+      category: 'company' as const,
+      title: `${firmConfig(c.firmId).name}: zużyta infrastruktura ogranicza moce`,
+      body: `Stan techniczny spadł poniżej ${Math.round(balance.maintenance.fullPerformance * 100)}%. Bez konserwacji moce będą dalej maleć.`,
+      firmIds: [c.firmId],
+      causeId: `wear-${c.firmId}`,
+      importance: 2 as const,
+    }));
 }
 
 export function arrearsNews(turn: number, firms: GameState['firms']): NewsItem[] {
@@ -214,8 +248,8 @@ export function arrearsNews(turn: number, firms: GameState['firms']): NewsItem[]
       turn: turn + 1,
       kind: 'warning',
       category: 'company',
-      title: `${firmConfig(f.id).name} zalega z kosztami stałymi`,
-      body: 'Spółka straciła płynność: nie opłaciła w pełni kosztów stałych. Dywidendy są wstrzymane do spłaty zaległości.',
+      title: `${firmConfig(f.id).name} zalega z płatnościami`,
+      body: 'Spółka straciła płynność: nie opłaciła w pełni bieżących kosztów. Dywidendy są wstrzymane do spłaty zaległości.',
       firmIds: [f.id],
       importance: 2,
     }));

@@ -7,12 +7,14 @@ import type { GameState, InvestorId } from './types';
 
 export type PublicRules = Pick<
   ScenarioConfig,
-  'turns' | 'investors' | 'elasticityEnabled' | 'storageEnabled' | 'dividendsEnabled'
->;
+  'investors' | 'elasticityEnabled' | 'storageEnabled' | 'dividendsEnabled'
+> & { turns: number | null };
+
 
 export type PublicView = Readonly<
   Pick<
     GameState,
+    | 'balanceVersion'
     | 'turn'
     | 'accounts'
     | 'shares'
@@ -31,6 +33,7 @@ export type PublicView = Readonly<
 export function publicView(state: GameState): PublicView {
   const scenario = scenarioConfig(state.scenarioId);
   return {
+    balanceVersion: state.balanceVersion,
     turn: state.turn,
     accounts: state.accounts,
     shares: state.shares,
@@ -44,7 +47,7 @@ export function publicView(state: GameState): PublicView {
     decisions: state.decisions,
     wealthHistory: state.wealthHistory,
     rules: {
-      turns: scenario.turns,
+      turns: state.turns,
       investors: scenario.investors,
       elasticityEnabled: scenario.elasticityEnabled,
       storageEnabled: scenario.storageEnabled,

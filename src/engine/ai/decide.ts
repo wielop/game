@@ -4,7 +4,11 @@
  * every component normalised to roughly [-1, 1] and weighted per personality.
  * Orders pass through the same validation as the player's.
  */
-import { BALANCE, firmConfig } from '../config/balance';
+import type { Balance } from '../config/balance';
+import { getBalance } from '../config/versions';
+import { FIRMS, firmConfig } from '../config/world';
+import { FULL_CONDITION } from '../maintenance';
+import { cashReserve } from '../dividends';
 import { buyCost, holding, sellProceeds } from '../exchange';
 import { forecast, type Forecast } from '../forecast';
 import { checkOrders } from '../orders';
@@ -18,6 +22,7 @@ import {
   type FirmId,
   type FirmPolicy,
   type InvestorId,
+  type MaintenanceLevel,
   type Order,
 } from '../types';
 import type { PublicView } from '../view';
@@ -49,10 +54,21 @@ export interface Assessment {
 const pct = (v: number) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(0)}%`;
 const share = (v: number) => `${Math.round(v * 100)}%`;
 
+/**
+ * All return thresholds are calibrated for the classic economy and stretched or
+ * shrunk with the typical return of the balance in use.
+ */
+const scaleOf = (balance: Balance): number => balance.ai.returnScale / 0.2;
+
+/** A career has no last week. */
+const weeksRemaining = (view: PublicView): number =>
+  view.rules.turns === null ? Number.MAX_SAFE_INTEGER : view.rules.turns - view.turn + 1;
+
 /** `judgement` supplies the personal estimation error; omitted = no error. */
 export function assess(view: PublicView, p: Personality, judgement?: (firmId: FirmId) => Rng): Assessment {
-  const weeksLeft = view.rules.turns - view.turn + 1;
-  const horizon = clamp(p.horizon, 1, weeksLeft);
+  const weeksLeft = weeksRemaining(view);
+  const balance = getBalance(view.balanceVersion);
+  const horizon = clamp(p.horizon + balance.ai.extraHorizon, 1, weeksLeft);
   const calm = forecast(view, { horizon });
   const known = beliefs(view.news, view.turn, p);
   const shocked: { belief: Belief; result: Forecast }[] = known.map((belief) => ({
@@ -60,7 +76,7 @@ export function assess(view: PublicView, p: Personality, judgement?: (firmId: Fi
     result: forecast(view, { horizon, shocks: [belief] }),
   }));
   const outlook: Record<FirmId, FirmOutlook> = {};
-  for (const { id } of BALANCE.firms) {
+  for (const { id } of FIRMS) {
     const base = calm.firms[id].totalReturn;
     let expected = base;
     let downside = 0;
@@ -77,12 +93,12 @@ export function assess(view: PublicView, p: Personality, judgement?: (firmId: Fi
         cause = belief;
       }
     }
-    const error = judgement ? p.forecastError * (2 * judgement(id)() - 1) : 0;
+    const error = judgement ? p.forecastError * scaleOf(balance) * (2 * judgement(id)() - 1) : 0;
     outlook[id] = {
       expected: expected + error,
       calm: base + error,
       downside,
-      cause: strongest > 0.02 ? cause : undefined,
+      cause: strongest > 0.02 * scaleOf(balance) ? cause : undefined,
     };
   }
   return { horizon, beliefs: known, outlook };
@@ -130,9 +146,11 @@ export function decide(
     lastSell: { ...previous.lastSell },
     mode: previous.mode,
   };
+  const balance = getBalance(view.balanceVersion);
+  const k = scaleOf(balance);
   const assessment = assess(view, p, (firmId) => rngFor(judgementSeed, view.turn, firmId));
   const { outlook, horizon } = assessment;
-  const weeksLeft = view.rules.turns - view.turn + 1;
+  const weeksLeft = weeksRemaining(view);
 
   const threatened = assessment.beliefs.some((b) => b.status === 'warning' && b.probability >= 0.35);
   const struck = assessment.beliefs.some((b) => b.status === 'active');
@@ -145,7 +163,7 @@ export function decide(
   const reserve = Math.round(wealth * reserveShare);
 
   const decisions: AiDecision[] = [];
-  const slots = () => BALANCE.rules.actionsPerTurn - decisions.length;
+  const slots = () => balance.rules.actionsPerTurn - decisions.length;
   const usedFirms = new Set<FirmId>();
 
   // Management of controlled companies.
@@ -159,27 +177,27 @@ export function decide(
   const sales: Candidate[] = [];
   const bestAlternative = Math.max(
     0,
-    ...BALANCE.firms.filter((f) => holding(view, f.id, 'marketFund') > 0).map((f) => outlook[f.id].expected),
+    ...FIRMS.filter((f) => holding(view, f.id, 'marketFund') > 0).map((f) => outlook[f.id].expected),
   );
   const cashShort = cash < wealth * 0.15;
-  for (const { id, name } of BALANCE.firms) {
+  for (const { id, name } of FIRMS) {
     const owned = holding(view, id, investorId);
     if (owned === 0) continue;
     const o = outlook[id];
     const recentlyBought = view.turn - (previous.lastBuy[id] ?? -99) <= 2;
     // Giving up a controlling stake needs a real threat.
-    const controlGuard = p.seeksControl && owned >= BALANCE.market.controlThreshold ? 0.4 : 0;
+    const controlGuard = p.seeksControl && owned >= balance.market.controlThreshold ? 0.4 : 0;
     for (const shares of [...new Set([owned, Math.ceil(owned / 2)])]) {
-      const proceeds = sellProceeds(quotes[id].price, shares);
+      const proceeds = sellProceeds(balance.market, quotes[id].price, shares);
       const cost = 1 - proceeds / Math.max(1, quotes[id].price * shares);
-      const risk = clamp(o.downside / 0.15, 0, 1);
+      const risk = clamp(o.downside / (0.15 * k), 0, 1);
       const liquidity = cash < reserve ? clamp((reserve - cash) / reserve, 0, 1) : 0;
-      const expectingLoss = o.expected < p.hurdle;
+      const expectingLoss = o.expected < p.hurdle * k;
       // Two separate motives: getting out of a loser, or freeing cash for a far better idea.
       const exit = expectingLoss
-        ? p.weights.ret * clamp((p.hurdle - o.expected) / 0.1, 0, 1) + p.weights.risk * risk
+        ? p.weights.ret * clamp((p.hurdle * k - o.expected) / (0.1 * k), 0, 1) + p.weights.risk * risk
         : 0;
-      const rotation = cashShort ? clamp((bestAlternative - o.expected - 0.25) / 0.3, 0, 1) : 0;
+      const rotation = cashShort ? clamp((bestAlternative - o.expected - 0.25 * k) / (0.3 * k), 0, 1) : 0;
       const score =
         Math.max(exit, rotation) +
         p.weights.liquidity * liquidity -
@@ -201,70 +219,81 @@ export function decide(
     }
   }
   let budget = cash;
+  // The market fund can only buy back what it can pay for.
+  let fundCash = view.accounts.marketFund;
   for (const sale of sales.sort((a, b) => b.score - a.score)) {
     if (slots() <= 0) break;
-    if (usedFirms.has(sale.order.firmId)) continue;
-    usedFirms.add(sale.order.firmId);
-    decisions.push({ order: sale.order, reason: sale.reason });
-    budget += sellProceeds(quotes[sale.order.firmId].price, sale.order.shares);
-    next.lastSell[sale.order.firmId] = view.turn;
+    const { firmId } = sale.order;
+    if (usedFirms.has(firmId)) continue;
+    let shares = sale.order.shares;
+    while (shares > 0 && sellProceeds(balance.market, quotes[firmId].price, shares) > fundCash) shares--;
+    if (shares === 0) continue;
+    usedFirms.add(firmId);
+    const proceeds = sellProceeds(balance.market, quotes[firmId].price, shares);
+    decisions.push({
+      order: { ...sale.order, shares },
+      reason: shares === sale.order.shares ? sale.reason : sale.reason.replace(/^Sprzedaje \d+/, `Sprzedaje ${shares}`),
+    });
+    fundCash -= proceeds;
+    budget += proceeds;
+    next.lastSell[firmId] = view.turn;
   }
 
   // Purchases, one at a time so that every choice sees the remaining cash.
   while (slots() > 0) {
     let best: (Candidate & { amount: number }) | undefined;
-    for (const { id, name, sector } of BALANCE.firms) {
+    for (const { id, name, sector } of FIRMS) {
       if (usedFirms.has(id)) continue;
       const price = quotes[id].price;
       const available = holding(view, id, 'marketFund');
       const owned = holding(view, id, investorId);
       if (price <= 0 || available === 0) continue;
-      const toControl = BALANCE.market.controlThreshold - owned;
+      const toControl = balance.market.controlThreshold - owned;
       const sizes = new Set(p.buySizes);
       if (p.seeksControl && toControl > 0 && owned >= 15) sizes.add(toControl);
       for (const size of sizes) {
         let shares = Math.min(size, available);
         // Take a smaller block when the preferred one does not fit.
-        while (shares > 3 && buyCost(price, shares) > budget - reserve) shares--;
-        const amount = buyCost(price, shares);
+        while (shares > 3 && buyCost(balance.market, price, shares) > budget - reserve) shares--;
+        const amount = buyCost(balance.market, price, shares);
         if (amount > budget - reserve) continue;
         const o = outlook[id];
         const entryCost = amount / (price * shares) - 1;
-        const net = o.expected - entryCost - BALANCE.market.halfSpread;
+        const net = o.expected - entryCost - balance.market.halfSpread;
         const position = (price * (owned + shares)) / wealth;
         const preferred = p.preferredSectors.includes(sector) ? 0.4 : 0;
         // A controlling stake only matters if it is reachable and there is time to use it.
-        const remainingCost = buyCost(price, Math.max(0, toControl - shares));
+        const remainingCost = buyCost(balance.market, price, Math.max(0, toControl - shares));
         const reachable = clamp(1 - remainingCost / wealth, 0, 1);
         const control =
           p.seeksControl && toControl > 0 && preferred > 0 && weeksLeft >= 4
-            ? reachable * (0.5 + clamp((owned + shares) / BALANCE.market.controlThreshold, 0, 1))
+            ? reachable * (0.5 + clamp((owned + shares) / balance.market.controlThreshold, 0, 1))
             : 0;
-        const overshoot = p.seeksControl && owned >= BALANCE.market.controlThreshold ? 0.5 : 0;
-        const synergy = BALANCE.firms.some(
+        const overshoot = p.seeksControl && owned >= balance.market.controlThreshold ? 0.5 : 0;
+        const synergy = FIRMS.some(
           (f) =>
             f.id !== id &&
             holding(view, f.id, investorId) >= 10 &&
-            (f.sector === sector || sector in BALANCE.sectors[f.sector].recipe),
+            (f.sector === sector || sector in balance.sectors[f.sector].recipe),
         )
           ? 0.5
           : 0;
         const dip = dipScore(view, id);
         const w = p.weights;
         const score =
-          w.ret * clamp(net / 0.2, -1, 1) +
+          w.ret * clamp(net / (0.2 * k), -1, 1) +
           w.strategic * (preferred + control - overshoot) +
           w.synergy * synergy +
           w.dip * (net > 0 ? dip.score : 0) -
-          w.risk * clamp(o.downside / 0.15, 0, 1) -
+          w.risk * clamp(o.downside / (0.15 * k), 0, 1) -
           w.liquidity * clamp((reserve * 1.5 - (budget - amount)) / Math.max(1, reserve * 1.5), 0, 1) * 0.5 -
           w.concentration * clamp((position - p.maxPosition) / 0.25, 0, 1) -
           w.cost * clamp(entryCost / 0.1, 0, 1);
-        const mayBuy = net > 0 || (control > 0 && net > -0.05);
+        const mayBuy = net > 0 || (control > 0 && net > -0.05 * k);
         if (!mayBuy || score <= p.buyThreshold) continue;
         if (view.turn - (previous.lastSell[id] ?? -99) <= 1) continue;
         const notes = [`Prognoza na ${horizon} tyg.: ${pct(net)} po kosztach.`];
-        if (control > 0) notes.push(`Buduje pakiet kontrolny (${owned + shares}/${BALANCE.market.controlThreshold}).`);
+        if (control > 0) notes.push(`Buduje pakiet kontrolny (${owned + shares}/${balance.market.controlThreshold}).`);
         if (w.dip > 0.5 && dip.drop > 0.04) notes.push(`Kurs ${share(dip.drop)} poniżej niedawnego szczytu.`);
         const effect = o.expected - o.calm;
         const candidate = {
@@ -288,6 +317,21 @@ export function decide(
   return { decisions, memory: next };
 }
 
+const UPKEEP_NAMES: Record<MaintenanceLevel, string> = {
+  none: 'wstrzymana',
+  reduced: 'ograniczona',
+  standard: 'standardowa',
+  intensive: 'wzmożona',
+};
+
+/** Repairs a worn asset; postpones part of the upkeep only when short of cash. */
+function upkeepChoice(balance: Balance, condition: number, needsCash: boolean): MaintenanceLevel {
+  const m = balance.maintenance;
+  if (!m.enabled) return 'standard';
+  if (condition < m.intensiveBelow * FULL_CONDITION) return 'intensive';
+  return needsCash ? 'reduced' : 'standard';
+}
+
 /** Picks the output limit that maximises the owner's projected holdings. */
 function bestPolicy(
   view: PublicView,
@@ -296,37 +340,63 @@ function bestPolicy(
   needsCash: boolean,
 ): AiDecision | undefined {
   const p = PERSONALITIES[investorId as AiInvestorId];
-  const horizon = clamp(p.horizon, 1, view.rules.turns - view.turn + 1);
+  const balance = getBalance(view.balanceVersion);
+  const horizon = clamp(p.horizon + balance.ai.extraHorizon, 1, weeksRemaining(view));
   const quotes = view.valuationHistory[view.valuationHistory.length - 1];
   const ownValue = (result: Forecast) =>
     sum(
-      BALANCE.firms.map(
+      FIRMS.map(
         (f) => holding(view, f.id, investorId) * (result.firms[f.id].price + result.firms[f.id].dividends),
       ),
     );
-  for (const { id, name } of BALANCE.firms) {
+  for (const { id, name } of FIRMS) {
     const firm = view.firms[id];
     if (firm.controller !== investorId) continue;
-    if (view.turn - (memory.lastBuy[`policy:${id}`] ?? -99) <= 2) continue;
+    const urgent =
+      balance.maintenance.enabled &&
+      firm.policy.outputLimitPct < 100 &&
+      firm.condition < balance.maintenance.fullPerformance * FULL_CONDITION;
+    if (!urgent && view.turn - (memory.lastBuy[`policy:${id}`] ?? -99) <= 2) continue;
     const dividend: DividendPolicy = needsCash || p.seeksControl ? 'maximize' : 'standard';
-    const values = OUTPUT_LIMITS.map((outputLimitPct) => {
-      const candidate: FirmPolicy = { dividend, outputLimitPct };
-      return { policy: candidate, value: ownValue(forecast(view, { horizon, policies: { [id]: candidate } })) };
+    const maintenance = upkeepChoice(balance, firm.condition, needsCash);
+    // A worn or cash-starved plant is never throttled: it could not pay for its recovery.
+    const fragile =
+      balance.maintenance.enabled &&
+      (firm.condition < balance.maintenance.fullPerformance * FULL_CONDITION ||
+        view.accounts[id] < cashReserve(balance, id, view.prices) / 2);
+    const limits = fragile ? ([100] as const) : OUTPUT_LIMITS;
+    const values = limits.map((outputLimitPct) => {
+      const candidate: FirmPolicy = { dividend, outputLimitPct, maintenance };
+      const result = forecast(view, { horizon, policies: { [id]: candidate } });
+      // With upkeep to pay, a limit that leaves the plant loss-making is not an option.
+      const ruinous =
+        balance.maintenance.enabled && outputLimitPct < 100 && result.firms[id].ebitda.some((v) => v <= 0);
+      return { policy: candidate, value: ruinous ? -Infinity : ownValue(result) };
     });
     const current = ownValue(forecast(view, { horizon }));
     const best = values.reduce((a, b) => (b.value > a.value ? b : a));
     const changesLimit = best.policy.outputLimitPct !== firm.policy.outputLimitPct;
-    const worthIt = !changesLimit || best.value > current + quotes[id].price;
+    // A fragile plant is returned to full output regardless of the forecast gain.
+    const worthIt = !changesLimit || fragile || best.value > current + quotes[id].price;
     const chosen: FirmPolicy = worthIt
       ? best.policy
-      : { dividend, outputLimitPct: firm.policy.outputLimitPct };
-    if (chosen.dividend === firm.policy.dividend && chosen.outputLimitPct === firm.policy.outputLimitPct) continue;
+      : { dividend, outputLimitPct: firm.policy.outputLimitPct, maintenance };
+    if (
+      chosen.dividend === firm.policy.dividend &&
+      chosen.outputLimitPct === firm.policy.outputLimitPct &&
+      chosen.maintenance === firm.policy.maintenance
+    ) {
+      continue;
+    }
     const reasons = [];
     if (chosen.outputLimitPct !== firm.policy.outputLimitPct) {
       reasons.push(`limit produkcji ${chosen.outputLimitPct}% daje w prognozie wyższą wartość jego pakietów`);
     }
     if (chosen.dividend !== firm.policy.dividend) {
       reasons.push('wypłaca nadwyżkową gotówkę jako dywidendę dla wszystkich udziałowców');
+    }
+    if (chosen.maintenance !== firm.policy.maintenance) {
+      reasons.push(`konserwacja: ${UPKEEP_NAMES[chosen.maintenance]} (stan techniczny ${share(firm.condition / FULL_CONDITION)})`);
     }
     return {
       order: { type: 'policy', firmId: id, ...chosen },

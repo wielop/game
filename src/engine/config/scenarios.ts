@@ -18,6 +18,8 @@ export interface ScenarioConfig {
   id: string;
   name: string;
   turns: number;
+  /** Set for scenarios that must not follow the current default balance. */
+  balanceVersion?: string;
   investors: InvestorId[];
   /** Seeded weekly variation of final demand (+/- fraction). */
   demandNoise: number;
@@ -106,7 +108,7 @@ const openingNews: ScriptedNews[] = [
     kind: 'fact',
     category: 'briefing',
     title: 'Otwarcie rynku',
-    body: 'Wszystkie udziały 12 spółek należą do Funduszu rynku. Masz 250 000 $ — tyle samo co każdy konkurent. Liczy się majątek, który da się faktycznie spieniężyć po 12 tygodniach.',
+    body: 'Wszystkie udziały 12 spółek należą do Funduszu rynku. Masz 250 000 $ — tyle samo co każdy konkurent. Liczy się majątek, który da się faktycznie spieniężyć.',
     firmIds: [],
     importance: 3,
   },
@@ -140,6 +142,7 @@ export const SCENARIOS: Record<string, ScenarioConfig> = {
     id: 'reference-baseline',
     name: 'Referencja: gospodarka bazowa',
     turns: 12,
+    balanceVersion: '0.1.0',
     investors: [],
     demandNoise: 0,
     elasticityEnabled: false,
@@ -152,6 +155,7 @@ export const SCENARIOS: Record<string, ScenarioConfig> = {
     id: 'reference-shock',
     name: 'Referencja: szok energetyczny',
     turns: 12,
+    balanceVersion: '0.1.0',
     investors: [],
     demandNoise: 0,
     elasticityEnabled: false,

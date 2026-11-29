@@ -1,0 +1,69 @@
+walidacja gotowa
+
+## BAL-01, kariera obserwowana 1560 tygodni, gracz: hold, seedów: 1
+
+| tydz | zewn | gosp | fundusz | spolki | inwestorzy | EBITDA | rent% | majątek ks. | limit<100 | stan min% | stan% | prod stali | prod bud | braki | ceny% | udz. inwest% | firmy bez wolnych | kontrolowane | lider% majątku inw | majątek lidera | zaległości |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 11892 | 750 | 2496 | 1345 | 547 | 108 | 1.53 | 2437 | 0 | 100 | 100 | 26 | 18.2 | 0 | 100-100 | 9 | 0 | 0 | 26 | 250 | 0 |
+| 12 | 11207 | 697 | 3000 | 1780 | 346 | 111 | 1.52 | 1951 | 1 | 100 | 100 | 24 | 17 | 3 | 100-106 | 18 | 1 | 1 | 31 | 384 | 0 |
+| 52 | 10829 | 750 | 3000 | 2005 | 446 | 117 | 1.48 | 995 | 0 | 100 | 100 | 27.3 | 19.1 | 0 | 100-100 | 30 | 2 | 1 | 32 | 710 | 0 |
+| 104 | 10714 | 750 | 3000 | 1999 | 567 | 115 | 1.48 | 995 | 0 | 100 | 100 | 26.8 | 18.9 | 0 | 100-100 | 59 | 5 | 1 | 33 | 1366 | 0 |
+| 156 | 10262 | 750 | 2476 | 1922 | 1620 | 134 | 1.7 | 995 | 0 | 100 | 100 | 27.6 | 19.4 | 0 | 100-105 | 89 | 4 | 4 | 35 | 2773 | 0 |
+| 260 | 5955 | 750 | 2984 | 1910 | 5430 | 116 | 1.5 | 995 | 0 | 100 | 100 | 26.8 | 18.9 | 0 | 100-100 | 100 | 12 | 4 | 33 | 4136 | 0 |
+| 520 | 5907 | 750 | 2984 | 1913 | 5475 | 119 | 1.54 | 995 | 0 | 100 | 100 | 26.9 | 19.2 | 0 | 100-100 | 100 | 12 | 4 | 33 | 4153 | 0 |
+| 1040 | 5916 | 750 | 2984 | 1908 | 5472 | 113 | 1.48 | 995 | 0 | 100 | 100 | 26.7 | 19 | 0 | 100-100 | 100 | 12 | 4 | 33 | 4137 | 0 |
+| 1560 | 5919 | 750 | 2984 | 1911 | 5467 | 116 | 1.5 | 995 | 0 | 100 | 100 | 26.8 | 18.9 | 0 | 100-100 | 100 | 12 | 4 | 33 | 4154 | 0 |
+
+Rynek zewnętrzny przestaje pokrywać zamówienia: nigdy. Tura: 35 ms na początku, 44 ms na końcu; cała gra 69.5 s; zapis 1.60 MB (serializacja 62 ms); transakcji 6552.
+
+## BAL-01, kariera obserwowana 520 tygodni, gracz: diversified, seedów: 1
+
+| tydz | zewn | gosp | fundusz | spolki | inwestorzy | EBITDA | rent% | majątek ks. | limit<100 | stan min% | stan% | prod stali | prod bud | braki | ceny% | udz. inwest% | firmy bez wolnych | kontrolowane | lider% majątku inw | majątek lidera | zaległości |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 11892 | 750 | 2617 | 1345 | 426 | 108 | 1.53 | 2437 | 0 | 100 | 100 | 26 | 18.2 | 0 | 100-100 | 10 | 0 | 0 | 25 | 246 | 0 |
+| 12 | 11456 | 697 | 3000 | 1780 | 97 | 111 | 1.52 | 1951 | 1 | 100 | 100 | 24 | 17 | 3 | 100-106 | 22 | 1 | 1 | 30 | 380 | 0 |
+| 52 | 11102 | 750 | 3000 | 2005 | 173 | 117 | 1.48 | 995 | 0 | 100 | 100 | 27.3 | 19.1 | 0 | 100-100 | 38 | 2 | 1 | 28 | 684 | 0 |
+| 104 | 10956 | 750 | 3000 | 1999 | 325 | 115 | 1.48 | 995 | 0 | 100 | 100 | 26.8 | 18.9 | 0 | 100-100 | 69 | 5 | 1 | 29 | 1386 | 0 |
+| 156 | 8995 | 750 | 3000 | 2008 | 2278 | 121 | 1.52 | 995 | 0 | 100 | 100 | 27.6 | 19.4 | 0 | 100-100 | 100 | 12 | 1 | 29 | 2821 | 0 |
+| 260 | 5077 | 750 | 3000 | 2001 | 6202 | 116 | 1.48 | 995 | 0 | 100 | 100 | 26.8 | 18.9 | 0 | 100-100 | 100 | 12 | 1 | 28 | 3802 | 0 |
+| 520 | 5050 | 750 | 3000 | 2004 | 6225 | 119 | 1.52 | 995 | 0 | 100 | 100 | 26.9 | 19.2 | 0 | 100-100 | 100 | 12 | 1 | 28 | 3816 | 0 |
+
+Rynek zewnętrzny przestaje pokrywać zamówienia: nigdy. Tura: 27 ms na początku, 34 ms na końcu; cała gra 18.4 s; zapis 1.69 MB (serializacja 64 ms); transakcji 7228.
+
+## BAL-01 (30 seedów)
+
+### Właściciel Terry i Titana: trzy polityki dywidend, te same zakupy i seedy
+
+| horyzont | polityka | wynik gracza: mediana zwrotu | dywidendy gracza (tys.) | gotówka obu spółek na końcu (tys.) | produkcja (jedn.) | tyg. z zaległościami | tyg. ograniczone gotówką | najgorszy stan tech. |
+|---|---|---|---|---|---|---|---|---|
+| 12 | retain | -1.0% | 8.3 | 184.8 | 293.2 | 0.00 | 0.00 | 100.0% |
+| 12 | standard | -0.0% | 20.4 | 161.3 | 293.2 | 0.00 | 0.00 | 100.0% |
+| 12 | maximize | 0.5% | 31.2 | 140.2 | 293.2 | 0.00 | 0.00 | 100.0% |
+| 52 | retain | 46.0% | 11.7 | 455.5 | 1372.7 | 0.00 | 0.00 | 100.0% |
+| 52 | standard | 53.8% | 162.1 | 160.8 | 1372.7 | 0.00 | 0.00 | 100.0% |
+| 52 | maximize | 54.3% | 172.7 | 140.0 | 1372.7 | 0.00 | 0.00 | 100.0% |
+
+### Wszystkie spółki wypłacają całą nadwyżkę: ile rezerwy potrzeba?
+
+| horyzont | rezerwa (tygodnie kosztów) | spółko-tyg. z zaległościami | spółko-tyg. ograniczone gotówką | EBITDA łącznie vs rezerwa 2 | średni stan tech. na końcu | gry z zaległościami |
+|---|---|---|---|---|---|---|
+| 12 | 2 | 0.0 | 0.0 | 100.0% | 100.0% | 0% |
+| 12 | 1 | 9.4 | 0.0 | 99.9% | 100.0% | 100% |
+| 12 | 0.5 | 102.2 | 12.8 | 103.4% | 98.1% | 100% |
+| 12 | 0 | 132.0 | 26.9 | -51.5% | 95.9% | 100% |
+| 52 | 2 | 0.0 | 0.0 | 100.0% | 100.0% | 0% |
+| 52 | 1 | 14.3 | 0.0 | 98.3% | 100.0% | 100% |
+| 52 | 0.5 | 447.5 | 52.1 | 100.5% | 95.0% | 100% |
+| 52 | 0 | 611.4 | 121.4 | -28.2% | 88.8% | 100% |
+
+### Mechanika: ile majątku realizowalnego dodaje wypłacenie 1 000 $ dywidendy
+
+| pakiet (udziałów) | udział w wypłacie | strata na wycenie sprzedaży | zysk netto posiadacza | w % otrzymanej dywidendy |
+|---|---|---|---|---|
+| 1 | 10 $ | 10 $ | 0 $ | 2.0% |
+| 5 | 50 $ | 49 $ | 1 $ | 2.0% |
+| 10 | 100 $ | 97 $ | 3 $ | 2.8% |
+| 25 | 250 $ | 235 $ | 16 $ | 6.2% |
+| 51 | 510 $ | 446 $ | 64 $ | 12.6% |
+| 75 | 750 $ | 611 $ | 139 $ | 18.6% |
+| 100 | 1000 $ | 752 $ | 248 $ | 24.8% |

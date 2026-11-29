@@ -1,10 +1,13 @@
 import { createContext, useContext } from 'react';
+import type { Balance } from '../engine/config/balance';
 import type { GameState, Order } from '../engine/types';
 
 export type ScreenId = 'overview' | 'market' | 'company' | 'map' | 'news' | 'rivals' | 'finance' | 'summary';
 
 export interface Ui {
   game: GameState;
+  /** Economic parameters of this game. */
+  rules: Balance;
   pending: Order[];
   queue: (order: Order) => string[];
   open: (screen: ScreenId) => void;

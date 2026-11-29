@@ -1,0 +1,232 @@
+[
+  {
+    "strategy": "hold",
+    "label": "Trzymanie gotówki",
+    "mean": 25000000,
+    "median": 25000000,
+    "p10": 25000000,
+    "p90": 25000000,
+    "winRate": 0,
+    "place": 4,
+    "ordersPerWeek": 0,
+    "rationed": 0,
+    "maxPosition": 0,
+    "aiMean": {
+      "kane": 37874397.3,
+      "voss": 41581210.38,
+      "crowe": 39643859.41
+    },
+    "aiWins": {
+      "kane": 0.02,
+      "voss": 0.84,
+      "crowe": 0.14
+    }
+  },
+  {
+    "strategy": "random",
+    "label": "Losowe prawidłowe decyzje",
+    "mean": 32967111.81,
+    "median": 32885596,
+    "p10": 31043799,
+    "p90": 34987751,
+    "winRate": 0,
+    "place": 3.97,
+    "ordersPerWeek": 2.895,
+    "rationed": 0.2,
+    "maxPosition": 19.09,
+    "aiMean": {
+      "kane": 37912040.29,
+      "voss": 41547544.57,
+      "crowe": 39621513.55
+    },
+    "aiWins": {
+      "kane": 0.01,
+      "voss": 0.85,
+      "crowe": 0.14
+    }
+  },
+  {
+    "strategy": "dividend",
+    "label": "Inwestor dywidendowy",
+    "mean": 39386348.53,
+    "median": 39393761,
+    "p10": 38232149,
+    "p90": 40983354,
+    "winRate": 0.02,
+    "place": 2.95,
+    "ordersPerWeek": 1.9925,
+    "rationed": 1.01,
+    "maxPosition": 29.44,
+    "aiMean": {
+      "kane": 38016376.38,
+      "voss": 41743473.34,
+      "crowe": 39888472.09
+    },
+    "aiWins": {
+      "kane": 0.01,
+      "voss": 0.83,
+      "crowe": 0.14
+    }
+  },
+  {
+    "strategy": "yield",
+    "label": "Najwyższa rentowność (bez analizy)",
+    "mean": 37332948.96,
+    "median": 37311328,
+    "p10": 36964673,
+    "p90": 37759905,
+    "winRate": 0,
+    "place": 3.61,
+    "ordersPerWeek": 2.1433333333333335,
+    "rationed": 0.03,
+    "maxPosition": 24.02,
+    "aiMean": {
+      "kane": 37882748.86,
+      "voss": 41574496.37,
+      "crowe": 39700381.27
+    },
+    "aiWins": {
+      "kane": 0.02,
+      "voss": 0.81,
+      "crowe": 0.17
+    }
+  },
+  {
+    "strategy": "diversified",
+    "label": "Inwestor zdywersyfikowany (po 5 udziałów)",
+    "mean": 35881998.48,
+    "median": 35867990,
+    "p10": 35585400,
+    "p90": 36237628,
+    "winRate": 0,
+    "place": 3.8,
+    "ordersPerWeek": 2.2066666666666666,
+    "rationed": 0.49,
+    "maxPosition": 12.24,
+    "aiMean": {
+      "kane": 37927645.98,
+      "voss": 41592417.55,
+      "crowe": 39652537.33
+    },
+    "aiWins": {
+      "kane": 0.01,
+      "voss": 0.87,
+      "crowe": 0.12
+    }
+  },
+  {
+    "strategy": "energy",
+    "label": "Specjalista sektorowy (tylko energetyka)",
+    "mean": 38845177.53,
+    "median": 38832681,
+    "p10": 38405341,
+    "p90": 39299416,
+    "winRate": 0,
+    "place": 3.07,
+    "ordersPerWeek": 1.1283333333333334,
+    "rationed": 0.26,
+    "maxPosition": 43.42,
+    "aiMean": {
+      "kane": 37886771.16,
+      "voss": 41505820.79,
+      "crowe": 39576715.01
+    },
+    "aiWins": {
+      "kane": 0.02,
+      "voss": 0.84,
+      "crowe": 0.14
+    }
+  },
+  {
+    "strategy": "monopolist",
+    "label": "Monopolista (obie spółki wydobywcze)",
+    "mean": 27347987.58,
+    "median": 27203476,
+    "p10": 26871815,
+    "p90": 27815487,
+    "winRate": 0,
+    "place": 4,
+    "ordersPerWeek": 1.2466666666666666,
+    "rationed": 2,
+    "maxPosition": 51.38,
+    "aiMean": {
+      "kane": 31939597.3,
+      "voss": 39212687.76,
+      "crowe": 37565877.69
+    },
+    "aiWins": {
+      "kane": 0,
+      "voss": 0.78,
+      "crowe": 0.22
+    }
+  },
+  {
+    "strategy": "control",
+    "label": "Przejęcie bez ograniczania produkcji",
+    "mean": 28162865.19,
+    "median": 28171905,
+    "p10": 27962285,
+    "p90": 28390268,
+    "winRate": 0,
+    "place": 4,
+    "ordersPerWeek": 0.6458333333333334,
+    "rationed": 1.83,
+    "maxPosition": 51,
+    "aiMean": {
+      "kane": 34498990.61,
+      "voss": 41660271.99,
+      "crowe": 39814042.28
+    },
+    "aiWins": {
+      "kane": 0,
+      "voss": 0.82,
+      "crowe": 0.18
+    }
+  },
+  {
+    "strategy": "analyst",
+    "label": "Analityk makroekonomiczny (model łańcucha dostaw)",
+    "mean": 45026739.52,
+    "median": 44454358,
+    "p10": 43993435,
+    "p90": 47854207,
+    "winRate": 1,
+    "place": 1,
+    "ordersPerWeek": 1.8066666666666666,
+    "rationed": 0.72,
+    "maxPosition": 34.28,
+    "aiMean": {
+      "kane": 37964237.73,
+      "voss": 41499943.06,
+      "crowe": 39753718.37
+    },
+    "aiWins": {
+      "kane": 0,
+      "voss": 0,
+      "crowe": 0
+    }
+  },
+  {
+    "strategy": "events",
+    "label": "Gracz wydarzeń (ucieka przed awarią, kupuje po naprawie)",
+    "mean": 48508215.37,
+    "median": 48628334,
+    "p10": 47734168,
+    "p90": 49167726,
+    "winRate": 1,
+    "place": 1,
+    "ordersPerWeek": 2.4466666666666668,
+    "rationed": 0.87,
+    "maxPosition": 64.38,
+    "aiMean": {
+      "kane": 37708677.08,
+      "voss": 40611451.34,
+      "crowe": 38678631.95
+    },
+    "aiWins": {
+      "kane": 0,
+      "voss": 0,
+      "crowe": 0
+    }
+  }
+]

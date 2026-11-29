@@ -1,34 +1,44 @@
 /** Fundamental valuation: depends on accounts and results only, never on trades. */
-import { BALANCE } from './config/balance';
+import type { Balance } from './config/balance';
 import { inventoryValue } from './companies';
+import { FULL_CONDITION, replacementValue, restoreCost } from './maintenance';
 import { sum } from './resources';
 import type { Cents, FirmState, Valuation } from './types';
 
-export function normalizedEbitda(history: Cents[]): Cents {
-  const recent = history.slice(-BALANCE.valuation.ebitdaWindow);
+export function normalizedEbitda(history: Cents[], window: number): Cents {
+  const recent = history.slice(-window);
   if (recent.length === 0) return 0;
   return Math.round(sum(recent) / recent.length);
 }
 
 export function valueFirm(
-  firm: Pick<FirmState, 'ppe' | 'arrears' | 'inventory' | 'ebitdaHistory'>,
+  balance: Balance,
+  firm: Pick<FirmState, 'id' | 'ppe' | 'arrears' | 'inventory' | 'ebitdaHistory' | 'condition'>,
   cash: Cents,
 ): Valuation {
-  const { ebitdaMultiple, ppeFloor, inventoryHaircut } = BALANCE.valuation;
-  const ebitda = normalizedEbitda(firm.ebitdaHistory);
-  const floor = Math.round(ppeFloor * firm.ppe);
-  const earnings = ebitdaMultiple * Math.max(0, ebitda);
-  const enterpriseValue = Math.max(floor, earnings);
+  const { ebitdaWindow, ebitdaMultiple, ppeFloor, floorBasis, inventoryHaircut } = balance.valuation;
+  const ebitda = normalizedEbitda(firm.ebitdaHistory, ebitdaWindow);
+  const assets = floorBasis === 'book' ? firm.ppe : replacementValue(balance, firm.id);
+  const floorValue = Math.round(ppeFloor * assets);
+  const earningsValue = ebitdaMultiple * Math.max(0, ebitda);
+  const enterpriseValue = Math.max(floorValue, earningsValue);
+  const inventory = Math.round(inventoryHaircut * inventoryValue(firm.inventory));
+  const backlog = balance.maintenance.enabled
+    ? restoreCost(balance, firm.id, FULL_CONDITION - firm.condition)
+    : 0;
   // Eligible receivables are zero until contracts and credit exist (M2).
-  const equity = Math.max(
-    0,
-    enterpriseValue + cash + Math.round(inventoryHaircut * inventoryValue(firm.inventory)) - firm.arrears,
-  );
+  const equity = Math.max(0, enterpriseValue + cash + inventory - firm.arrears - backlog);
   return {
     normalizedEbitda: ebitda,
+    earningsValue,
+    floorValue,
     enterpriseValue,
+    cash,
+    inventoryValue: inventory,
+    arrears: firm.arrears,
+    backlog,
     equity,
-    price: Math.round(equity / BALANCE.market.sharesPerFirm),
-    atAssetFloor: floor >= earnings,
+    price: Math.round(equity / balance.market.sharesPerFirm),
+    atAssetFloor: floorValue >= earningsValue,
   };
 }

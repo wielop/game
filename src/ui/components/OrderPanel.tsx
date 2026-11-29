@@ -1,12 +1,11 @@
-import { BALANCE } from '../../engine/config/balance';
 import { checkOrders } from '../../engine/orders';
 import { useUi } from '../context';
 import { money, orderLabel } from '../format';
 
 export function OrderPanel(props: { onRemove: (index: number) => void; onEnd: () => void; error: string | null }) {
-  const { game, pending, openFirm, open } = useUi();
+  const { game, rules, pending, openFirm, open } = useUi();
   const check = checkOrders(game, 'player', pending);
-  const turns = game.wealthHistory.length - 1;
+  const turns = game.turn - 1;
 
   if (game.status === 'finished') {
     return (
@@ -21,7 +20,7 @@ export function OrderPanel(props: { onRemove: (index: number) => void; onEnd: ()
     <aside className="orders" data-testid="order-panel">
       <h2>Zlecenia · tydzień {game.turn}</h2>
       <ol>
-        {Array.from({ length: BALANCE.rules.actionsPerTurn }, (_, i) => {
+        {Array.from({ length: rules.rules.actionsPerTurn }, (_, i) => {
           const order = pending[i];
           if (!order) return <li key={i} className="empty">Wolne działanie</li>;
           const preview = check.previews.find((p) => p.order === order);

@@ -83,7 +83,7 @@ od osiągalności i zmieniono progi/rezerwy Voss i Crowe'a. Średnie majątki ry
 
 | # | Pytanie | Rekomendacja |
 |---|---|---|
-| D-01 | Każda aktywna strategia mocno zarabia (nawet losowa +32%). Obniżyć rentowność (wyższy mnożnik wyceny, podatek, konserwacja jako wydatek), czy zostawić? | Przed M2 **koniecznie** — inaczej dźwignia będzie darmowym pieniądzem. Zacząć od testu mnożnika 30–50× i obowiązkowej konserwacji. |
+| D-01 ✔ BAL-01 | Każda aktywna strategia mocno zarabia (nawet losowa +32%). Obniżyć rentowność (wyższy mnożnik wyceny, podatek, konserwacja jako wydatek), czy zostawić? | Przed M2 **koniecznie** — inaczej dźwignia będzie darmowym pieniądzem. Zacząć od testu mnożnika 30–50× i obowiązkowej konserwacji. |
 | D-02 | Kryzys jest zawsze ten sam. | Losować spółkę, skalę, termin; dopuścić fałszywe alarmy. |
 | D-03 | Wycena z 4-tygodniowej średniej daje przewidywalne odbicie po naprawie. | Fundusz rynku powinien częściowo wyceniać publiczne informacje albo reagować kursem na popyt. |
 | D-04 | Kontrola się nie opłaca. | Dać jej realną wartość: kontrakty między własnymi spółkami (M2), rozbudowa mocy, polityka cenowa. |
@@ -92,3 +92,61 @@ od osiągalności i zmieniono progi/rezerwy Voss i Crowe'a. Średnie majątki ry
 | D-07 | Gotówka znika w funduszu rynku i firmach (fundusz 2,0 → 4,0 mln). | Ustalić, jak fundusz oddaje pieniądz do obiegu. |
 | D-08 | Konkurencja o udziały działa tylko przez dzielenie wolnej puli; rywale nie mogą sobie ich odsprzedawać. | M2: oferty blokowe między inwestorami. |
 | D-09 | Czy pakiet ≥51 udziałów ma być wyceniany bez poślizgu? | Na razie nie. Zmiana dałaby np. Kane'owi 402 zamiast 379 tys. i nie naprawi słabości kontroli. |
+
+---
+
+# BAL-01 i kariera bez limitu (0.1.1, 2026-11-29)
+
+Uzasadnienia i pomiary: `BALANCE_01.md`. Konfiguracja: `src/engine/config/bal01.ts`. `0.1.0` pozostaje zamrożona.
+
+## Zmiany parametrów i reguł w `bal01`
+
+| # | Zmiana | Było → jest | Powód |
+|---|---|---|---|
+| B-01 | Mnożnik wyceny | 16 → 50 | rentowność 4,4% → 1,7% tygodniowo; 5 spółek nadal do przejęcia za 250 tys. |
+| B-02 | Konserwacja i stan techniczny | brak → zużycie 0,4% + 1,2% × wykorzystanie; koszt zależny od sektora | realne koszty; różna rentowność spółek |
+| B-03 | Próg majątkowy | majątek księgowy → wartość odtworzeniowa | amortyzacja nie może liczyć zużycia drugi raz |
+| B-04 | Zysk do wyceny | wydana konserwacja → wymagana; zaległa naprawa odejmowana | zaniedbaniem nie da się napompować kursu |
+| B-05 | Moce zużytego majątku | — → spadek 3% na każdy punkt poniżej 90%, minimum 50% | niższe minimum zabijało gospodarkę na stałe |
+| B-06 | Amortyzacja | do zera → nie niżej niż 40% wartości odtworzeniowej | majątek w karierze znikał z ksiąg |
+| B-07 | Obieg pieniądza | brak → nadwyżka gospodarstw (>750 tys.) i funduszu (>3 mln) wraca w całości; 5% nadwyżki inwestorów (>1 mln) i spółek (>5 rezerw) tygodniowo | bez tego rynek zewnętrzny kończył się ok. 92. tygodnia |
+| B-08 | Gotówka obrotowa | płaciła zaległości i koszty stałe do zera → chroniona | spółka bez gotówki zostawała martwa na zawsze |
+| B-09 | Kalibracja AI | skala zwrotu 0,2 → 0,064; horyzont +4 | zwroty ok. 3× niższe |
+| B-10 | Reguły AI właściciela | — → nie dławi spółki zużytej ani bez gotówki; nie wybiera limitu dającego straty | rywal doprowadzał własne spółki do śmierci |
+
+**B-07 to nowa reguła gry, nie tylko parametr.** Danina od gotówki inwestora dotyczy gracza. Żadne pieniądze nie
+powstają: to zwykłe, zaksięgowane przelewy na rynek zewnętrzny.
+
+## Decyzja właściciela: tylko kariera
+
+2026-11-29: gra ma być bez limitu czasu; tryby 12/52/156/520 usunięte z gry. Silnik nadal umie rozegrać
+określoną liczbę tygodni — potrzebują tego scenariusze referencyjne M0, testy zgodności z 0.1.0 i laboratorium.
+Stare zapisy 12-tygodniowe kończą się po 12 tygodniach, na swojej konfiguracji.
+
+## Decyzje techniczne
+
+| # | Decyzja |
+|---|---|
+| T-08 | Silnik bez globalnych parametrów: `balanceVersion` w stanie, rejestr konfiguracji. |
+| T-09 | Kariera przechowuje 52 tygodnie szczegółów; starsze transakcje wchodzą do sald kontrolnych (`checkpoint`), wyniki życiowe do `totals`. |
+| T-10 | Schemat zapisu 2 z migracją z 1; przebieg po migracji identyczny co do centa. |
+
+## Odrzucone po pomiarach
+
+| Pomysł | Dlaczego nie |
+|---|---|
+| Sam wyższy mnożnik (64×) bez konserwacji | przejęcie osiągalne tylko dla 1 spółki |
+| Konserwacja proporcjonalna do majątku we wszystkich sektorach | huty i budownictwo trwale nierentowne |
+| Większa elastyczność popytu, większy szum | znikomy wpływ |
+| Produkcja na zapas | pierwsze realne ceny poniżej bazy, ale niszczy przejęcia i wzmacnia strategię analityczną; została jako opcja |
+| Mniejszy poślizg cenowy (0,25%) | ratuje przejęcia w krótkiej grze, ale usuwa ryzyko strat i wzmacnia strategię dominującą — D-10 |
+
+## Otwarte decyzje właściciela
+
+| # | Pytanie | Rekomendacja |
+|---|---|---|
+| D-09 | Czy pakiet większościowy wyceniać bez poślizgu? | Tak jako część MKT-01: usuwa też sztuczną zachętę do dywidend. |
+| D-10 | Poślizg 0,5% → 0,25%? | Rozstrzygnąć razem z D-09. |
+| D-11 | Danina od gotówki (B-07) — akceptujesz? Alternatywą jest gospodarka, która zamiera. | Zostawić do czasu CAP-01 (kapitał będzie miał gdzie pracować). |
+| D-12 | Decyzja zarządu działa w tygodniu, w którym właściciel sprzedaje pakiet. Zostawić? | Wymagać większości po transakcjach. |
+| D-13 | Po ok. 200 tygodniach inwestorzy mają 100% udziałów i rynek zamiera. | MKT-01: handel między inwestorami i oferty przejęcia. Pilne. |

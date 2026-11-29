@@ -1,15 +1,25 @@
 import { useState } from 'react';
-import { BALANCE, firmConfig } from '../../engine/config/balance';
+import { FIRMS, firmConfig } from '../../engine/config/world';
+import { capacityFactor, FULL_CONDITION, restoreCost } from '../../engine/maintenance';
 import { cashReserve } from '../../engine/dividends';
 import { buyCost, holding } from '../../engine/exchange';
 import { inventoryValue, bookEquity } from '../../engine/companies';
 import { checkOrders } from '../../engine/orders';
-import { OUTPUT_LIMITS, SECTOR_IDS, type DividendPolicy, type FirmReport, type OutputLimit, type Order } from '../../engine/types';
+import {
+  MAINTENANCE_LEVELS,
+  OUTPUT_LIMITS,
+  SECTOR_IDS,
+  type DividendPolicy,
+  type FirmReport,
+  type MaintenanceLevel,
+  type Order,
+  type OutputLimit,
+} from '../../engine/types';
 import { LineChart } from '../components/Charts';
 import { Delta, FirmLink, Panel, SectorTag, Stat } from '../components/common';
 import { TradeBox } from '../components/TradeBox';
 import { useUi } from '../context';
-import { compact, DIVIDEND_LABELS, firmName, investorName, money, SECTOR_COLORS, sectorName, signedMoney, units } from '../format';
+import { compact, DIVIDEND_LABELS, firmName, investorName, MAINTENANCE_LABELS, money, percent, SECTOR_COLORS, sectorName, signedMoney, units } from '../format';
 import { withOrder } from '../useGame';
 
 const LIMITS: Record<string, string> = {
@@ -23,7 +33,8 @@ const limitText = (r: FirmReport) => LIMITS[r.limiting] ?? `brak dostaw: ${secto
 function Explanation({ now, before }: { now: FirmReport; before: FirmReport }) {
   const volume = Math.round(((now.sold - before.sold) * before.salePrice) / 1_000_000);
   const price = now.revenue - before.revenue - volume;
-  const costs = now.inputCost + now.wages + now.waste + now.fixedCosts - (before.inputCost + before.wages + before.waste + before.fixedCosts);
+  const spent = (r: FirmReport) => r.inputCost + r.wages + r.waste + r.fixedCosts + r.storageCost + r.maintenance;
+  const costs = spent(now) - spent(before);
   const total = now.ebitda - before.ebitda;
   if (Math.abs(total) < 10_000) return <p className="muted">Zysk operacyjny prawie bez zmian wobec poprzedniego tygodnia.</p>;
   return (
@@ -31,20 +42,21 @@ function Explanation({ now, before }: { now: FirmReport; before: FirmReport }) {
       <li><b>Zysk operacyjny: {signedMoney(total)}</b> wobec tygodnia {before.turn}.</li>
       <li>Wolumen sprzedaży ({units(before.sold)} → {units(now.sold)}): {signedMoney(volume)}</li>
       <li>Cena sprzedaży ({money(before.salePrice)} → {money(now.salePrice)}): {signedMoney(price)}</li>
-      <li>Koszty (surowce, płace, straty, stałe): {signedMoney(-costs)}</li>
+      <li>Koszty (surowce, płace, straty, stałe, utrzymanie): {signedMoney(-costs)}</li>
       <li>Produkcję ograniczały w tym tygodniu: {limitText(now)}.</li>
     </ul>
   );
 }
 
 function Management({ firmId }: { firmId: string }) {
-  const { game, pending, queue } = useUi();
+  const { game, rules, pending, queue } = useUi();
   const firm = game.firms[firmId];
   const queued = pending.find((o) => o.firmId === firmId && o.type === 'policy') as Extract<Order, { type: 'policy' }> | undefined;
   const [dividend, setDividend] = useState<DividendPolicy>(queued?.dividend ?? firm.policy.dividend);
   const [limit, setLimit] = useState<OutputLimit>(queued?.outputLimitPct ?? firm.policy.outputLimitPct);
+  const [upkeep, setUpkeep] = useState<MaintenanceLevel>(queued?.maintenance ?? firm.policy.maintenance);
   const [done, setDone] = useState(false);
-  const order: Order = { type: 'policy', firmId, dividend, outputLimitPct: limit };
+  const order: Order = { type: 'policy', firmId, dividend, outputLimitPct: limit, maintenance: upkeep };
   const check = checkOrders(game, 'player', withOrder(pending, order));
 
   return (
@@ -61,9 +73,21 @@ function Management({ firmId }: { firmId: string }) {
           {OUTPUT_LIMITS.map((v) => <option key={v} value={v}>{v}% mocy</option>)}
         </select>
       </label>
+      {rules.maintenance.enabled && (
+        <label>
+          Konserwacja
+          <select value={upkeep} onChange={(e) => { setUpkeep(e.target.value as MaintenanceLevel); setDone(false); }} data-testid="maintenance-select">
+            {MAINTENANCE_LEVELS.map((v) => <option key={v} value={v}>{MAINTENANCE_LABELS[v]}</option>)}
+          </select>
+          <span className="muted">
+            Oszczędzanie zostawia gotówkę w spółce, ale narasta zaległość (obniża wycenę o koszt naprawy), a poniżej{' '}
+            {percent(rules.maintenance.fullPerformance)} stanu technicznego spadają moce.
+          </span>
+        </label>
+      )}
       <p className="muted">
         Dywidenda trafia do wszystkich udziałowców proporcjonalnie — także do rywali i funduszu. Spółka zawsze
-        zatrzymuje rezerwę {money(cashReserve(firmId, game.prices))}. Ograniczenie produkcji może podnieść cenę towaru,
+        zatrzymuje rezerwę {money(cashReserve(rules, firmId, game.prices))}. Ograniczenie produkcji może podnieść cenę towaru,
         ale zmniejsza sprzedaż i uderza w odbiorców.
       </p>
       {!check.ok && <ul className="errors">{check.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
@@ -76,7 +100,7 @@ function Management({ firmId }: { firmId: string }) {
 }
 
 export function Company() {
-  const { game, selectedFirm: id, openFirm, open } = useUi();
+  const { game, rules, selectedFirm: id, openFirm, open } = useUi();
   const config = firmConfig(id);
   const firm = game.firms[id];
   const quote = game.valuationHistory[game.valuationHistory.length - 1][id];
@@ -90,10 +114,12 @@ export function Company() {
   const sells = flows.filter((t) => t.to === id);
   const mine = holding(game, id, 'player');
   const owners = Object.entries(game.shares[id]).sort(([, a], [, b]) => b - a);
-  const outage = last && last.capacity < Math.floor((config.capacity * 1_000_000 * firm.policy.outputLimitPct) / 100) - 1;
-  const recipe = Object.entries(BALANCE.sectors[config.sector].recipe) as [keyof typeof BALANCE.sectors, number][];
-  const dependents = SECTOR_IDS.filter((s) => config.sector in BALANCE.sectors[s].recipe);
-  const need = BALANCE.market.controlThreshold - mine;
+  const usable = (capacityFactor(rules, firm.condition) / FULL_CONDITION) * (firm.policy.outputLimitPct / 100);
+  const outage = last && last.capacity < config.capacity * 1_000_000 * usable * 0.97;
+  const worn = capacityFactor(rules, firm.condition) < FULL_CONDITION;
+  const recipe = Object.entries(rules.sectors[config.sector].recipe) as [keyof typeof rules.sectors, number][];
+  const dependents = SECTOR_IDS.filter((s) => config.sector in rules.sectors[s].recipe);
+  const need = rules.market.controlThreshold - mine;
   const available = holding(game, id, 'marketFund');
 
   return (
@@ -101,7 +127,7 @@ export function Company() {
       <div className="firm-picker">
         <button type="button" onClick={() => open('market')}>← Rynek</button>
         <select value={id} onChange={(e) => openFirm(e.target.value)} aria-label="Wybierz spółkę">
-          {BALANCE.firms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+          {FIRMS.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
         </select>
       </div>
       <Panel title={config.name} aside={<SectorTag sector={config.sector} />} testId="company">
@@ -112,9 +138,13 @@ export function Company() {
           <Stat label="Zarząd" value={firm.controller ? investorName(firm.controller) : 'Autonomiczny'} />
           <Stat label="Produkcja" value={last ? `${units(last.output)} / ${units(last.capacity)} jedn.` : `moce ${config.capacity} jedn.`} />
           <Stat label="Ogranicza ją" value={last ? limitText(last) : '—'} />
+          {rules.maintenance.enabled && (
+            <Stat label="Stan techniczny" testId="condition" value={percent(firm.condition / FULL_CONDITION, 1)} hint={`Poniżej ${percent(rules.maintenance.fullPerformance)} spadają moce`} />
+          )}
         </div>
         {outage && <p className="alert alert-fact">W tygodniu {week} moce były niższe od normalnych: {units(last.capacity)} z {config.capacity} jednostek.</p>}
-        {firm.arrears > 0 && <p className="alert alert-warning">Spółka zalega z kosztami stałymi: {money(firm.arrears)}. Ryzyko utraty płynności.</p>}
+        {worn && <p className="alert alert-warning">Zużyta infrastruktura obniża dostępne moce do {percent(capacityFactor(rules, firm.condition) / FULL_CONDITION)}.</p>}
+        {firm.arrears > 0 && <p className="alert alert-warning">Spółka zalega z płatnościami: {money(firm.arrears)}. Ryzyko utraty płynności.</p>}
       </Panel>
 
       <div className="columns">
@@ -134,8 +164,8 @@ export function Company() {
             </>
           ) : (
             <p className="muted">
-              Kontrolę daje {BALANCE.market.controlThreshold} udziałów (od następnego tygodnia).
-              {need > 0 && need <= available ? ` Brakuje Ci ${need} — kupione jednym zleceniem kosztowałyby dziś ${money(buyCost(quote.price, need))}; w kilku tygodniach narzut będzie mniejszy.` : ''}
+              Kontrolę daje {rules.market.controlThreshold} udziałów (od następnego tygodnia).
+              {need > 0 && need <= available ? ` Brakuje Ci ${need} — kupione jednym zleceniem kosztowałyby dziś ${money(buyCost(rules.market, quote.price, need))}; w kilku tygodniach narzut będzie mniejszy.` : ''}
               {need > available ? ` Fundusz ma już tylko ${available} udziałów.` : ''}
             </p>
           )}
@@ -148,7 +178,7 @@ export function Company() {
       <Panel title="Kurs udziału">
         <LineChart
           title="Wycena fundamentalna po każdym tygodniu"
-          labels={game.valuationHistory.map((_, i) => (i === 0 ? 'start' : `t${i}`))}
+          labels={game.valuationHistory.map((_, i) => (game.historyStart + i === 0 ? 'start' : `t${game.historyStart + i}`))}
           format={money}
           height={180}
           series={[{ id, name: config.name, color: SECTOR_COLORS[config.sector], values: game.valuationHistory.map((v) => v[id].price) }]}
@@ -158,12 +188,15 @@ export function Company() {
       <div className="columns">
         <Panel title="Skąd ta wycena">
           <dl className="sheet">
-            <dt>16 × średni zysk operacyjny</dt><dd>{money(16 * Math.max(0, quote.normalizedEbitda))}</dd>
-            <dt>Próg majątkowy (55% majątku produkcyjnego)</dt><dd>{money(Math.round(0.55 * firm.ppe))}</dd>
+            <dt title={rules.maintenance.enabled ? 'Zysk po koszcie konserwacji potrzebnej do utrzymania stanu — niezależnie od tego, ile faktycznie wydano.' : undefined}>
+              {rules.valuation.ebitdaMultiple} × średni zysk operacyjny{rules.maintenance.enabled ? ' po wymaganej konserwacji' : ''}
+            </dt><dd>{money(quote.earningsValue)}</dd>
+            <dt>Próg majątkowy ({percent(rules.valuation.ppeFloor)} {rules.valuation.floorBasis === 'book' ? 'majątku produkcyjnego' : 'wartości odtworzeniowej'})</dt><dd>{money(quote.floorValue)}</dd>
             <dt className="strong">Wartość działalności (wyższa z dwóch)</dt><dd className="strong">{money(quote.enterpriseValue)}</dd>
-            <dt>+ gotówka</dt><dd>{money(cash)}</dd>
-            <dt>+ 70% zapasów</dt><dd>{money(Math.round(0.7 * inventoryValue(firm.inventory)))}</dd>
-            <dt>− zaległości</dt><dd>{money(firm.arrears)}</dd>
+            <dt>+ gotówka</dt><dd>{money(quote.cash)}</dd>
+            <dt>+ {percent(rules.valuation.inventoryHaircut)} zapasów</dt><dd>{money(quote.inventoryValue)}</dd>
+            <dt>− zaległości płatnicze</dt><dd>{money(quote.arrears)}</dd>
+            {rules.maintenance.enabled && <><dt>− koszt naprawy zużycia</dt><dd>{money(quote.backlog)}</dd></>}
             <dt className="strong">Wartość dla udziałowców</dt><dd className="strong">{money(quote.equity)}</dd>
             <dt>÷ 100 udziałów</dt><dd>{money(quote.price)}</dd>
           </dl>
@@ -178,7 +211,11 @@ export function Company() {
             <dt>Majątek produkcyjny</dt><dd>{money(firm.ppe)}</dd>
             <dt>Zobowiązania (zaległości)</dt><dd>{money(firm.arrears)}</dd>
             <dt className="strong">Kapitał własny księgowy</dt><dd className="strong">{money(bookEquity(firm, cash))}</dd>
+            {rules.maintenance.enabled && (
+              <><dt>Naprawa do stanu 100% kosztowałaby</dt><dd>{money(restoreCost(rules, id, FULL_CONDITION - firm.condition))}</dd></>
+            )}
           </dl>
+          <p className="muted">Amortyzacja jest wyłącznie księgowa: obniża majątek w bilansie, ale nie jest płatnością.</p>
         </Panel>
       </div>
 
@@ -196,7 +233,11 @@ export function Company() {
                 <tbody>
                   {([
                     ['Przychody', 'revenue'], ['Surowce i usługi', 'inputCost'], ['Płace', 'wages'], ['Straty (niewykorzystane)', 'waste'],
-                    ['Koszty stałe', 'fixedCosts'], ['Zysk operacyjny (EBITDA)', 'ebitda'], ['Amortyzacja', 'depreciation'],
+                    ['Koszty stałe', 'fixedCosts'],
+                    ...(rules.stock.makeToStock ? [['Magazynowanie', 'storageCost'] as const] : []),
+                    ...(rules.maintenance.enabled ? [['Konserwacja', 'maintenance'] as const] : []),
+                    ...(firm.reports.some((r) => r.levy > 0) ? [['Danina od bezczynnej gotówki', 'levy'] as const] : []),
+                    ['Zysk operacyjny (EBITDA)', 'ebitda'], ['Amortyzacja (księgowa)', 'depreciation'],
                     ['Wynik netto', 'netIncome'], ['Dywidendy', 'dividends'], ['Gotówka na koniec', 'cash'],
                   ] as const).map(([label, key]) => (
                     <tr key={key} className={key === 'ebitda' || key === 'netIncome' ? 'strong' : ''}>
@@ -217,13 +258,13 @@ export function Company() {
             <p className="muted">Nie kupuje surowców — potrzebuje tylko pracy i infrastruktury.</p>
           ) : (
             <>
-              <p className="muted">Na jednostkę produkcji: {recipe.map(([s, m]) => `${m / 1000} × ${BALANCE.sectors[s].name.toLowerCase()}`).join(', ')}.</p>
+              <p className="muted">Na jednostkę produkcji: {recipe.map(([s, m]) => `${m / 1000} × ${sectorName(s).toLowerCase()}`).join(', ')}.</p>
               <ul className="plain">
                 {buys.map((t) => <li key={t.id}><FirmLink firmId={t.to} /> — {units(t.qty!)} jedn. za {money(t.amount)}</li>)}
                 {week && recipe.map(([s]) => {
                   const order = last.orders[s as never] ?? 0;
                   const got = last.received[s as never] ?? 0;
-                  return order > got + 1000 ? <li key={s} className="down">⚠ {BALANCE.sectors[s].name}: zamówiono {units(order)}, dostarczono {units(got)}</li> : null;
+                  return order > got + 1000 ? <li key={s} className="down">⚠ {sectorName(s)}: zamówiono {units(order)}, dostarczono {units(got)}</li> : null;
                 })}
               </ul>
             </>
@@ -233,13 +274,13 @@ export function Company() {
           <ul className="plain">
             {sells.map((t) => (
               <li key={t.id}>
-                {BALANCE.firms.some((f) => f.id === t.from) ? <FirmLink firmId={t.from} /> : t.from === 'households' ? 'Gospodarstwa domowe' : 'Rynek zewnętrzny'} — {units(t.qty!)} jedn. za {money(t.amount)}
+                {FIRMS.some((f) => f.id === t.from) ? <FirmLink firmId={t.from} /> : t.from === 'households' ? 'Gospodarstwa domowe' : 'Rynek zewnętrzny'} — {units(t.qty!)} jedn. za {money(t.amount)}
               </li>
             ))}
           </ul>
           {dependents.length > 0 && (
             <p className="muted">
-              Zależą od tego sektora: {BALANCE.firms.filter((f) => dependents.includes(f.sector)).map((f) => firmName(f.id)).join(', ')}.
+              Zależą od tego sektora: {FIRMS.filter((f) => dependents.includes(f.sector)).map((f) => firmName(f.id)).join(', ')}.
               {' '}<button type="button" className="link" onClick={() => open('map')}>Zobacz na mapie</button>
             </p>
           )}

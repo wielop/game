@@ -180,17 +180,12 @@ function PublicInterest({ firmId }: { firmId: string }) {
   return (
     <div className="desk-info">
       <h3>Oferty funduszu na ten tydzień</h3>
-      <table>
-        <thead><tr><th>Fundusz kupi</th><th>po</th><th>Fundusz sprzeda</th><th>po</th></tr></thead>
-        <tbody>
-          {Array.from({ length: Math.max(1, fund.bids.length, fund.asks.length) }, (_, i) => (
-            <tr key={i}>
-              <td className="num">{fund.bids[i]?.shares ?? '—'}</td><td className="num">{fund.bids[i] ? money(fund.bids[i].price) : ''}</td>
-              <td className="num">{fund.asks[i]?.shares ?? '—'}</td><td className="num">{fund.asks[i] ? money(fund.asks[i].price) : ''}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <ul className="plain" data-testid="fund-quotes">
+        {fund.asks.map((q, i) => <li key={`a${i}`}>Sprzeda {q.shares} ud. po {money(q.price)}</li>)}
+        {fund.asks.length === 0 && <li className="muted">Nic nie sprzedaje.</li>}
+        {fund.bids.map((q, i) => <li key={`b${i}`}>Kupi {q.shares} ud. po {money(q.price)}</li>)}
+        {fund.bids.length === 0 && <li className="muted">Nic nie kupuje.</li>}
+      </ul>
       <h3>Niezrealizowane w zeszłym tygodniu (wygasłe)</h3>
       {rest.asks.length + rest.bids.length === 0 ? <p className="muted">Brak.</p> : (
         <ul className="plain">

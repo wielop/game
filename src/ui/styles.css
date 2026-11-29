@@ -289,5 +289,4 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
 .desk > div { min-width: 0; }
 .desk, .desk p { white-space: normal; }
 .market .trade-row td { max-width: 0; }
-.desk-info table { font-size: 12px; }
 .block { display: block; font-size: 11px; }

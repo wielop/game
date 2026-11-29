@@ -1,18 +1,18 @@
-# Stan prac — wersja 0.1.6
+# Stan prac — wersja 0.1.7
 
-**M0, M1, BAL-01, DOM-01, MKT-01, CORP-01, WORLD-01 i ECO-13A gotowe.** CORP-02, WORLD-02, ECO-13B, M2 i M3
+**M0, M1, BAL-01, DOM-01, MKT-01, CORP-01, WORLD-01, ECO-13A i CORP-02 gotowe.** WORLD-02, ECO-13B, M2 i M3
 nierozpoczęte.
 
-## Testy 0.1.6
-`typecheck` i build bez błędów; Vitest 285/285; Playwright 17/17 (Chromium); kariery 0.1.0–0.1.5 identyczne jak w
-tamtych wydaniach. Symulacje na 1–2 światach (`ECO_13A_REPORT.md`).
+## Testy 0.1.7
+`typecheck` i build bez błędów; Vitest 296/296; Playwright 18/18 (Chromium); kariery 0.1.0–0.1.6 identyczne jak w
+tamtych wydaniach. Symulacje na 1–3 światach (`CORP_02_REPORT.md`).
 
 ## Znane problemy
-- Po pierwszym roku przewaga popytu inwestycyjnego znika; gospodarka nie rośnie trwale (D-30).
-- Przejęcia przegrywają z rozproszonym portfelem (D-31).
-- Dochody z kapitału nie wracają do gospodarstw; obieg opiera się na odpływie nadwyżek na rynek zewnętrzny (D-29).
-- Rywale na starcie nadal skupiają się na kilkunastu spółkach.
-- Wydajność powyżej 100 spółek; tylko Chromium; brak oceny przyjemności z gry w nowej wersji.
+- Strategie przejęciowe przegrywają z rywalami (D-31); przejęta spółka bez delegowania nie inwestuje (D-32);
+  fundusz rzadko ma pakiet 51 udziałów (D-33).
+- Długookresowo gospodarka nadal poniżej startu (lepiej niż w 0.1.6).
+- Tura ok. 0,3 s (p95 0,45 s) — mały zapas przed rozbudową świata.
+- Brak oceny przyjemności z gry; tylko Chromium.
 
 ## Następny krok
-Playtest właściciela, potem CORP-02 na jego polecenie.
+Playtest właściciela, potem WORLD-02 na jego polecenie.

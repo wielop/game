@@ -240,7 +240,7 @@ test('invalid orders are explained and a damaged save is refused', async ({ page
 test('a career past one year: history is trimmed, saving and resuming still work', async ({ page }) => {
   const errors = watchErrors(page);
   await newGame(page, 'LONG');
-  await expect(page.getByTestId('balance')).toContainText('ECO-13A');
+  await expect(page.getByTestId('balance')).toContainText('CORP-02');
   await trade(page, 'volta', 6);
   await trade(page, 'terra', 51);
   const started = Date.now();
@@ -634,11 +634,78 @@ test('an investment orders real supplies, producers deliver and the company chan
   expect(errors).toEqual([]);
 });
 
+test('take a small company over, modernise it, cut its price and win customers', async ({ page }) => {
+  const errors = watchErrors(page);
+  const state = createGame({ scenarioId: 'expanded-economy', seed: 'E2E-PRICE', turns: null });
+  state.shares.evergreen = { marketFund: 100 };
+  for (const [id, amount] of [['player', 80_000_000], ['evergreen', 50_000_000]] as const) {
+    state.accounts.external -= amount - state.accounts[id];
+    state.accounts[id] = amount;
+  }
+  state.firms.evergreen.bookEquityBase += 50_000_000 - state.openingAccounts.evergreen;
+  for (const r of state.firms.evergreen.reports) r.bookEquity += 50_000_000 - state.openingAccounts.evergreen;
+  state.openingAccounts = { ...state.accounts };
+  state.checkpoint = { ...state.accounts };
+  state.wealthHistory = [wealthSnapshot(state, 0)];
+  await page.goto('/');
+  await putSave(page, serializeSave({ state, pending: [] }));
+  await page.reload();
+  await page.getByTestId('continue').click();
+  await page.getByTestId('nav-market').click();
+  await page.getByTestId('trade-open-evergreen').click();
+  await page.getByTestId('trade-evergreen').getByTestId('to-control').click();
+  await page.getByTestId('trade-evergreen').getByTestId('buy-block').click();
+  await endWeek(page);
+
+  const share = async () => {
+    await page.getByTestId('nav-competition').click();
+    await page.getByTestId('market-food').click();
+    const cell = page.getByTestId('rivals-table').locator('tbody tr', { hasText: 'Evergreen' }).locator('td').nth(3);
+    return Number((await cell.innerText()).split('%')[0].replace(',', '.'));
+  };
+  await page.getByTestId('nav-empire').click();
+  const center = page.getByTestId('command-center');
+  const setPrice = async (factor: number) => {
+    await page.getByTestId('nav-empire').click();
+    await center.getByTestId('pricing-select').selectOption('manual');
+    await center.getByTestId('price-input').fill(String(Math.round((state.prices.food * factor) / 100)));
+  };
+  // First a dear offer: customers leave.
+  await setPrice(1.2);
+  await center.getByTestId('queue-policy').click();
+  for (let week = 0; week < 3; week++) await endWeek(page);
+  const before = await share();
+  await page.getByTestId('nav-empire').click();
+  if ((await center.getByTestId('project').count()) === 0) {
+    await center.getByTestId('analyse-automation').click();
+    await center.getByTestId('start-project').click();
+  }
+  await setPrice(0.9);
+  await expect(center.getByTestId('price-forecast')).toContainText('Marża na jednostce');
+  await center.getByTestId('supplier-energy').selectOption('nord');
+  await shot(page, '50-pricing');
+  await center.getByTestId('queue-policy').click();
+  for (let week = 0; week < 3; week++) await endWeek(page);
+  const after = await share();
+  expect(after).toBeGreaterThan(before);
+  await shot(page, '51-competition');
+  await page.getByTestId('rivals-table').getByRole('button', { name: 'Evergreen Agriculture' }).click();
+  await expect(page.getByTestId('position')).toContainText('Ręczna');
+  await expect(page.getByTestId('position')).toContainText('Udział w rynku');
+  await shot(page, '52-position');
+  await reload(page);
+  await page.getByTestId('continue').click();
+  await page.getByTestId('nav-empire').click();
+  await expect(page.getByTestId('empire')).toContainText('udział');
+  console.log(`udział Evergreen: ${before}% → ${after}%`);
+  expect(errors).toEqual([]);
+});
+
 for (const [label, width, height] of [['phone', 390, 844], ['laptop', 1280, 720]] as const) {
   test(`layout has no horizontal page scroll on a ${label}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await newGame(page, 'SIZE');
-    for (const screen of ['overview', 'empire', 'market', 'company', 'economy', 'map', 'news', 'rivals', 'finance']) {
+    for (const screen of ['overview', 'empire', 'market', 'company', 'competition', 'economy', 'map', 'news', 'rivals', 'finance']) {
       await page.getByTestId(`nav-${screen}`).click();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, screen).toBeLessThanOrEqual(1);

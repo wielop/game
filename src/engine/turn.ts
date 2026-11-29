@@ -13,6 +13,7 @@
  *  8. New quotes, valuations, control, reports, news, ranking.
  *  9. Invariant checks. Any failure aborts the whole week.
  */
+import { competitionNews, marketPosition, sourcesOf } from './rivalry';
 import { economyNews, economyWeek } from './economy';
 import { cancelSupply, createOrders, raiseBudget, settleSupply, weeklyRequests, type Delivery } from './corp/supply';
 import { assess, decide } from './ai/decide';
@@ -34,7 +35,7 @@ import { activeEvents, scriptedNews, usableCapacity } from './events';
 import { settleTrades, type Fill } from './exchange';
 import { incomeFactors, spendingBudget } from './households';
 import { validateWorld } from './world/graph';
-import { autonomousMandate, planBoard, recentFigures } from './corp/board';
+import { autonomousMandate, marketStance, planBoard, recentFigures } from './corp/board';
 import { idleCapacityNews, importNews, projectNews } from './corp/news';
 import { profile } from './corp/profile';
 import {
@@ -87,9 +88,9 @@ import { marketPressure, nextQuote, safetyStock } from './market';
 import { checkOrders } from './orders';
 import { hashString } from './random';
 import { controllerOf } from './ownership';
-import { solveProduction, workingCapital } from './production';
+import { averageOffers, solveProduction, workingCapital } from './production';
 import { wealthSnapshot } from './scoring';
-import { buildSnapshot } from './snapshot';
+import { buildSnapshot, weekOffers } from './snapshot';
 import {
   isTrade,
   SYSTEM_ACCOUNT_IDS,
@@ -112,7 +113,7 @@ import {
 import { sustainableEbitda, valueFirm } from './valuation';
 import { publicView } from './view';
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 /** The valuation window and the AI need a few past weeks. */
 export const MIN_HISTORY_WEEKS = 8;
@@ -438,7 +439,11 @@ export function resolveTurn(
       }
       firm.corp!.saving = plan.saving;
       if (!firm.controller) {
-        firm.policy = { ...firm.policy, stockWeeks: recentFigures(balance, seen, firm.id).starved >= 3 ? 1 : 0 };
+        firm.policy = {
+          ...firm.policy,
+          stockWeeks: recentFigures(balance, seen, firm.id).starved >= 3 ? 1 : 0,
+          ...(balance.competition ? marketStance(balance, view, firm.id) : {}),
+        };
       }
     });
   }
@@ -471,7 +476,14 @@ export function resolveTurn(
   const previous = draft.sectorReports[draft.sectorReports.length - 1];
   const factors: Partial<Record<string, number>> = { ...effects?.demand };
   for (const [key, factor] of Object.entries(incomeFactors(balance, draft))) factors[key] = (factors[key] ?? 1) * factor;
-  const demand = finalDemand(balance, openingPrices, scenario, { seed: draft.seed, turn }, factors);
+  // CORP-02: every company names its price; the market's size follows the average of them.
+  const offers = balance.competition ? weekOffers(balance, list, openingPrices, effects?.wage) : undefined;
+  const asking = offers
+    ? averageOffers(balance, openingPrices, list.map((f) => ({
+        id: f.id, sector: profile(balance, f).sector, capacity: capacity[f.id], market: { offer: offers[f.id] },
+      }) as Parameters<typeof averageOffers>[2][number]))
+    : openingPrices;
+  const demand = finalDemand(balance, asking, scenario, { seed: draft.seed, turn }, factors);
   // Cash a company may put into investments: what is left above a week of running costs.
   const investable = (firm: FirmState) => investableCash(balance, firm, draft.accounts[firm.id], openingPrices);
   const investment = balance.investment ? weeklyRequests(balance, list, turn, investable) : undefined;
@@ -479,6 +491,7 @@ export function resolveTurn(
   const solution = solveProduction(
     buildSnapshot({
       investment,
+      offers,
       balance,
       wageFactor: effects?.wage,
       reserved: world
@@ -659,13 +672,15 @@ export function resolveTurn(
 
     const sector = firmConfig(firm.id).sector;
     const cash = draft.accounts[firm.id];
+    const rivalry = offers ? marketPosition(solution, firm, sector, result.revenue, offers[firm.id]) : undefined;
     firm.reports.push({
       turn,
       capacity: capacity[firm.id],
       planned: plan.planned,
       output: plan.output,
       sold: plan.sold,
-      salePrice: openingPrices[sector],
+      salePrice: rivalry && plan.sold > 0 ? Math.round((result.revenue * 1_000_000) / plan.sold) : openingPrices[sector],
+      ...(rivalry ?? {}),
       limiting: plan.limiting,
       orders: plan.orders,
       received: plan.received,
@@ -692,6 +707,13 @@ export function resolveTurn(
         ? { capex, impairment: impairment[firm.id] ?? 0, inProgress: firm.corp!.inProgress }
         : {}),
     });
+  }
+
+  if (offers) {
+    for (const firm of list) {
+      firm.offer = offers[firm.id];
+      firm.sources = sourcesOf(solution, firm.id);
+    }
   }
 
   // Idle cash of households, the fund and investors returns to the economy.
@@ -734,7 +756,7 @@ export function resolveTurn(
   const sectorReports = {} as BySector<SectorReport>;
   for (const sector of worldOf(balance).sectorIds) {
     const flow = solution.sectors[sector];
-    prices[sector] = nextQuote(
+    const quoted = nextQuote(
       balance.pricing,
       openingPrices[sector],
       balance.sectors[sector].basePrice,
@@ -745,6 +767,9 @@ export function resolveTurn(
         safetyStock(balance, sector),
       ),
     );
+    // The reference price also follows what buyers actually paid.
+    const follow = balance.competition?.referenceFollow ?? 0;
+    prices[sector] = flow.average ? Math.round((1 - follow) * quoted + follow * flow.average) : quoted;
     sectorReports[sector] = {
       turn,
       ...flow,
@@ -824,6 +849,7 @@ export function resolveTurn(
     (draft.economy ??= []).push(economyWeek(balance, draft, turn));
     draft.news.push(...economyNews(balance, turn, draft));
   }
+  if (balance.competition) draft.news.push(...competitionNews(balance, turn, draft));
 
   const paidNow = draft.ledger.filter((t) => t.turn === turn && t.reason === 'dividend');
   const before = draft.valuationHistory[draft.valuationHistory.length - 2];

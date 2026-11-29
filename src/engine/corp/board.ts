@@ -11,7 +11,7 @@ import { FULL_CONDITION, capacityFactor, restoreCost, weeklyWear } from '../main
 import { cashReserve } from '../dividends';
 import { unitVariableCost } from '../production';
 import { toQty, toUnits } from '../resources';
-import type { Cents, FirmId, MandateType, ProjectType, SectorId } from '../types';
+import type { BySector, Cents, FirmId, MandateType, PricingPolicy, ProjectType, SectorId, SourcingPolicy } from '../types';
 import type { PublicView } from '../view';
 import { profile } from './profile';
 import { emptyUpgrades, openProject, PROJECT_TYPES, quoteProject } from './projects';
@@ -85,7 +85,19 @@ export function estimateProject(
       room += orderRoom(balance, view, plant.sector) * balance.investment.backlogWeight;
       room = Math.max(0, room - plannedUnits(balance, view, plant.sector, id));
     }
-    benefit = Math.min(grown.units - plant.units, room) * Math.max(0, margin) - carry;
+    let price = margin;
+    if (balance.competition) {
+      // A plant that is full while asking no more than its rivals can take some of their customers,
+      // at a somewhat lower price: more supply pushes it down.
+      const world = worldOf(balance);
+      const peers = world.firms.filter((f) => f.sector === plant.sector && f.id !== id);
+      const own = view.firms[id].offer ?? view.prices[plant.sector];
+      const rivals = peers.reduce((a, f) => a + toUnits(view.firms[f.id].reports.at(-1)?.sold ?? 0), 0);
+      const asked = peers.reduce((a, f) => a + (view.firms[f.id].offer ?? view.prices[plant.sector]), 0) / Math.max(1, peers.length);
+      if (now.utilisation > 0.9 && own <= asked) room += rivals * 0.08;
+      price = margin + (own - view.prices[plant.sector]) - Math.round(0.02 * view.prices[plant.sector]);
+    }
+    benefit = Math.min(grown.units - plant.units, room) * Math.max(0, price) - carry;
   } else if (type === 'automation') {
     benefit = (plant.wage - grown.wage) * now.output - carry;
   } else if (type === 'efficiency') {
@@ -202,4 +214,52 @@ export function planBoard(balance: Balance, view: PublicView, id: FirmId, mandat
   if (!best) return { saving: false };
   const excess = view.accounts[id] - cashReserve(balance, firm, view.prices) / balance.dividends.reserveWeeks;
   return excess >= rules.cashCover * best.cost ? { start: best, saving: false } : { saving: true };
+}
+
+export type MarketStyle = 'dominate' | 'expand' | 'turnaround' | 'income';
+
+/**
+ * CORP-02: how a company should price and buy, judged from its published results.
+ * A price war that loses money or drains the cash is given up.
+ */
+export function marketStance(
+  balance: Balance,
+  view: PublicView,
+  id: FirmId,
+  style?: MarketStyle,
+): { pricing: PricingPolicy; sourcing: SourcingPolicy; suppliers: Partial<BySector<FirmId>> } {
+  const firm = view.firms[id];
+  const recent = firm.reports.slice(-4);
+  const mean = (value: (r: (typeof recent)[number]) => number) => recent.reduce((a, r) => a + value(r), 0) / Math.max(1, recent.length);
+  const load = mean((r) => (r.capacity > 0 ? (r.requested ?? r.output) / r.capacity : 0));
+  const losing = recent.length === 4 && mean((r) => r.ebitda) <= 0;
+  const tight = view.accounts[id] < cashReserve(balance, firm, view.prices) / 2;
+  const world = worldOf(balance);
+  const sector = world.firm(id).sector;
+  const peers = world.firms.filter((f) => f.sector === sector);
+  // Share of the sector's capacity under the same owner.
+  const held = firm.controller
+    ? peers.filter((f) => view.firms[f.id].controller === firm.controller).reduce((a, f) => a + f.capacity, 0) /
+      peers.reduce((a, f) => a + f.capacity, 0)
+    : 0;
+  let pricing: PricingPolicy = 'auto';
+  if (losing || tight) pricing = 'auto';
+  else if (style === 'dominate') pricing = held >= 0.5 ? 'margin' : load < 0.85 ? 'share' : 'auto';
+  else if (style === 'expand') pricing = load < 0.88 ? 'share' : 'auto';
+  else if (style === 'turnaround') pricing = load < 0.65 ? 'share' : 'margin';
+  else if (style === 'income') pricing = load > 0.8 ? 'margin' : 'auto';
+  else if (load < 0.6) pricing = 'share';
+  else if (load > 0.97) pricing = 'margin';
+  // Owners who integrate buy from their own companies when those serve the input.
+  const suppliers: Partial<BySector<FirmId>> = {};
+  if (firm.controller && (style === 'expand' || style === 'dominate')) {
+    for (const input of Object.keys(profile(balance, firm).recipe)) {
+      const own = world.firms.find((f) => f.sector === input && f.id !== id && view.firms[f.id].controller === firm.controller);
+      if (own) suppliers[input as SectorId] = own.id;
+    }
+  }
+  const sourcing: SourcingPolicy = Object.keys(suppliers).length
+    ? 'preferred'
+    : style === 'income' ? 'reliable' : style === 'turnaround' || style === 'dominate' || tight || losing ? 'cheapest' : 'balanced';
+  return { pricing, sourcing, suppliers };
 }

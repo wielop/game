@@ -2,6 +2,7 @@
  * One validation path for humans and AI. Orders reserve cash and shares against
  * the opening position of the week.
  */
+import { PRICING_POLICIES, SOURCING_POLICIES } from './competition';
 import { getBalance } from './config/versions';
 import { openProject, PROJECT_TYPES, quoteProject } from './corp/projects';
 import { firmConfig, worldOf } from './config/world';
@@ -104,13 +105,35 @@ function policyError(
   ) {
     return `${name}: niedozwolone ustawienie zarządu.`;
   }
+  const competes = order.pricing !== undefined || order.price !== undefined || order.sourcing !== undefined || order.suppliers !== undefined;
+  if (competes) {
+    if (!balance.competition) return `${name}: ceny i dostawcy działają tylko w nowszej karierze.`;
+    if (
+      (order.pricing !== undefined && !PRICING_POLICIES.includes(order.pricing)) ||
+      (order.sourcing !== undefined && !SOURCING_POLICIES.includes(order.sourcing))
+    ) {
+      return `${name}: niedozwolone ustawienie zarządu.`;
+    }
+    if (order.price !== undefined && !(Number.isSafeInteger(order.price) && order.price > 0)) return `${name}: niepoprawna cena.`;
+    if (order.pricing === 'manual' && order.price === undefined) return `${name}: podaj cenę.`;
+    for (const [input, supplier] of Object.entries(order.suppliers ?? {})) {
+      const world = worldOf(balance);
+      if (supplier === order.firmId || !world.firmIds.includes(supplier!) || world.firm(supplier!).sector !== input) {
+        return `${name}: niepoprawny dostawca.`;
+      }
+    }
+  }
   if (
     firm.policy.dividend === order.dividend &&
     firm.policy.outputLimitPct === order.outputLimitPct &&
     firm.policy.maintenance === order.maintenance &&
     (order.mandate ?? firm.policy.mandate) === firm.policy.mandate &&
     (order.delegated ?? firm.policy.delegated ?? false) === (firm.policy.delegated ?? false) &&
-    (order.stockWeeks ?? firm.policy.stockWeeks ?? 0) === (firm.policy.stockWeeks ?? 0)
+    (order.stockWeeks ?? firm.policy.stockWeeks ?? 0) === (firm.policy.stockWeeks ?? 0) &&
+    (order.pricing ?? firm.policy.pricing ?? 'auto') === (firm.policy.pricing ?? 'auto') &&
+    (order.price ?? firm.policy.price) === firm.policy.price &&
+    (order.sourcing ?? firm.policy.sourcing ?? 'balanced') === (firm.policy.sourcing ?? 'balanced') &&
+    JSON.stringify(order.suppliers ?? firm.policy.suppliers ?? {}) === JSON.stringify(firm.policy.suppliers ?? {})
   ) {
     return `${name}: ta polityka już obowiązuje.`;
   }

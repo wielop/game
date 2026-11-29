@@ -1,3 +1,4 @@
+import type { PricingPolicy, SourcingPolicy } from '../engine/types';
 import { CORP } from '../engine/config/corp';
 import { toUnits } from '../engine/resources';
 import type { InvestorId, NewsKind, Order, SectorId } from '../engine/types';
@@ -89,3 +90,11 @@ export function orderLabel(order: Order): string {
   const limit = order.limit ? ` ${order.type === 'buy' ? 'do' : 'od'} ${money(order.limit)}` : '';
   return `${order.type === 'buy' ? 'Kup' : 'Sprzedaj'} ${order.shares} ud. ${firmName(order.firmId)}${limit}`;
 }
+
+export const PRICING_LABELS: Record<PricingPolicy, string> = {
+  auto: 'Automatyczna', margin: 'Maksymalizacja marży', share: 'Zdobywanie rynku', stable: 'Stabilna cena', manual: 'Ręczna',
+};
+
+export const SOURCING_LABELS: Record<SourcingPolicy, string> = {
+  balanced: 'Zrównoważony', cheapest: 'Najtańsi', reliable: 'Najbardziej niezawodni', preferred: 'Preferowani dostawcy', diversified: 'Wielu dostawców',
+};

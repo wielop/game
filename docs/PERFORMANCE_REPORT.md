@@ -54,3 +54,16 @@ Zamówienia inwestycyjne nie zmieniają istotnie czasu tury; zapis rośnie o ok.
 symulacji ekonomicznych (do 900 ms) pochodzą z obciążonej maszyny i nie są pomiarem wydajności. Tabele wyżej
 dotyczą `world01` z 0.1.5. `perf.ts 48` mierzy teraz `eco13` (`BALANCE=world01` dla poprzedniego).
 
+## CORP-02 (0.1.7)
+
+48 spółek, 16 inwestorów, 52 tygodnie, oba balanse na kodzie 0.1.7, jeden przebieg:
+
+| Balans | Średnio | Mediana | p95 | Sterta | Zapis | Zapisywanie | Wczytanie |
+|---|---|---|---|---|---|---|---|
+| `eco13` | 188 ms | 182 ms | 276 ms | 70 MB | 4,8 MB | 206 ms | 211 ms |
+| `corp02` | 287 ms | 300 ms | 447 ms | 68 MB | 4,9 MB | 208 ms | 225 ms |
+
+Konkurencja kosztuje ok. 65% czasu tury (przydział zamówień dla każdego kupującego, także w prognozach AI). Cel
+(mediana < 500 ms) spełniony; powyżej 48 spółek trzeba będzie to zoptymalizować przed WORLD-02: pamiętanie wag w
+obrębie tury, tańsza prognoza, Web Worker.
+

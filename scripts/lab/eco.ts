@@ -82,6 +82,18 @@ for (let seed = 1; seed <= seeds; seed++) {
     }
   }
   checkInvariants(s);
+  const priced = world.sectorIds.filter((sector) => world.firms.some((f) => f.sector === sector && s.firms[f.id].offer));
+  if (priced.length) {
+    // Spread of offers within a sector and the largest market share, at the end.
+    for (const sector of priced) {
+      const list = world.firms.filter((f) => f.sector === sector);
+      const offers = list.map((f) => s.firms[f.id].offer!);
+      add('priceSpread%', (100 * (Math.max(...offers) - Math.min(...offers))) / s.prices[sector] / priced.length);
+      add('topShare%', (100 * Math.max(...list.map((f) => s.firms[f.id].reports.at(-1)!.share!))) / priced.length);
+    }
+  }
+  const lossWeeks = world.firmIds.flatMap((id) => s.firms[id].reports);
+  add('lossWeeks%', (100 * lossWeeks.filter((r) => r.ebitda < 0).length) / lossWeeks.length);
   const part = (from: number, to: number, f: (w: EconomyWeek) => number) => {
     const rows = history.slice(from, to);
     return rows.reduce((a, w) => a + f(w), 0) / rows.length;

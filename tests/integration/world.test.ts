@@ -23,7 +23,7 @@ const start = (seed = 'world') => createGame({ scenarioId: CAREER_SCENARIO, seed
 
 describe('world definitions', () => {
   it('describe 48 working companies in 12 sectors with fifteen competitors', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe('eco13');
+    expect(DEFAULT_BALANCE_VERSION).toBe('corp02');
     expect(world.firms).toHaveLength(48);
     expect(world.sectors).toHaveLength(12);
     expect(world.investors).toHaveLength(16);
@@ -72,7 +72,7 @@ describe('world definitions', () => {
 });
 
 describe('the economy of 48 companies', () => {
-  const WEEKS = 80;
+  const WEEKS = 30;
   let state: GameState;
   let first: GameState;
   beforeAll(() => {

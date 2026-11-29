@@ -2,8 +2,9 @@
 
 Nadrzędny dokument: `CODEX_SPEC.md`. **Gra jest karierą bez limitu czasu** (decyzja właściciela) — nie dodawaj
 trybów o ustalonej długości. `createGame({ turns: liczba })` istnieje tylko dla referencji, zgodności i laboratorium.
-Stan: M0, M1, BAL-01, DOM-01, MKT-01, CORP-01, WORLD-01 i ECO-13A gotowe (0.1.6). Następne zadanie: CORP-02
-(konkurencja cenowa i dostawcy), potem WORLD-02 — **nie zaczynaj bez polecenia właściciela**. Otwarte decyzje: `docs/DECISION_LOG.md`.
+Stan: M0, M1, BAL-01, DOM-01, MKT-01, CORP-01, WORLD-01, ECO-13A i CORP-02 gotowe (0.1.7). Następne zadanie:
+WORLD-02 (nowe spółki, emisje, IPO) — **nie zaczynaj bez polecenia właściciela**. Właściciel chce wersję roboczą
+w grze przed testami i bardzo krótkie testy. Otwarte decyzje: `docs/DECISION_LOG.md`.
 
 ## Polecenia
 
@@ -65,7 +66,7 @@ Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
 - Listę spółek, sektorów i inwestorów bierz ze świata (`worldOf(balance)`), nigdy ze stałych. Testy starych
   zachowań przypinaj do `balanceVersion`.
 - Moce, płace, receptury, koszty i wartość majątku spółki czytaj przez `corp/profile.ts`, nie z `firmConfig`.
-- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`, `dom01`, `mkt01`, `corp01`, `world01`, `eco13`) nie zmieniaj** — utwórz nową przez
+- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`, `dom01`, `mkt01`, `corp01`, `world01`, `eco13`, `corp02`) nie zmieniaj** — utwórz nową przez
   `deriveBalance`, zarejestruj w `versions.ts`, porównaj w laboratorium na tych samych seedach i opisz.
   Stare zapisy grają dalej na swojej konfiguracji.
 - Zmiana kształtu stanu: podnieś `SCHEMA_VERSION`, dopisz migrację w `migration.ts` i test na starym zapisie.

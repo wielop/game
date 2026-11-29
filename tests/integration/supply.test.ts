@@ -42,7 +42,7 @@ const run = (s: GameState, weeks: number, orders: Order[] = []) => {
 
 describe('investment orders', () => {
   it('are the default and leave published balances untouched', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe('eco13');
+    expect(DEFAULT_BALANCE_VERSION).toBe('corp02');
     expect(getBalance('world01').investment).toBeUndefined();
     expect(WORLD01.corp!.boards.busy).not.toBe(ECO13.corp!.boards.busy);
     for (const id of ['nord', 'metro', 'quantum']) {

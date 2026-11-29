@@ -134,6 +134,13 @@ function fromSchema6(data: SaveData): SaveData {
   return copy;
 }
 
+/** Schema 7 (game 0.1.6) -> 8: optional prices and market shares; older careers keep their rules. */
+function fromSchema7(data: SaveData): SaveData {
+  const copy = JSON.parse(JSON.stringify(data)) as SaveData;
+  copy.state.schemaVersion = 8;
+  return copy;
+}
+
 export function migrateSave(data: SaveData): SaveData {
   let current = data;
   if (current.state.schemaVersion === 1) current = fromSchema1(current);
@@ -142,5 +149,6 @@ export function migrateSave(data: SaveData): SaveData {
   if (current.state.schemaVersion === 4) current = fromSchema4(current);
   if (current.state.schemaVersion === 5) current = fromSchema5(current);
   if (current.state.schemaVersion === 6) current = fromSchema6(current);
+  if (current.state.schemaVersion === 7) current = fromSchema7(current);
   return current;
 }

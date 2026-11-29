@@ -7,6 +7,7 @@ import { inventoryValue, bookEquity } from '../../engine/companies';
 import { type FirmReport } from '../../engine/types';
 import { LineChart } from '../components/Charts';
 import { FirmDemand } from '../components/Orders';
+import { MarketPosition } from '../components/MarketPosition';
 import { Delta, FirmLink, Panel, SectorTag, Stat } from '../components/common';
 import { Investments } from '../components/Investments';
 import { Management } from '../components/Management';
@@ -130,6 +131,7 @@ export function Company() {
         </Panel>
       )}
 
+      {rules.competition && <MarketPosition firmId={id} />}
       {rules.investment && <FirmDemand firmId={id} />}
 
       <Panel title={`Branża: ${sectorName(config.sector)}`} testId="peers">

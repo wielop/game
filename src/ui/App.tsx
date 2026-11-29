@@ -11,6 +11,7 @@ import { money, percent, SECTOR_COLORS, sectorName } from './format';
 import { CapitalMarket } from './screens/CapitalMarket';
 import { Company } from './screens/Company';
 import { Competitors } from './screens/Competitors';
+import { Competition } from './screens/Competition';
 import { Economy } from './screens/Economy';
 import { EconomicNetwork } from './screens/EconomicNetwork';
 import { Empire } from './screens/Empire';
@@ -27,6 +28,7 @@ const NAV: { id: ScreenId; label: string }[] = [
   { id: 'empire', label: 'Moje imperium' },
   { id: 'market', label: 'Rynek' },
   { id: 'company', label: 'Spółki' },
+  { id: 'competition', label: 'Konkurencja' },
   { id: 'economy', label: 'Gospodarka' },
   { id: 'map', label: 'Mapa' },
   { id: 'news', label: 'Informacje' },
@@ -39,6 +41,7 @@ const HELP: Record<ScreenId, string> = {
   empire: 'Spółki, które kontrolujesz: ich gotówka, projekty i pilne sprawy. Poniżej ustawiasz politykę i zlecasz inwestycje — analiza pokazuje scenariusze, nie gwarancje.',
   market: 'Zlecenia mają limit ceny i rozliczają się w jednej aukcji na koniec tygodnia. Możesz też złożyć ofertę pakietową wybranemu inwestorowi. „Wycena” to szacunek, „kurs” to cena rzeczywistych transakcji.',
   company: 'Raport jednej spółki: właściciele, wycena, wyniki, dostawcy i odbiorcy. Przy 51 udziałach pojawi się panel zarządu.',
+  competition: 'Wszystkie spółki jednej branży: ceny, sprzedaż, udział w rynku i niezawodność. Ceny swoich spółek ustawiasz w „Moje imperium”.',
   economy: 'Realny popyt (konsumpcja, eksport, inwestycje), gospodarstwa domowe, obieg pieniądza i zamówienia, które projekty spółek składają u producentów.',
   map: 'Kto od kogo kupuje. Symulator po prawej liczy skutki założonej awarii na tym samym modelu, którym działa gospodarka.',
   news: 'Ceny towarów, niedobory z przyczynami i serwis informacyjny. Ostrzeżenia nie są pewnością.',
@@ -121,7 +124,7 @@ export function App() {
         </div>
         <div className={`layout ${shown === 'summary' ? 'no-orders' : ''}`}>
           <nav aria-label="Główne ekrany">
-            {NAV.filter((item) => (item.id !== 'empire' || rules.corp) && (item.id !== 'economy' || rules.investment)).map((item) => (
+            {NAV.filter((item) => (item.id !== 'empire' || rules.corp) && (item.id !== 'economy' || rules.investment) && (item.id !== 'competition' || rules.competition)).map((item) => (
               <button type="button" key={item.id} className={shown === item.id ? 'on' : ''} aria-current={shown === item.id ? 'page' : undefined} onClick={() => open(item.id)} data-testid={`nav-${item.id}`}>
                 {item.label}
               </button>
@@ -138,6 +141,7 @@ export function App() {
             {shown === 'company' && <Company />}
             {shown === 'map' && <EconomicNetwork />}
             {shown === 'economy' && <Economy />}
+            {shown === 'competition' && <Competition />}
             {shown === 'news' && <Intelligence />}
             {shown === 'rivals' && <Competitors />}
             {shown === 'finance' && <Finance />}

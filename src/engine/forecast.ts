@@ -15,7 +15,8 @@ import { autonomousLevel, capacityFactor, FULL_CONDITION, maintenanceStep, repla
 import { marketPressure, nextQuote, safetyStock } from './market';
 import { solveProduction, workingCapital, type SectorFlow } from './production';
 import { toQty } from './resources';
-import { buildSnapshot } from './snapshot';
+import { buildSnapshot, weekOffers } from './snapshot';
+import { sourcesOf } from './rivalry';
 import {
   type BySector,
   type Cents,
@@ -165,9 +166,11 @@ function project(view: PublicView, options: ForecastOptions): Forecast {
     const investable = (firm: FirmState) => investableCash(balance, firm, accounts[firm.id], prices);
     const investment = balance.investment ? weeklyRequests(balance, firms, turn, investable) : undefined;
     const spare = investment ? Object.fromEntries(firms.map((f) => [f.id, investable(f)])) : {};
+    const offers = balance.competition ? weekOffers(balance, firms, prices, wageFactor) : undefined;
     const solution = solveProduction(
       buildSnapshot({
         investment,
+        offers,
         balance,
         expected,
         firms,
@@ -206,6 +209,15 @@ function project(view: PublicView, options: ForecastOptions): Forecast {
       accounts.households += plan.wages;
       accounts.external += upkeepAndRent;
       firm.inventory = result.inventory;
+      if (offers) {
+        // The next projected week prices from this one.
+        firm.offer = offers[firm.id];
+        firm.sources = sourcesOf(solution, firm.id);
+        firm.reports = [
+          ...firm.reports.slice(-7),
+          { capacity: capacity[firm.id], planned: plan.planned, output: plan.output, requested: plan.requested } as FirmState['reports'][number],
+        ];
+      }
       if (investment) settleSupply(balance, firm, deliveries[firm.id] ?? [], investment.requests, spare[firm.id], prices, turn);
       firm.arrears += plan.fixedUnpaid + plan.storageUnpaid - plan.arrearsPaid;
       const instalment = observed?.instalments[firm.id];
@@ -263,7 +275,9 @@ function project(view: PublicView, options: ForecastOptions): Forecast {
       const relieved = flow.imported
         ? { desired: flow.desired, delivered: flow.delivered + flow.imported, offered: flow.offered + flow.imported }
         : flow;
-      next[s] = nextQuote(balance.pricing, prices[s], balance.sectors[s].basePrice, marketPressure(balance.pricing, relieved, safetyStock(balance, s)));
+      const quoted = nextQuote(balance.pricing, prices[s], balance.sectors[s].basePrice, marketPressure(balance.pricing, relieved, safetyStock(balance, s)));
+      const follow = balance.competition?.referenceFollow ?? 0;
+      next[s] = flow.average ? Math.round((1 - follow) * quoted + follow * flow.average) : quoted;
       report[s] = { ...flow, price: prices[s], nextPrice: next[s] };
     }
     sectors.push(report);

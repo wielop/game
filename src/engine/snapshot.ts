@@ -1,9 +1,10 @@
 /** Builds the input of the physical solver from game-like data. */
+import { loadOf, offerPrice, reliability } from './competition';
 import type { Balance } from './config/balance';
 import { worldOf } from './config/world';
 import { profile } from './corp/profile';
 import type { FinalDemand } from './demand';
-import type { MarketSnapshot } from './production';
+import { unitVariableCost, type MarketSnapshot } from './production';
 import { toQty, valueOf } from './resources';
 import {
   type AccountId,
@@ -27,10 +28,13 @@ export function buildSnapshot(input: {
   expected?: Partial<BySector<Qty>>;
   wageFactor?: Partial<Record<FirmId, number>>;
   reserved?: Partial<Record<FirmId, Cents>>;
+  /** CORP-02: offer price of every company this week. */
+  offers?: Record<FirmId, Cents>;
   /** ECO-13A: requests of the week and the cash each buyer may use for them. */
   investment?: { requests: InvestmentRequest[]; budgets: Record<AccountId, Cents> };
 }): MarketSnapshot {
   const { balance } = input;
+  const offers = balance.competition ? (input.offers ?? weekOffers(balance, input.firms, input.prices, input.wageFactor)) : undefined;
   return {
     balance,
     expected: input.expected,
@@ -58,7 +62,20 @@ export function buildSnapshot(input: {
           if (balance.sectors[s].storable) restock[s] = Math.floor((toQty(plant.units) * perMille * weeks) / 1000);
         }
       }
+      const compete = balance.competition;
       return {
+        ...(compete
+          ? {
+              market: {
+                offer: offers![firm.id],
+                reliability: reliability(compete, firm.reports, plant.units),
+                manual: firm.policy.pricing === 'manual',
+                sourcing: firm.policy.sourcing ?? 'balanced',
+                suppliers: firm.policy.suppliers,
+                history: firm.sources,
+              },
+            }
+          : {}),
         id: firm.id,
         sector: plant.sector,
         capacity: input.capacity[firm.id],
@@ -75,3 +92,34 @@ export function buildSnapshot(input: {
     }),
   };
 }
+
+/** Offers of the coming week, from the opening position of every company. */
+export function weekOffers(
+  balance: Balance,
+  firms: FirmState[],
+  reference: BySector<Cents>,
+  wageFactor: Partial<Record<FirmId, number>> = {},
+): Record<FirmId, Cents> {
+  const rules = balance.competition!;
+  // Input costs are judged at what the market asked last week.
+  const last: BySector<Cents> = { ...reference };
+  const sums: Partial<BySector<[number, number]>> = {};
+  for (const firm of firms) {
+    const sector = profile(balance, firm).sector;
+    if (!firm.offer) continue;
+    const entry = (sums[sector] ??= [0, 0]);
+    entry[0] += firm.offer;
+    entry[1] += 1;
+  }
+  for (const [sector, [value, count]] of Object.entries(sums) as [SectorId, [number, number]][]) {
+    last[sector] = Math.round(value / count);
+  }
+  return Object.fromEntries(
+    firms.map((firm) => {
+      const plant = profile(balance, firm);
+      const cost = unitVariableCost(balance, plant.sector, last, wageFactor[firm.id], plant);
+      return [firm.id, offerPrice(rules, firm.policy, firm.offer, reference[plant.sector], cost, loadOf(firm.reports))];
+    }),
+  );
+}
+

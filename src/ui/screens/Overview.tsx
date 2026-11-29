@@ -56,10 +56,10 @@ export function Overview() {
           <button type="button" onClick={() => open('market')}>Porównaj wszystkie spółki na rynku →</button>
         </Panel>
       )}
-      {!rules.investment && (
+      {!rules.competition && (
         <p className="alert alert-warning" role="status" data-testid="old-career">
           <b>Ta kariera powstała w starszej wersji</b> i toczy się na dawnych zasadach
-          {rules.worldId ? ': inwestycje nie tworzą zamówień krajowych.' : ` w świecie 12 spółek${game.market ? (rules.corp ? '.' : ', bez inwestycji.') : ', bez rynku kapitałowego.'}`} Nowości
+          {rules.investment ? ': spółki mają jedną cenę sektora.' : rules.worldId ? ': inwestycje nie tworzą zamówień krajowych.' : ` w świecie 12 spółek${game.market ? (rules.corp ? '.' : ', bez inwestycji.') : ', bez rynku kapitałowego.'}`} Nowości
           są w nowej karierze (Menu → Nowa kariera).
         </p>
       )}

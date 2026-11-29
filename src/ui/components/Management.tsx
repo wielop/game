@@ -13,6 +13,7 @@ import {
   type OutputLimit,
 } from '../../engine/types';
 import { useUi } from '../context';
+import { MarketPolicy, type MarketChoice } from './MarketPolicy';
 import { DIVIDEND_LABELS, MAINTENANCE_LABELS, MANDATE_LABELS, money, percent } from '../format';
 import { withOrder } from '../useGame';
 
@@ -28,11 +29,15 @@ export function Management({ firmId }: { firmId: string }) {
   const [delegated, setDelegated] = useState(current.delegated ?? false);
   const [stock, setStock] = useState(current.stockWeeks ?? 0);
   const [done, setDone] = useState(false);
+  const [market, setMarket] = useState<MarketChoice>({
+    pricing: current.pricing ?? 'auto', price: current.price, sourcing: current.sourcing ?? 'balanced', suppliers: current.suppliers ?? {},
+  });
   const plant = profile(rules, firm);
   const storable = Object.keys(plant.recipe).some((s) => rules.sectors[s as keyof typeof rules.sectors].storable);
   const order: Order = {
     type: 'policy', firmId, dividend, outputLimitPct: limit, maintenance: upkeep,
     ...(rules.corp ? { mandate, delegated, stockWeeks: storable ? stock : 0 } : {}),
+    ...(rules.competition ? { ...market, price: market.pricing === 'manual' ? market.price : firm.policy.price } : {}),
   };
   const check = checkOrders(game, 'player', withOrder(pending, order));
   const change = (next: () => void) => { next(); setDone(false); };
@@ -62,6 +67,9 @@ export function Management({ firmId }: { firmId: string }) {
             {percent(rules.maintenance.fullPerformance)} stanu technicznego spadają moce.
           </span>
         </label>
+      )}
+      {rules.competition && (
+        <MarketPolicy firmId={firmId} choice={market} base={firm.policy} onChange={(next) => change(() => setMarket(next))} />
       )}
       {rules.corp && (
         <>

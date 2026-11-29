@@ -5,6 +5,7 @@
  * Orders pass through the same validation as the player's.
  */
 import type { Balance } from '../config/balance';
+import { marketStance } from '../corp/board';
 import { getBalance } from '../config/versions';
 import { firmConfig, worldOf } from '../config/world';
 import { FULL_CONDITION } from '../maintenance';
@@ -362,6 +363,7 @@ export function decide(
 
 const LIMIT_HOLD_WEEKS = 13;
 
+const PRICING_NAMES = { auto: 'automatyczna', margin: 'marża', share: 'zdobywanie rynku', stable: 'stabilna cena', manual: 'ręczna' };
 const UPKEEP_NAMES: Record<MaintenanceLevel, string> = {
   none: 'wstrzymana',
   reduced: 'ograniczona',
@@ -454,6 +456,7 @@ function bestPolicy(
         mandate,
         delegated: true,
         stockWeeks: p.weights.risk > 0.85 ? 1 : 0,
+        ...(balance.competition ? marketStance(balance, view, id, p.market) : {}),
       };
     }
     if (
@@ -462,7 +465,10 @@ function bestPolicy(
       chosen.maintenance === firm.policy.maintenance &&
       chosen.mandate === firm.policy.mandate &&
       chosen.delegated === firm.policy.delegated &&
-      (chosen.stockWeeks ?? 0) === (firm.policy.stockWeeks ?? 0)
+      (chosen.stockWeeks ?? 0) === (firm.policy.stockWeeks ?? 0) &&
+      (chosen.pricing ?? 'auto') === (firm.policy.pricing ?? 'auto') &&
+      (chosen.sourcing ?? 'balanced') === (firm.policy.sourcing ?? 'balanced') &&
+      JSON.stringify(chosen.suppliers ?? {}) === JSON.stringify(firm.policy.suppliers ?? {})
     ) {
       continue;
     }
@@ -476,6 +482,10 @@ function bestPolicy(
     if (chosen.maintenance !== firm.policy.maintenance) {
       reasons.push(`konserwacja: ${UPKEEP_NAMES[chosen.maintenance]} (stan techniczny ${share(firm.condition / FULL_CONDITION)})`);
     }
+    if ((chosen.pricing ?? 'auto') !== (firm.policy.pricing ?? 'auto')) {
+      reasons.push(`polityka cenowa: ${PRICING_NAMES[chosen.pricing!]}`);
+    }
+    if ((chosen.sourcing ?? 'balanced') !== (firm.policy.sourcing ?? 'balanced')) reasons.push('zmienia sposób wyboru dostawców');
     if (chosen.mandate !== firm.policy.mandate) {
       reasons.push(`zarząd inwestuje według strategii: ${chosen.mandate === 'growth' ? 'wzrost' : 'rentowność'}`);
     }

@@ -185,6 +185,20 @@ portfel zamówień, przepływy pieniądza i salda pięciu grup kont.
 Raport WORLD-01 pokazywał „daninę 0”, bo mierzył tylko daninę spółek. Transfer funduszu działał i był duży
 (rząd 0,3 mln $ tygodniowo). Pełna reforma obiegu: ECO-13B.
 
+## Konkurencja producentów (`corp02`, CORP-02)
+
+Zasady: `PRODUCT_MARKET_DESIGN.md`. Zamiast jednej ceny sektora każda spółka ma ofertę, a przydział sprzedaży zależy
+od wyboru kupujących i mocy. Popyt końcowy reaguje na średnią cenę ofert.
+
+### Kierunek ECO-13B (niewdrożony)
+
+- Oddzielić animatora rynku od długoterminowych inwestorów instytucjonalnych (dziś jeden fundusz robi obie rzeczy).
+- Gospodarstwa mogą posiadać aktywa finansowe przez fundusze; ich dochód z dywidend wynika z faktycznie posiadanych
+  udziałów.
+- Przyszłe podatki i wydatki sektora publicznego.
+- Jawny bilans wymiany zagranicznej.
+- Żadne cudze dywidendy nie trafiają do gospodarstw automatycznie: każda wypłata ma podstawę i rozliczenie.
+
 ## Danina od bezczynnej gotówki — dług projektowy
 
 Właściciel **nie akceptuje** jej jako mechaniki docelowej. Działa tymczasowo, bo bez niej kariera zamiera.

@@ -1,5 +1,10 @@
 # Zarządzanie przedsiębiorstwami (CORP-01, wersja 0.1.4)
 
+> **CORP-02 (0.1.7, `corp02`)**: właściciel ustala politykę cenową (automatyczna, marża, zdobywanie rynku, stabilna,
+> ręczna), sposób wyboru dostawców i preferowanych dostawców; nowe ekrany „Konkurencja” i „Pozycja na rynku”.
+> Polityki obowiązują do zmiany. Spółka przejęta przez gracza ma ceny automatyczne, dopóki ich nie zmienisz, i sama
+> nie inwestuje bez delegowania zarządu. `PRODUCT_MARKET_DESIGN.md`.
+
 > **ECO-13A (0.1.6, `eco13`)** zmienia projekty: zamiast rat 25/50/25 płaconych za granicę projekt zamawia dostawy i
 > płaci przy odbiorze. Koszt początkowy to wycena; zatwierdzony budżet = 115%; ukończenie wymaga dostaw i czasu;
 > właściciel może wstrzymać, wznowić, anulować i podnieść budżet. Zarządy patrzą na kolejki u dostawców i moce

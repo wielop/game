@@ -30,6 +30,7 @@ export function StartScreen({ api }: { api: GameApi }) {
           <ul>
             <li>{world.firms.length} spółek w {world.sectors.length} sektorach połączonych łańcuchem dostaw</li>
             <li>Małe zakłady do przejęcia na start i giganci, na których trzeba urosnąć</li>
+            <li>Spółki konkurują cenami o klientów; ustalasz politykę i dostawców swoich firm</li>
             <li>Inwestycje zamawiają prawdziwe dostawy u krajowych producentów</li>
             <li>Koniunktura, awarie, popyt zależny od płac i import</li>
           </ul>

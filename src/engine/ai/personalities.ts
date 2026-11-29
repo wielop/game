@@ -29,6 +29,8 @@ export interface Personality {
   sellThreshold: number;
   /** Expected return below which a holding is not worth keeping. */
   hurdle: number;
+  /** CORP-02: how controlled companies compete for customers. */
+  market?: 'dominate' | 'expand' | 'turnaround' | 'income';
   /** Optional habits; absent = the defaults the first three competitors use. */
   mandate?: MandateType;
   dividend?: DividendPolicy;
@@ -53,6 +55,7 @@ export interface Personality {
 
 const BASE = {
   kane: {
+    market: 'dominate',
     name: 'Marcus Kane',
     title: 'Monopolista',
     description:
@@ -99,6 +102,7 @@ const BASE = {
     weights: { ret: 1.5, strategic: 0, synergy: 0.15, dip: 0.2, risk: 0.9, liquidity: 0.8, concentration: 1.2, cost: 0.35 },
   },
   crowe: {
+    market: 'turnaround',
     name: 'Victor Crowe',
     title: 'Łowca okazji',
     description:
@@ -122,6 +126,7 @@ const BASE = {
     weights: { ret: 1.1, strategic: 0.2, synergy: 0, dip: 1.1, risk: 0.8, liquidity: 1.0, concentration: 0.7, cost: 0.35 },
   },
   hale: {
+    market: 'expand',
     name: 'Richard Hale',
     title: 'Przemysłowiec',
     description:
@@ -176,6 +181,7 @@ const BASE = {
     weights: { ret: 1.2, strategic: 0.8, synergy: 0.4, dip: 0.4, risk: 0.7, liquidity: 0.9, concentration: 0.5, cost: 0.5 },
   },
   sterling: {
+    market: 'income',
     name: 'Arthur Sterling',
     title: 'Inwestor defensywny',
     description:
@@ -225,6 +231,7 @@ const BASE = {
     weights: { ret: 1.8, strategic: 0, synergy: 0, dip: 0.7, risk: 0.2, liquidity: 0.3, concentration: 0.2, cost: 0.15 },
   },
   cross: {
+    market: 'expand',
     name: 'Dante Cross',
     title: 'Agresor korporacyjny',
     description:
@@ -262,18 +269,21 @@ const variant = (base: keyof typeof BASE, own: Partial<Personality> & Pick<Perso
 export const PERSONALITIES: Record<AiInvestorId, Personality> = {
   ...BASE,
   brandt: variant('sterling', {
+    market: 'income',
     name: 'Nadia Brandt', title: 'Rentierka',
     description: 'Żyje z dywidend: skupuje spokojne spółki z handlu i nieruchomości i każe im wypłacać zyski.',
     goal: 'Stały strumień gotówki', preferredSectors: ['realestate', 'retail', 'logistics'],
     seeksControl: true, offerFrom: 25, offerPremium: 1.15, reserve: 0.1, maxPosition: 0.3, buySizes: [10, 16],
   }),
   lindqvist: variant('crowe', {
+    market: 'turnaround',
     name: 'Oscar Lindqvist', title: 'Inwestor w wartość',
     description: 'Kupuje tanio względem zysków i czeka. Interesują go surowce, paliwa i żywność.',
     goal: 'Zysk z niedoszacowanych spółek', preferredSectors: ['oil', 'fuels', 'food'],
     horizon: 6, reserve: 0.08, defensiveReserve: 0.3, buySizes: [10, 20],
   }),
   raman: variant('voss', {
+    market: 'expand',
     name: 'Priya Raman', title: 'Strateg technologiczna',
     description: 'Przejmuje producentów elektroniki i aut oraz ich dostawców, inwestując w automatyzację.',
     goal: 'Nowoczesny łańcuch technologiczny', preferredSectors: ['electronics', 'automotive', 'logistics'],
@@ -281,12 +291,14 @@ export const PERSONALITIES: Record<AiInvestorId, Personality> = {
     weights: { ret: 1.2, strategic: 0.8, synergy: 0.8, dip: 0.2, risk: 0.6, liquidity: 0.6, concentration: 0.4, cost: 0.3 },
   }),
   reyes: variant('mercer', {
+    market: 'expand',
     name: 'Tomas Reyes', title: 'Konsolidator',
     description: 'Skupuje małe zakłady w dowolnej branży i rozbudowuje je jeden po drugim.',
     goal: 'Portfel wielu kontrolowanych spółek', preferredSectors: ['construction', 'ore', 'food'],
     mandate: 'growth', reserve: 0.06, offerFrom: 12, buySizes: [14, 25], maxPosition: 0.4,
   }),
   falk: variant('sterling', {
+    market: 'income',
     name: 'Ingrid Falk', title: 'Strażniczka infrastruktury',
     description: 'Cierpliwie przejmuje energetykę, paliwa i logistykę.',
     goal: 'Bezpieczna kontrola infrastruktury', preferredSectors: ['energy', 'fuels', 'logistics'],

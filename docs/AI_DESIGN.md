@@ -90,6 +90,14 @@ sprzedają. Crowe docelowo handluje wierzytelnościami (M2); Wolfe nie ma dźwig
 - Właściciel przegląda w tygodniu jedną z kontrolowanych spółek (po kolei).
 - Limit produkcji rywal ustawia tylko przy co najmniej 45% mocy sektora.
 
+## Konkurencja o klientów (CORP-02)
+
+Rywal co tydzień przegląda jedną swoją spółkę i ustawia jej politykę cen i dostawców (`marketStance`): Kane — przy
+połowie mocy sektora marża, inaczej zdobywanie rynku; Hale, Raman, Reyes, Cross — zdobywanie rynku przy wolnych
+mocach i dostawy z własnych spółek; Crowe i Lindqvist — poprawa marży i najtańsi dostawcy; Sterling, Brandt, Falk —
+marża i niezawodni dostawcy; pozostali reagują na obciążenie. Przy stratach lub braku gotówki każdy wraca do cen
+automatycznych. Korzystają tylko z publicznych danych; nie planują wielu tur naprzód.
+
 ## Znane słabości
 
 - Prognoza zakłada, że inni nic nie zrobią; rywale nie modelują się nawzajem.

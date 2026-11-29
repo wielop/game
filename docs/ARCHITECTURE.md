@@ -35,7 +35,7 @@ tests/        unit, integration, e2e, fixtures
 ## Wersje balansu
 
 Silnik nie ma globalnych parametrów: funkcje dostają `Balance`, a stan gry pamięta `balanceVersion`.
-Laboratorium rejestruje własne konfiguracje w locie. Aktualny schemat zapisu to 7 (`state.market`, `FirmState.corp`, `state.households`, trend popytu, `Project.orders` i `state.economy` tylko w nowszych karierach). Zamówienia inwestycyjne: `corp/supply.ts` (czyste funkcje) + solver; pieniądze nadal tylko w `turn.ts`. Zapisy z 0.1.0 i 0.1.1 są
+Laboratorium rejestruje własne konfiguracje w locie. Aktualny schemat zapisu to 8 (`state.market`, `FirmState.corp`, `state.households`, trend popytu, `Project.orders`, `state.economy`, `FirmState.offer/sources` i udziały w raportach tylko w nowszych karierach). Zamówienia inwestycyjne: `corp/supply.ts` (czyste funkcje) + solver; pieniądze nadal tylko w `turn.ts`. Zapisy z 0.1.0 i 0.1.1 są
 migrowane i grają dalej na swoich konfiguracjach, bez `state.world`; testy dowodzą, że przebieg jest identyczny
 co do centa. Nieopublikowane stany pośrednie 0.1.2 nie są wspierane.
 

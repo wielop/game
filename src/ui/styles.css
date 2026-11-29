@@ -319,3 +319,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
 }
 .progress-row { display: grid; grid-template-columns: 96px minmax(80px, 1fr) auto; gap: 8px; align-items: center; margin: 4px 0; }
 @media (max-width: 620px) { .progress-row { grid-template-columns: 80px 1fr; } .progress-row .num { grid-column: 1 / -1; } }
+.market-policy { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.market-policy legend { font: 600 13px var(--display); letter-spacing: 0.05em; color: var(--gold); padding: 0 4px; }
+table.sector td:first-child { white-space: nowrap; }
+table.sector th, table.sector td { padding-left: 6px; padding-right: 6px; }

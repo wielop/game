@@ -81,7 +81,18 @@ export interface FirmPolicy {
   mandate?: MandateType;
   delegated?: boolean;
   stockWeeks?: number;
+  /** CORP-02: how the company prices its goods and picks its suppliers. */
+  pricing?: PricingPolicy;
+  /** Offer price under the manual policy. */
+  price?: Cents;
+  sourcing?: SourcingPolicy;
+  /** Preferred supplier per input; a wish, never a contract. */
+  suppliers?: Partial<BySector<FirmId>>;
 }
+
+export type PricingPolicy = 'auto' | 'margin' | 'share' | 'stable' | 'manual';
+
+export type SourcingPolicy = 'balanced' | 'cheapest' | 'reliable' | 'preferred' | 'diversified';
 
 export type MandateType = 'growth' | 'profit' | 'safety' | 'dividends';
 
@@ -242,6 +253,13 @@ export interface FirmReport {
   levy: Cents;
   /** Technical condition at the end of the week, ppm. */
   condition: number;
+  /** CORP-02: offer price, demand directed at the company and shares of the domestic market (0..1). */
+  offer?: Cents;
+  requested?: Qty;
+  share?: number;
+  valueShare?: number;
+  /** Inputs of the week bought from a preferred supplier it could not fully deliver. */
+  letDown?: SectorId[];
   /** Money spent this week on repairing a failure (one-off; living economy only). */
   repairs?: Cents;
   /** CORP-01: investment payments, value written off and construction in progress. */
@@ -269,6 +287,9 @@ export interface FirmState {
   /** Unpaid part of announced repair bills (living economy only). */
   repairDue?: Cents;
   corp?: FirmUpgrades;
+  /** CORP-02: the offer price of the latest week and where its inputs came from (shares 0..1). */
+  offer?: Cents;
+  sources?: Partial<BySector<Partial<Record<FirmId, number>>>>;
   /** Weeks in which announced failures began, last two years. */
   failures?: number[];
   /** Book equity before the oldest report that is still kept. */
@@ -307,6 +328,8 @@ export interface SectorReport {
   importPrice?: Cents;
   /** ECO-13A: investment orders of the week; part of `desired`, `delivered` and `imported`. */
   invest?: { desired: Qty; delivered: Qty; imported: Qty };
+  /** CORP-02: average price actually paid to domestic producers. */
+  average?: Cents;
 }
 
 export interface Valuation {
@@ -464,6 +487,10 @@ export type Order =
       mandate?: MandateType;
       delegated?: boolean;
       stockWeeks?: number;
+      pricing?: PricingPolicy;
+      price?: Cents;
+      sourcing?: SourcingPolicy;
+      suppliers?: Partial<BySector<FirmId>>;
     }
   /** CORP-01: start an investment. */
   | { type: 'project'; firmId: FirmId; project: ProjectType }

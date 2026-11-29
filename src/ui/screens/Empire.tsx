@@ -75,7 +75,7 @@ export function Empire() {
         <div className="scroll">
           <table>
             <thead>
-              <tr><th>Spółka</th><th>Udział</th><th>Gotówka spółki</th><th>Zysk oper.</th><th>Produkcja / moce</th><th>Stan</th><th>Projekt</th><th>Pilne</th><th /></tr>
+              <tr><th>Spółka</th><th>Udział</th><th>Gotówka spółki</th><th>Zysk oper.</th><th>Produkcja / moce</th>{rules.competition && <th>Cena · rynek</th>}<th>Stan</th><th>Projekt</th><th>Pilne</th><th /></tr>
             </thead>
             <tbody>
               {rows.map((r) => (
@@ -86,6 +86,9 @@ export function Empire() {
                     <td className="num">{money(game.accounts[r.id])}<span className="muted block">kapitał {money(bookEquity(r.firm, game.accounts[r.id]))}</span></td>
                     <td className="num">{r.report ? money(r.report.ebitda) : '—'}</td>
                     <td className="num">{r.report ? `${units(r.report.output)} / ${capacityUnits(r.plant.units)}` : capacityUnits(r.plant.units)}</td>
+                    {rules.competition && (
+                      <td className="num">{money(r.firm.offer ?? game.prices[r.sector])}<span className="muted block">{r.report?.share !== undefined ? `udział ${percent(r.report.share, 1)}` : '—'}</span></td>
+                    )}
                     <td className="num">{percent(r.firm.condition / FULL_CONDITION)}</td>
                     <td>{r.project ? <>{rules.corp!.projects[r.project.type].name}<span className="muted block">{r.project.orders
                       ? `dostawy ${percent(progressOf(r.project).goods)} · czas ${r.project.progress}/${r.project.weeks} · koszt ${money(r.project.paid)}`

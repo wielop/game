@@ -243,3 +243,21 @@ Decyzje właściciela: WORLD-01 zaakceptowane; przed WORLD-02 idą ECO-13A i COR
 
 Otwarte: D-29 co dalej z odpływem nadwyżek funduszu (ECO-13B), D-30 źródło trwałego wzrostu popytu,
 D-31 przewaga właściciela nad portfelem (CORP-02).
+
+---
+
+# CORP-02 (0.1.7)
+
+Decyzje właściciela: ECO-13A zaakceptowane; priorytet to strategiczna głębia, bez ogólnej przebudowy balansu; wersja
+robocza w grze przed testami, testy krótkie.
+
+| # | Decyzja |
+|---|---|
+| P-01 | Jedna oferta ceny na spółkę dla wszystkich klientów (bez cen wewnętrznych). |
+| P-02 | Wybór dostawcy przez ważoną atrakcyjność i do 4 rund przekierowań; bez kontraktów. |
+| P-03 | Kurs referencyjny w 30% podąża za średnią ceną sprzedaży. |
+| P-04 | Bez premii za kontrolę i za udział w rynku; uznawanie 50% nakładów w wycenie bez zmian (zbadane). |
+| P-05 | Konfiguracja `corp02`, schemat 8; kariery 0.1.6 grają dalej na `eco13`. |
+
+Otwarte: D-31 (nadal: przejęcia przegrywają), D-32 przejęta spółka bez delegowania przestaje inwestować,
+D-33 podaż 51% udziałów dla przejmującego.

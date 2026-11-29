@@ -6,6 +6,7 @@ import { CORP01 } from './corp01';
 import { DOM01 } from './dom01';
 import { WORLD01 } from './world01';
 import { ECO13 } from './eco13';
+import { CORP02 } from './corp02';
 import { MKT01 } from './mkt01';
 
 const registry = new Map<string, Balance>([
@@ -16,10 +17,11 @@ const registry = new Map<string, Balance>([
   [CORP01.version, CORP01],
   [WORLD01.version, WORLD01],
   [ECO13.version, ECO13],
+  [CORP02.version, CORP02],
 ]);
 
 /** Balance of newly started games. */
-export const DEFAULT_BALANCE_VERSION = ECO13.version;
+export const DEFAULT_BALANCE_VERSION = CORP02.version;
 
 /** Used by the balance laboratory to try configurations that are not published. */
 export function registerBalance(balance: Balance): void {

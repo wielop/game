@@ -4,7 +4,6 @@ import { runAuction, type AuctionOrder } from '../../src/engine/capital/auction'
 import { fundQuotes } from '../../src/engine/capital/fund';
 import { MKT01 } from '../../src/engine/config/mkt01';
 import { CAREER_SCENARIO } from '../../src/engine/config/scenarios';
-import { DEFAULT_BALANCE_VERSION } from '../../src/engine/config/versions';
 import { FIRMS } from '../../src/engine/config/world';
 import { checkInvariants } from '../../src/engine/invariants';
 import { totalMoney } from '../../src/engine/ledger';
@@ -17,7 +16,9 @@ import { createGame, resolveTurn } from '../../src/engine/turn';
 import { INVESTOR_IDS, type GameState, type InvestorId, type Order } from '../../src/engine/types';
 import { sustainableEbitda, valueFirm } from '../../src/engine/valuation';
 
-const start = (seed = 'market') => createGame({ scenarioId: CAREER_SCENARIO, seed, turns: null });
+/** The market suite runs on the balance of 0.1.3; CORP-01 has its own tests. */
+const start = (seed = 'market', balanceVersion = MKT01.version) =>
+  createGame({ scenarioId: CAREER_SCENARIO, seed, turns: null, balanceVersion });
 const value = (s: GameState, firm: string) => s.valuationHistory.at(-1)![firm].price;
 const at = (s: GameState, firm: string, factor: number) => Math.round(value(s, firm) * factor);
 const mine = (s: GameState, who: InvestorId = 'player') => s.decisions.filter((d) => d.turn === s.turn - 1 && d.investorId === who);
@@ -120,8 +121,7 @@ describe('trading between investors', () => {
     return arrange(s, books, { player: 30_000_000 });
   };
 
-  it('is the default career', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe(MKT01.version);
+  it('opens a market in the career', () => {
     expect(start().market).toBeDefined();
   });
 

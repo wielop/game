@@ -6,6 +6,7 @@
  * version and record the change with a before/after comparison in docs/.
  */
 import type { BySector, Cents, CyclePhase, DividendPolicy, MaintenanceLevel, SystemAccountId } from '../types';
+import type { CorpConfig } from './corp';
 import type { DynamicsConfig } from './dynamics';
 
 export interface SectorConfig {
@@ -148,6 +149,8 @@ export interface Balance {
      */
     policyNeedsControlAfterTrades?: boolean;
   };
+  /** CORP-01: investments, storage and imports; absent in earlier configurations. */
+  corp?: CorpConfig;
   /** Living economy (DOM-01); absent in earlier configurations. */
   dynamics?: DynamicsConfig;
   /** Calibration of AI judgement; not an economic rule. */

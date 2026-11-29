@@ -4,10 +4,10 @@
  */
 import type { Balance } from './config/balance';
 import type { ScenarioConfig } from './config/scenarios';
-import { firmConfig } from './config/world';
+import { profile } from './corp/profile';
 import { capacityFactor, FULL_CONDITION } from './maintenance';
 import { toQty } from './resources';
-import type { FirmId, NewsItem, OutputLimit, Qty } from './types';
+import type { FirmId, FirmState, NewsItem, OutputLimit, Qty } from './types';
 
 export function activeEvents(scenario: ScenarioConfig, turn: number) {
   return scenario.events.filter((e) => turn >= e.startTurn && turn <= e.endTurn);
@@ -16,11 +16,11 @@ export function activeEvents(scenario: ScenarioConfig, turn: number) {
 /** Capacity left after wear, active events and the owner's limit. */
 export function usableCapacity(
   balance: Balance,
-  firm: { id: FirmId; condition: number; outputLimitPct: OutputLimit },
+  firm: { id: FirmId; condition: number; outputLimitPct: OutputLimit; corp?: FirmState['corp'] },
   scenario: ScenarioConfig,
   turn: number,
 ): Qty {
-  let capacity = toQty(firmConfig(firm.id).capacity);
+  let capacity = toQty(profile(balance, firm).units);
   const factor = capacityFactor(balance, firm.condition);
   if (factor < FULL_CONDITION) capacity = Math.floor((capacity * factor) / FULL_CONDITION);
   for (const event of activeEvents(scenario, turn)) {

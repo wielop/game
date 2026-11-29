@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { CAREER_SCENARIO, scenarioConfig } from '../../engine/config/scenarios';
+import { getBalance } from '../../engine/config/versions';
 import { freeSlot, type GameApi } from '../useGame';
 
 export const randomSeed = (): string => Math.random().toString(36).slice(2, 8).toUpperCase();
@@ -9,7 +10,7 @@ export function StartScreen({ api }: { api: GameApi }) {
   const [confirm, setConfirm] = useState(false);
   const scenario = scenarioConfig(CAREER_SCENARIO);
   const save = api.saved.data;
-  const old = save && !save.state.market;
+  const old = save && !getBalance(save.state.balanceVersion).corp;
   const movable = save ? freeSlot(save) !== undefined : false;
 
   return (
@@ -38,7 +39,9 @@ export function StartScreen({ api }: { api: GameApi }) {
         {old && (
           <p className="alert alert-warning" data-testid="old-save-note">
             Zapisana kariera powstała w starszej wersji: gra się dalej bez zmian, ale{' '}
-            <b>{save.state.world ? 'bez rynku kapitałowego' : 'bez żywej gospodarki i rynku kapitałowego'}</b>. Nowości
+            <b>
+              {save.state.market ? 'bez inwestycji' : save.state.world ? 'bez rynku kapitałowego i inwestycji' : 'bez żywej gospodarki, rynku i inwestycji'}
+            </b>. Nowości
             są w nowej karierze{movable ? ' — stary zapis zostanie zachowany osobno' : ''}.
           </p>
         )}

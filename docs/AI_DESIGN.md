@@ -41,6 +41,13 @@ najwyżej jedna własna oferta pakietowa tygodniowo. Opis ocen: `MARKET_DESIGN.m
 z bieżącego tygodnia; oferty skierowane do nich oceniają po złożeniu, z tego samego widoku otwarcia. Ograniczenie:
 oferta przyjęta w ocenie może przepaść, bo gotówkę rezerwują własne zlecenia rywala.
 
+## Inwestycje i zarządy (CORP-01)
+
+`corp/board.ts`: przegląd co 4 tygodnie dla spółek bez właściciela lub z delegacją; strategie i progi zwrotu w
+`CORPORATE_MANAGEMENT.md`. Rywal-właściciel deleguje zarządowi (Kane: wzrost; Voss, Crowe: rentowność) i sam
+zarządza limitem, dywidendą i konserwacją. Rywale sprzedają pakiety (także po modernizacji). Ograniczenie: Kane nie
+planuje rozbudowy przeciw importowi ani konkurentom — reaguje tylko przez ceny widziane w prognozach.
+
 ## Kalibracja do balansu
 
 Progi zwrotu są skalowane przez `balance.ai.returnScale / 0,2`, a horyzont wydłużany o `extraHorizon`

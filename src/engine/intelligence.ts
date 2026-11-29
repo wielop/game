@@ -41,6 +41,10 @@ export function isShortage(desired: number, delivered: number): boolean {
   return desired - delivered > CLASSIC.pricing.tolerance;
 }
 
+/** Everything buyers received: domestic deliveries and imports. */
+export const supplied = (flow: { delivered: number; imported?: number }): number =>
+  flow.delivered + (flow.imported ?? 0);
+
 /**
  * Traces each shortage upstream: either an event cut a producer of this sector,
  * or a producer could not get an input whose shortage has its own cause.
@@ -58,7 +62,7 @@ export function explainShortages(
     const flow = solution.sectors[sector];
     const causes = new Set<string>();
     let chain: string[] = [];
-    if (isShortage(flow.desired, flow.delivered)) {
+    if (isShortage(flow.desired, supplied(flow))) {
       const producers = FIRMS.filter((f) => f.sector === sector);
       const direct = events.filter(
         (e) =>
@@ -116,14 +120,14 @@ export function marketNews(
   before?: BySector<SectorReport>,
 ): NewsItem[] {
   const news: NewsItem[] = [];
-  const shortages = SECTOR_IDS.filter((s) => isShortage(reports[s].desired, reports[s].delivered));
+  const shortages = SECTOR_IDS.filter((s) => isShortage(reports[s].desired, supplied(reports[s])));
   const story = (week: BySector<SectorReport>) =>
-    SECTOR_IDS.filter((s) => isShortage(week[s].desired, week[s].delivered))
+    SECTOR_IDS.filter((s) => isShortage(week[s].desired, supplied(week[s])))
       .map((s) => `${s}:${week[s].chain[0]}`)
       .join('|');
   if (shortages.length > 0 && (!before || story(before) !== story(reports))) {
     const fill = shortages
-      .map((s) => `${SECTOR_NAMES[s]} ${percent(reports[s].delivered / reports[s].desired)}`)
+      .map((s) => `${SECTOR_NAMES[s]} ${percent(supplied(reports[s]) / reports[s].desired)}`)
       .join(' · ');
     // The chain starts with the root cause; show each root once with the sectors it reached.
     const roots = new Map<string, SectorId[]>();
@@ -161,7 +165,7 @@ export function marketNews(
       body: moves
         .map((m) => {
           const r = reports[m.s];
-          const why = isShortage(r.desired, r.delivered)
+          const why = isShortage(r.desired, supplied(r))
             ? m.change < 0
               ? 'niedobór maleje'
               : 'popyt przewyższa dostawy'

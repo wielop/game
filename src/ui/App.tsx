@@ -11,6 +11,7 @@ import { CapitalMarket } from './screens/CapitalMarket';
 import { Company } from './screens/Company';
 import { Competitors } from './screens/Competitors';
 import { EconomicNetwork } from './screens/EconomicNetwork';
+import { Empire } from './screens/Empire';
 import { Finance } from './screens/Finance';
 import { GameSummary } from './screens/GameSummary';
 import { Intelligence } from './screens/Intelligence';
@@ -21,6 +22,7 @@ import { useGame } from './useGame';
 
 const NAV: { id: ScreenId; label: string }[] = [
   { id: 'overview', label: 'Centrum' },
+  { id: 'empire', label: 'Moje imperium' },
   { id: 'market', label: 'Rynek' },
   { id: 'company', label: 'Spółki' },
   { id: 'map', label: 'Mapa' },
@@ -31,6 +33,7 @@ const NAV: { id: ScreenId; label: string }[] = [
 
 const HELP: Record<ScreenId, string> = {
   overview: 'Tu widzisz sytuację w gospodarce (koniunktura, popyt, zdarzenia, ostrzeżenia), wiadomości, ranking i swój portfel. Zacznij od sytuacji i ostrzeżeń.',
+  empire: 'Spółki, które kontrolujesz: ich gotówka, projekty i pilne sprawy. Poniżej ustawiasz politykę i zlecasz inwestycje — analiza pokazuje scenariusze, nie gwarancje.',
   market: 'Zlecenia mają limit ceny i rozliczają się w jednej aukcji na koniec tygodnia. Możesz też złożyć ofertę pakietową wybranemu inwestorowi. „Wycena” to szacunek, „kurs” to cena rzeczywistych transakcji.',
   company: 'Raport jednej spółki: właściciele, wycena, wyniki, dostawcy i odbiorcy. Przy 51 udziałach pojawi się panel zarządu.',
   map: 'Kto od kogo kupuje. Symulator po prawej liczy skutki założonej awarii na tym samym modelu, którym działa gospodarka.',
@@ -111,7 +114,7 @@ export function App() {
         </div>
         <div className={`layout ${shown === 'summary' ? 'no-orders' : ''}`}>
           <nav aria-label="Główne ekrany">
-            {NAV.map((item) => (
+            {NAV.filter((item) => item.id !== 'empire' || rules.corp).map((item) => (
               <button type="button" key={item.id} className={shown === item.id ? 'on' : ''} aria-current={shown === item.id ? 'page' : undefined} onClick={() => open(item.id)} data-testid={`nav-${item.id}`}>
                 {item.label}
               </button>
@@ -123,6 +126,7 @@ export function App() {
             {api.saveError && <p className="alert alert-warning" role="alert">{api.saveError}</p>}
             {help && <p className="help" role="note">{HELP[shown]}</p>}
             {shown === 'overview' && <Overview />}
+            {shown === 'empire' && <Empire />}
             {shown === 'market' && (game.market ? <CapitalMarket /> : <Market />)}
             {shown === 'company' && <Company />}
             {shown === 'map' && <EconomicNetwork />}

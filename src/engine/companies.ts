@@ -26,7 +26,7 @@ export function inventoryValue(inventory: FirmState['inventory']): Cents {
 }
 
 export function bookEquity(firm: FirmState, cash: Cents): Cents {
-  return cash + inventoryValue(firm.inventory) + firm.ppe - firm.arrears;
+  return cash + inventoryValue(firm.inventory) + firm.ppe + (firm.corp?.inProgress ?? 0) - firm.arrears;
 }
 
 export interface FirmResult {

@@ -5,6 +5,7 @@
 import type { Balance } from '../config/balance';
 import type { FailureRule } from '../config/dynamics';
 import { firmConfig } from '../config/world';
+import { profile } from '../corp/profile';
 import { FULL_CONDITION, restoreCost, weeklyWear } from '../maintenance';
 import { clamp, toQty } from '../resources';
 import type { FirmState, SectorId } from '../types';
@@ -40,16 +41,16 @@ export function hazard(rule: FailureRule, sector: SectorId, inputs: HazardInputs
 
 export function hazardInputs(
   balance: Balance,
-  firm: Pick<FirmState, 'id' | 'condition' | 'reports' | 'failures'>,
+  firm: Pick<FirmState, 'id' | 'condition' | 'reports' | 'failures' | 'corp'>,
   week: number,
 ): HazardInputs {
-  const nominal = toQty(firmConfig(firm.id).capacity);
+  const nominal = toQty(profile(balance, firm).units);
   const recent = firm.reports.slice(-12);
   let paid = 0;
   let required = 0;
   for (const r of recent) {
     paid += r.maintenance;
-    required += restoreCost(balance, firm.id, weeklyWear(balance, firm.id, r.output));
+    required += restoreCost(balance, firm, weeklyWear(balance, firm, r.output));
   }
   const last = recent[recent.length - 1];
   return {
@@ -63,7 +64,7 @@ export function hazardInputs(
 /** Weekly chance of a failure being set in motion, including the configured scale. */
 export function failureHazard(
   balance: Balance,
-  firm: Pick<FirmState, 'id' | 'condition' | 'reports' | 'failures'>,
+  firm: Pick<FirmState, 'id' | 'condition' | 'reports' | 'failures' | 'corp'>,
   week: number,
 ): number {
   const dynamics = balance.dynamics;

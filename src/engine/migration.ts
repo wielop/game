@@ -105,10 +105,18 @@ function fromSchema3(data: SaveData): SaveData {
   return copy;
 }
 
+/** Schema 4 (game 0.1.3) -> 5: optional company investments; older careers keep their rules. */
+function fromSchema4(data: SaveData): SaveData {
+  const copy = JSON.parse(JSON.stringify(data)) as SaveData;
+  copy.state.schemaVersion = 5;
+  return copy;
+}
+
 export function migrateSave(data: SaveData): SaveData {
   let current = data;
   if (current.state.schemaVersion === 1) current = fromSchema1(current);
   if (current.state.schemaVersion === 2) current = fromSchema2(current);
   if (current.state.schemaVersion === 3) current = fromSchema3(current);
+  if (current.state.schemaVersion === 4) current = fromSchema4(current);
   return current;
 }

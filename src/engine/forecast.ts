@@ -4,7 +4,7 @@
  * capacity shock, without demand noise and without anyone's future orders.
  */
 import { getBalance } from './config/versions';
-import { FIRMS, firmConfig } from './config/world';
+import { FIRMS } from './config/world';
 import { firmResult } from './companies';
 import { finalDemand } from './demand';
 import { observedConditions } from './domino/outlook';
@@ -25,6 +25,8 @@ import {
   type Qty,
 } from './types';
 import { disruptionWeeks, lostEarnings } from './capital/outlook';
+import { profile } from './corp/profile';
+import { committedCapex, worksFactor } from './corp/projects';
 import { sustainableEbitda, valueFirm } from './valuation';
 import type { PublicView } from './view';
 
@@ -69,6 +71,17 @@ export interface ForecastOptions {
    * lasting decisions that must not swing with every disturbance.
    */
   conditions?: 'observed' | 'normal';
+  /** Multiplies all end demand (scenarios of an analysis). */
+  demandScale?: number;
+}
+
+function scaled(factors: Partial<Record<string, number>>, scale = 1): Partial<Record<string, number>> {
+  if (scale === 1) return factors;
+  const result = { ...factors };
+  for (const buyer of ['households', 'external']) {
+    for (const sector of SECTOR_IDS) result[`${buyer}:${sector}`] = (result[`${buyer}:${sector}`] ?? 1) * scale;
+  }
+  return result;
 }
 
 export function forecast(view: PublicView, options: ForecastOptions): Forecast {
@@ -112,7 +125,7 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
       }
     }
     for (const firm of firms) {
-      let units = toQty(firmConfig(firm.id).capacity);
+      let units = toQty(profile(balance, firm).units);
       const factor = capacityFactor(balance, firm.condition);
       if (factor < FULL_CONDITION) units = Math.floor((units * factor) / FULL_CONDITION);
       for (const shock of running) {
@@ -120,6 +133,7 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
         if (shock.capacityLoss) units = Math.round(units * (1 - shock.capacityLoss));
         if (shock.wageFactor) wageFactor[firm.id] = (wageFactor[firm.id] ?? 1) * shock.wageFactor;
       }
+      units = Math.floor(units * worksFactor(balance, firm));
       capacity[firm.id] = Math.floor((units * firm.policy.outputLimitPct) / 100);
     }
     const solution = solveProduction(
@@ -135,7 +149,7 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
           prices,
           { elasticityEnabled: view.rules.elasticityEnabled, demandNoise: 0 },
           undefined,
-          demandFactors,
+          scaled(demandFactors, options.demandScale),
         ),
         wageFactor,
         storageEnabled: view.rules.storageEnabled,
@@ -156,7 +170,8 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
       firm.arrears += plan.fixedUnpaid + plan.storageUnpaid - plan.arrearsPaid;
       const instalment = observed?.instalments[firm.id];
       if (instalment && (firm.repairDue ?? 0) > 0) {
-        const keep = workingCapital(balance, firmConfig(firm.id).sector, capacity[firm.id], prices);
+        const plant = profile(balance, firm);
+        const keep = workingCapital(balance, plant.sector, capacity[firm.id], prices, 1, plant);
         const paid = Math.min(firm.repairDue!, instalment, Math.max(0, accounts[firm.id] - keep));
         accounts[firm.id] -= paid;
         accounts.external += paid;
@@ -164,19 +179,19 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
       }
       const level = firm.controller
         ? firm.policy.maintenance
-        : autonomousLevel(balance, firm.condition, accounts[firm.id], cashReserve(balance, firm.id, prices));
+        : autonomousLevel(balance, firm.condition, accounts[firm.id], cashReserve(balance, firm, prices));
       const upkeep = maintenanceStep(
         balance,
-        firm.id,
+        firm,
         firm.condition,
         plan.output,
         level,
-        upkeepBudget(balance, firm.id, accounts[firm.id], capacity[firm.id], prices),
+        upkeepBudget(balance, firm, accounts[firm.id], capacity[firm.id], prices),
       );
       accounts[firm.id] -= upkeep.spend;
       accounts.external += upkeep.spend;
       firm.condition = upkeep.condition;
-      firm.ppe -= depreciationOf(balance, firm.ppe, replacementValue(balance, firm.id));
+      firm.ppe -= depreciationOf(balance, firm.ppe, replacementValue(balance, firm));
       const struck = running.some((shock) => shock.capacityLoss && concerns(shock, firm.id));
       // The forward model does not read a passing disruption as lasting earnings.
       const earned =
@@ -191,13 +206,13 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
       if (view.rules.dividendsEnabled) {
         const policy = firm.controller ? firm.policy.dividend : 'standard';
         const owed = firm.arrears + (firm.repairDue ?? 0);
-        const perShare = dividendPerShare(balance, firm.id, accounts[firm.id], owed, prices, policy);
+        const perShare = dividendPerShare(balance, firm, accounts[firm.id], owed, prices, policy, committedCapex(firm));
         dividends[firm.id] += perShare;
         accounts[firm.id] -= perShare * balance.market.sharesPerFirm;
       }
     }
     for (const firm of firms) {
-      const levy = firmLevy(balance, accounts[firm.id], cashReserve(balance, firm.id, prices));
+      const levy = firmLevy(balance, accounts[firm.id], cashReserve(balance, firm, prices) + committedCapex(firm));
       accounts[firm.id] -= levy;
       accounts.external += levy;
     }
@@ -205,7 +220,10 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
     const report = {} as Forecast['sectors'][number];
     for (const s of SECTOR_IDS) {
       const flow = solution.sectors[s];
-      next[s] = nextQuote(balance.pricing, prices[s], balance.sectors[s].basePrice, marketPressure(balance.pricing, flow, safetyStock(balance, s)));
+      const relieved = flow.imported
+        ? { desired: flow.desired, delivered: flow.delivered + flow.imported, offered: flow.offered + flow.imported }
+        : flow;
+      next[s] = nextQuote(balance.pricing, prices[s], balance.sectors[s].basePrice, marketPressure(balance.pricing, relieved, safetyStock(balance, s)));
       report[s] = { ...flow, price: prices[s], nextPrice: next[s] };
     }
     sectors.push(report);
@@ -219,6 +237,7 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
     // Disruptions that outlast the horizon still cost earnings.
     const beyond = Math.max(0, disruptionWeeks(shocks, firm.id) - options.horizon);
     const price = valueFirm(balance, firm, accounts[firm.id], {
+      week: view.turn + options.horizon,
       phase: view.economy?.phase,
       lostEarnings: lostEarnings(balance, firm, series[firm.id].ebitda.at(-1) ?? 0, beyond),
     }).price;

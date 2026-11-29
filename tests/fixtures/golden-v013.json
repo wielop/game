@@ -1,0 +1,20 @@
+{
+ "v013-a": {
+  "ledger": "b2e1baf4691a269e",
+  "wealth": "f7e1f121f3fc4681",
+  "prices": "8828f93289412b13",
+  "quotes": "fbe4287c2bc85b71",
+  "decisions": "d46c36e78a2724b2",
+  "market": "9e5c8453171f5413",
+  "news": "0a1c1f83c213fdba"
+ },
+ "v013-b": {
+  "ledger": "ef3a10ec537e76e7",
+  "wealth": "8800f11ccb63ca6a",
+  "prices": "5976bd15a0e70c30",
+  "quotes": "1637a1aebd1bc328",
+  "decisions": "889d3e9b49293617",
+  "market": "761e4bf2ed339848",
+  "news": "4fe9d0239057bd68"
+ }
+}

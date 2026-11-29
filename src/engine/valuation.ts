@@ -17,6 +17,25 @@ export interface ValuationOutlook {
   phase?: CyclePhase;
   /** Earnings expected to be lost while a known disruption lasts. */
   lostEarnings?: Cents;
+  /** Week of the valuation: recent investments fade from view. */
+  week?: number;
+  /** Market value of the stored goods, if lower than their cost. */
+  stockValue?: Cents;
+}
+
+/** Cautious value of money in running and freshly finished projects. */
+export function investmentCredit(balance: Balance, firm: Pick<FirmState, 'corp'>, week?: number): Cents {
+  const rules = balance.corp?.valuation;
+  if (!rules || !firm.corp) return 0;
+  let value = 0;
+  for (const project of firm.corp.projects) {
+    if (project.status === 'cancelled') continue;
+    if (project.status !== 'completed') value += project.paid;
+    else if (week !== undefined) {
+      value += project.paid * Math.max(0, 1 - (week - project.closed!) / rules.fadeWeeks);
+    }
+  }
+  return Math.round(rules.credit * value);
 }
 
 /**
@@ -39,21 +58,22 @@ export function sustainableEbitda(balance: Balance, history: Cents[], phase?: Cy
 
 export function valueFirm(
   balance: Balance,
-  firm: Pick<FirmState, 'id' | 'ppe' | 'arrears' | 'inventory' | 'ebitdaHistory' | 'condition' | 'repairDue'>,
+  firm: Pick<FirmState, 'id' | 'ppe' | 'arrears' | 'inventory' | 'ebitdaHistory' | 'condition' | 'repairDue' | 'corp'>,
   cash: Cents,
   outlook: ValuationOutlook = {},
 ): Valuation {
   const { ebitdaMultiple, ppeFloor, floorBasis, inventoryHaircut, forward } = balance.valuation;
   const ebitda = sustainableEbitda(balance, firm.ebitdaHistory, outlook.phase);
-  const assets = floorBasis === 'book' ? firm.ppe : replacementValue(balance, firm.id);
+  const assets = floorBasis === 'book' ? firm.ppe : replacementValue(balance, firm);
   const floorValue = Math.round(ppeFloor * assets);
   const lost = forward ? (outlook.lostEarnings ?? 0) : 0;
   const earningsValue = Math.max(0, ebitdaMultiple * Math.max(0, ebitda) - lost);
-  const enterpriseValue = Math.max(floorValue, earningsValue);
-  const inventory = Math.round(inventoryHaircut * inventoryValue(firm.inventory));
+  const enterpriseValue = Math.max(floorValue, earningsValue) + investmentCredit(balance, firm, outlook.week);
+  const stored = Math.min(inventoryValue(firm.inventory), outlook.stockValue ?? Number.MAX_SAFE_INTEGER);
+  const inventory = Math.round(inventoryHaircut * stored);
   // Neglected upkeep and unpaid repair bills are both owed before shareholders.
   const backlog =
-    (balance.maintenance.enabled ? restoreCost(balance, firm.id, FULL_CONDITION - firm.condition) : 0) +
+    (balance.maintenance.enabled ? restoreCost(balance, firm, FULL_CONDITION - firm.condition) : 0) +
     (firm.repairDue ?? 0);
   // Eligible receivables are zero until contracts and credit exist (M2).
   const equity = Math.max(0, enterpriseValue + cash + inventory - firm.arrears - backlog);

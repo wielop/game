@@ -2,7 +2,7 @@
 
 Nadrzędny dokument: `CODEX_SPEC.md`. **Gra jest karierą bez limitu czasu** (decyzja właściciela) — nie dodawaj
 trybów o ustalonej długości. `createGame({ turns: liczba })` istnieje tylko dla referencji, zgodności i laboratorium.
-Stan: M0, M1, BAL-01, DOM-01 i MKT-01 gotowe (0.1.3). Następne zadanie: CORP-01 —
+Stan: M0, M1, BAL-01, DOM-01, MKT-01 i CORP-01 gotowe (0.1.4). Następne zadanie: WORLD-01 —
 **nie zaczynaj bez polecenia właściciela**. Otwarte decyzje: `docs/DECISION_LOG.md`.
 
 ## Polecenia
@@ -31,6 +31,9 @@ npm run sim:balance -- --scenario living-economy --configs dom01 --strategies an
 bash scripts/lab/dom01-validation.sh                   # pełna walidacja DOM-01 (ok. godziny)
 bash scripts/lab/mkt01-validation.sh                   # krótka walidacja rynku (ok. 10 min)
 npx tsx scripts/lab/market.ts world dom01,mkt01 156 12 # płynność, przejęcia, kursy
+npx tsx scripts/lab/corp.ts owner 52 4                  # co opłaca się właścicielowi
+npx tsx scripts/lab/corp.ts monopoly 104 6              # dławienie kopalni z importem i bez
+npx tsx scripts/lab/corp.ts world mkt01,corp01 156 8
 ```
 
 Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
@@ -53,7 +56,8 @@ Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
 - Gracz i AI przez tę samą `checkOrders`.
 - Zdarzenia losowe tylko przez `engine/domino`; każde losowanie z własnym kluczem `rngFor`. `state.world` nigdy
   nie trafia do `PublicView`, UI ani AI.
-- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`, `dom01`, `mkt01`) nie zmieniaj** — utwórz nową przez
+- Moce, płace, receptury, koszty i wartość majątku spółki czytaj przez `corp/profile.ts`, nie z `firmConfig`.
+- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`, `dom01`, `mkt01`, `corp01`) nie zmieniaj** — utwórz nową przez
   `deriveBalance`, zarejestruj w `versions.ts`, porównaj w laboratorium na tych samych seedach i opisz.
   Stare zapisy grają dalej na swojej konfiguracji.
 - Zmiana kształtu stanu: podnieś `SCHEMA_VERSION`, dopisz migrację w `migration.ts` i test na starym zapisie.

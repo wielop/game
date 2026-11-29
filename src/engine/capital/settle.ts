@@ -97,6 +97,9 @@ export function settleMarket(
   const values = state.valuationHistory[state.valuationHistory.length - 1];
   // Fund quotes are fixed on the opening position, before anything moves.
   const quotes = Object.fromEntries(FIRMS.map((f) => [f.id, fundQuotes(balance, state, f.id)]));
+  const who = (id: AccountId) => (id === 'marketFund' ? 'Fundusz rynku' : names[id as InvestorId]);
+  /** CORP-01: an accepted offer is certain; the acceptor's own auction orders give way. */
+  const firmOffers = balance.corp !== undefined;
   const outcomes = new Map<Intent, Outcome>();
   const trades: Trade[] = [];
   const news: NewsItem[] = [];
@@ -112,6 +115,45 @@ export function settleMarket(
     if (order.type === 'offer') hold(investorId, order.firmId, order.side, order.shares, order.price);
   }
   for (const o of market.offers) hold(o.from, o.firmId, o.side, o.shares, o.price);
+
+  /** Shares left in each auction order after offers took priority. */
+  const orderShares = new Map<Intent, number>();
+  const sharesOf = (i: Intent) => orderShares.get(i) ?? (i.order as TradeOrder).shares;
+  /** Cash and shares promised to block offers only (not to auction orders). */
+  const blockCash: Partial<Record<AccountId, Cents>> = {};
+  const blockShares: Record<string, number> = {};
+  const holdBlock = (owner: AccountId, firmId: FirmId, side: 'buy' | 'sell', shares: number, price: Cents) => {
+    if (side === 'buy') blockCash[owner] = (blockCash[owner] ?? 0) + shares * price;
+    else blockShares[`${owner}:${firmId}`] = (blockShares[`${owner}:${firmId}`] ?? 0) + shares;
+  };
+  for (const { investorId, order } of intents) {
+    if (order.type === 'offer') holdBlock(investorId, order.firmId, order.side, order.shares, order.price);
+  }
+  for (const o of market.offers) holdBlock(o.from, o.firmId, o.side, o.shares, o.price);
+  /** Whether the owner can still promise this to a block, ignoring its auction orders. */
+  const canPromise = (owner: AccountId, firmId: FirmId, side: 'buy' | 'sell', shares: number, price: Cents) =>
+    side === 'sell'
+      ? holding(state, firmId, owner) - (blockShares[`${owner}:${firmId}`] ?? 0) >= shares
+      : state.accounts[owner] - (blockCash[owner] ?? 0) >= shares * price;
+  /** Cuts the owner's auction orders until they fit beside its block promises. */
+  const makeRoom = (owner: AccountId) => {
+    const mine = intents
+      .filter((i) => i.investorId === owner && isTrade(i.order))
+      .sort((a, b) => a.order.firmId.localeCompare(b.order.firmId));
+    const cut = (i: Intent, shares: number) => orderShares.set(i, Math.max(0, shares));
+    let cash = state.accounts[owner] - (blockCash[owner] ?? 0);
+    for (const i of mine) {
+      const order = i.order as TradeOrder;
+      if (order.type === 'sell') {
+        const free = holding(state, order.firmId, owner) - (blockShares[`${owner}:${order.firmId}`] ?? 0);
+        if (sharesOf(i) > free) cut(i, free);
+      } else {
+        const fits = Math.min(sharesOf(i), Math.floor(Math.max(0, cash) / order.limit!));
+        if (fits < sharesOf(i)) cut(i, fits);
+        cash -= fits * order.limit!;
+      }
+    }
+  };
 
   const exchange = (
     firmId: FirmId,
@@ -160,14 +202,14 @@ export function settleMarket(
       kind: 'fact',
       category: 'ownership',
       title: `Transakcja pakietowa: ${offer.shares} ud. ${firmConfig(offer.firmId).name}`,
-      body: `Kupujący: ${names[buyer]}. Sprzedający: ${names[seller]}. Cena ${money(offer.price)} za udział (wycena ${money(values[offer.firmId].price)}). Transakcja pakietowa nie zmienia kursu giełdowego.`,
+      body: `Kupujący: ${who(buyer)}. Sprzedający: ${who(seller)}. Cena ${money(offer.price)} za udział (wycena ${money(values[offer.firmId].price)}). Transakcja pakietowa nie zmienia kursu giełdowego.`,
       firmIds: [offer.firmId],
       importance: 2,
     });
   };
 
   /** Executes an agreed offer; both sides' assets are checked once more. */
-  const execute = (offer: StandingOffer, acceptor: InvestorId): boolean => {
+  const execute = (offer: StandingOffer, acceptor: AccountId): boolean => {
     const buyer = offer.side === 'buy' ? offer.from : offer.to;
     const seller = offer.side === 'buy' ? offer.to : offer.from;
     if (state.accounts[buyer] < offer.shares * offer.price || holding(state, offer.firmId, seller) < offer.shares) {
@@ -194,7 +236,9 @@ export function settleMarket(
     });
   }
   // Unanswered offers addressed to a player expire; their reservation ends.
+  const closed = market.offers.filter((o) => answered.has(o.id) || o.expires <= turn);
   market.offers = market.offers.filter((o) => !answered.has(o.id) && o.expires > turn);
+  for (const o of closed) holdBlock(o.from, o.firmId, o.side, -o.shares, o.price);
 
   // 2. New block offers, in a seeded order.
   const offers = intents
@@ -233,16 +277,30 @@ export function settleMarket(
       continue;
     }
     const answer = responder(offer);
-    // The recipient can only use what its own orders have not reserved.
     const wants = order.side === 'buy' ? 'sell' : 'buy';
-    const free =
-      wants === 'sell'
+    // Without offer priority the recipient can only use what its own orders left free.
+    const free = firmOffers
+      ? canPromise(offer.to, order.firmId, wants, order.shares, order.price)
+      : wants === 'sell'
         ? holding(state, order.firmId, offer.to) - (sharesHeld[`${offer.to}:${order.firmId}`] ?? 0) >= order.shares
         : state.accounts[offer.to] - (cashHeld[offer.to] ?? 0) >= order.shares * order.price;
     if (answer.decision === 'accept' && free && execute(offer, offer.to)) {
       hold(offer.to, order.firmId, wants, order.shares, order.price);
-      record('accepted', `${names[offer.to]}: ${answer.note}`, true);
-    } else if (answer.decision === 'counter' && answer.price) {
+      // The author's promise is spent; the recipient's other orders make way.
+      if (firmOffers) {
+        holdBlock(offer.from, order.firmId, order.side, -order.shares, order.price);
+        makeRoom(offer.to);
+      }
+      record('accepted', `${who(offer.to)}: ${answer.note}`, true);
+    } else if (
+      answer.decision === 'counter' &&
+      answer.price &&
+      (!firmOffers || canPromise(offer.to, order.firmId, wants, order.shares, answer.price))
+    ) {
+      if (firmOffers) {
+        holdBlock(offer.to, order.firmId, wants, order.shares, answer.price);
+        makeRoom(offer.to);
+      }
       counters.push({
         intent,
         offer: {
@@ -256,18 +314,39 @@ export function settleMarket(
           note: answer.note,
         },
       });
-      record('countered', `${names[offer.to]} proponuje ${money(answer.price)} za udział. ${answer.note}`);
+      record('countered', `${who(offer.to)} proponuje ${money(answer.price)} za udział. ${answer.note}`);
     } else {
-      record('rejected', `${names[offer.to]}: ${answer.decision === 'accept' ? 'brak wolnych środków lub udziałów.' : answer.note}`);
+      record('rejected', `${who(offer.to)}: ${answer.decision === 'reject' ? answer.note : 'brak wolnych środków lub udziałów.'}`);
     }
   }
 
-  // 3. Auctions.
+  // 3. Auctions. The fund cannot quote what negotiated blocks have taken from it.
+  if (firmOffers) {
+    let spare = Math.max(0, state.accounts.marketFund - rules.fund.reserve);
+    for (const { id } of FIRMS) {
+      let stock = holding(state, id, 'marketFund') - (blockShares[`marketFund:${id}`] ?? 0);
+      quotes[id].asks = quotes[id].asks.flatMap((q) => {
+        const shares = Math.max(0, Math.min(q.shares, stock));
+        stock -= shares;
+        return shares > 0 ? [{ ...q, shares }] : [];
+      });
+      quotes[id].bids = quotes[id].bids.flatMap((q) => {
+        const shares = Math.min(q.shares, Math.floor(spare / q.price));
+        spare -= shares * q.price;
+        return shares > 0 ? [{ ...q, shares }] : [];
+      });
+    }
+  }
   for (const { id: firmId } of FIRMS) {
-    const submitted = intents.filter((i) => isTrade(i.order) && i.order.firmId === firmId);
+    const submitted = intents.filter((i) => isTrade(i.order) && i.order.firmId === firmId && sharesOf(i) > 0);
+    for (const intent of intents) {
+      if (isTrade(intent.order) && intent.order.firmId === firmId && sharesOf(intent) === 0) {
+        outcomes.set(intent, { status: 'unfilled', note: 'Zlecenie ustąpiło przyjętej ofercie pakietowej.', shares: 0, amount: 0 });
+      }
+    }
     const line = (intent: Intent): AuctionOrder => {
       const order = intent.order as TradeOrder;
-      return { ref: `${intent.investorId}:${order.type}`, owner: intent.investorId, shares: order.shares, limit: order.limit! };
+      return { ref: `${intent.investorId}:${order.type}`, owner: intent.investorId, shares: sharesOf(intent), limit: order.limit! };
     };
     const fund = quotes[firmId];
     // Block trades may have used part of what the fund quoted; it never held blocks.
@@ -341,7 +420,7 @@ export function settleMarket(
         turn: turn + 1,
         kind: 'fact',
         category: 'ownership',
-        title: `${names[offer.from]}: ${offer.counter ? 'kontroferta' : 'oferta'} dotycząca ${firmConfig(offer.firmId).name}`,
+        title: `${who(offer.from)}: ${offer.counter ? 'kontroferta' : 'oferta'} dotycząca ${firmConfig(offer.firmId).name}`,
         body: `Chce ${offer.side === 'buy' ? 'kupić od Ciebie' : 'sprzedać Ci'} ${offer.shares} ud. po ${money(offer.price)} (wycena ${money(values[offer.firmId].price)}). Odpowiedz na ekranie Rynek w tym tygodniu.`,
         firmIds: [offer.firmId],
         importance: 3,

@@ -86,6 +86,11 @@ kwotę i obniża kurs odniesienia; historii transakcji nie zmienia.
 Ranking po wycenie, bo żadna transakcja (także własna, po zawyżonej cenie) nie zmienia wyceny posiadanych udziałów.
 Wada: pakiet bez nabywcy liczy się w pełnej wycenie — dlatego płynność pokazana jest obok.
 
+## Zmiany w CORP-01 (`corp01`)
+
+Przyjęte oferty mają pierwszeństwo przed zleceniami aukcyjnymi, rywale oferują też sprzedaż, możliwe są oferty do
+funduszu. Szczegóły: `CORPORATE_MANAGEMENT.md`.
+
 ## Rywale
 
 Zlecenia z limitem do `wycena × (1 + premia)`; premia zależy od perspektywy, charakteru i nadmiaru gotówki.

@@ -17,6 +17,7 @@ import { assess, decide } from './ai/decide';
 import { PERSONALITIES, type AiInvestorId } from './ai/personalities';
 import { valuationOutlooks } from './capital/outlook';
 import { answerOffer } from './capital/investor';
+import { fundAnswer } from './capital/fund';
 import { openMarket, settleMarket, type Settlement } from './capital/settle';
 import { accumulate, emptyTotals } from './analysis';
 import { depreciationOf, firmLevy, levyOn } from './circulation';
@@ -29,6 +30,21 @@ import { finalDemand } from './demand';
 import { cashReserve, dividendPerShare, upkeepBudget } from './dividends';
 import { activeEvents, scriptedNews, usableCapacity } from './events';
 import { settleTrades, type Fill } from './exchange';
+import { autonomousMandate, planBoard, recentFigures } from './corp/board';
+import { idleCapacityNews, importNews, projectNews } from './corp/news';
+import { profile } from './corp/profile';
+import {
+  advanceProject,
+  cancelProject,
+  committedCapex,
+  createProject,
+  emptyUpgrades,
+  investableCash,
+  openProject,
+  quoteProject,
+  worksFactor,
+  type Step,
+} from './corp/projects';
 import {
   arrearsNews,
   cancelledNews,
@@ -36,6 +52,7 @@ import {
   explainShortages,
   INVESTOR_NAMES,
   isShortage,
+  supplied,
   marketNews,
   policyNews,
   wearNews,
@@ -93,7 +110,7 @@ import {
 import { sustainableEbitda, valueFirm } from './valuation';
 import { publicView } from './view';
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** The valuation window and the AI need a few past weeks. */
 export const MIN_HISTORY_WEEKS = 8;
@@ -170,6 +187,7 @@ export function createGame(options: GameOptions): GameState {
       bookEquityBase: accounts[id] + replacementValue(balance, id),
       inventory: {},
       policy: { ...DEFAULT_POLICY },
+      ...(balance.corp ? { corp: emptyUpgrades() } : {}),
       controller: null,
       reports: [],
       ebitdaHistory: [],
@@ -297,19 +315,39 @@ export function resolveTurn(
   // is carried out only if its author still controls the firm after the trades.
   const strict = balance.rules.policyNeedsControlAfterTrades === true;
   const cancelled = new Set<Intent>();
+  const steps: { firm: FirmState; step: Step }[] = [];
+  const impairment: Partial<Record<FirmId, Cents>> = {};
   const applyPolicies = () => {
     for (const intent of intents) {
       const { order, investorId } = intent;
-      if (order.type !== 'policy') continue;
+      if (order.type !== 'policy' && order.type !== 'project' && order.type !== 'project-control') continue;
       if (strict && controllerOf(draft.shares[order.firmId], balance.market.controlThreshold) !== investorId) {
         cancelled.add(intent);
         continue;
       }
-      draft.firms[order.firmId].policy = {
-        dividend: order.dividend,
-        outputLimitPct: order.outputLimitPct,
-        maintenance: order.maintenance,
-      };
+      const firm = draft.firms[order.firmId];
+      if (order.type === 'policy') {
+        const { type: _type, firmId: _firm, ...policy } = order;
+        firm.policy = balance.corp
+          ? { ...firm.policy, ...policy }
+          : { dividend: order.dividend, outputLimitPct: order.outputLimitPct, maintenance: order.maintenance };
+      } else if (order.type === 'project') {
+        // Checked on the opening position; the board may not have acted in between.
+        const quote = quoteProject(balance, firm, order.project);
+        if (!('reason' in quote)) createProject(firm, order.project, quote, turn, investorId);
+      } else {
+        const project = openProject(firm);
+        if (!project || project.id !== order.projectId) continue;
+        if (order.action === 'cancel') {
+          const lost = cancelProject(firm, project, turn);
+          impairment[firm.id] = lost;
+          steps.push({ firm, step: { project, event: 'cancelled', amount: lost } });
+        } else {
+          project.held = order.action === 'pause';
+          project.status = project.held ? 'paused' : project.paid > 0 ? 'active' : 'planned';
+          steps.push({ firm, step: { project, event: project.held ? 'held' : 'resumed', amount: 0 } });
+        }
+      }
     }
   };
   if (!strict) applyPolicies();
@@ -322,8 +360,10 @@ export function resolveTurn(
       draft,
       intents,
       (offer) => {
-        let assessment = judged.get(offer.to);
-        if (!assessment) judged.set(offer.to, (assessment = assess(view, PERSONALITIES[offer.to as AiInvestorId])));
+        if (offer.to === 'marketFund') return fundAnswer(balance, draft, offer);
+        const recipient = offer.to as InvestorId;
+        let assessment = judged.get(recipient);
+        if (!assessment) judged.set(recipient, (assessment = assess(view, PERSONALITIES[recipient as AiInvestorId])));
         return answerOffer(view, offer, assessment);
       },
       INVESTOR_NAMES,
@@ -368,18 +408,35 @@ export function resolveTurn(
     activate(balance, draft.seed, world, draft.firms, turn);
     effects = weekEffects(balance, world, turn);
   }
+  // Boards of companies without an owner, or with one who delegates, review investments.
+  if (balance.corp) {
+    const every = balance.corp.boards.reviewEvery;
+    list.forEach((firm, index) => {
+      if ((turn + index) % every !== 0 || (firm.controller && !firm.policy.delegated)) return;
+      const mandate = firm.controller ? (firm.policy.mandate ?? 'profit') : autonomousMandate(balance, view, firm.id);
+      // The review sees public figures of the opening of the week and the company as it is now.
+      const seen = { ...view, firms: { ...view.firms, [firm.id]: firm } };
+      const plan = planBoard(balance, seen, firm.id, mandate);
+      if (plan.start) createProject(firm, plan.start.type, plan.start, turn, 'board');
+      firm.corp!.saving = plan.saving;
+      if (!firm.controller) {
+        firm.policy = { ...firm.policy, stockWeeks: recentFigures(balance, seen, firm.id).starved >= 3 ? 1 : 0 };
+      }
+    });
+  }
   const inArrears = new Set(world ? list.filter((f) => f.arrears > 0).map((f) => f.id) : []);
   const capacity: Record<FirmId, Qty> = {};
   const worn: Record<FirmId, boolean> = {};
   for (const firm of list) {
     capacity[firm.id] = usableCapacity(
       balance,
-      { id: firm.id, condition: firm.condition, outputLimitPct: firm.policy.outputLimitPct },
+      { id: firm.id, condition: firm.condition, outputLimitPct: firm.policy.outputLimitPct, corp: firm.corp },
       scenario,
       turn,
     );
     const eventFactor = effects?.capacity[firm.id];
     if (eventFactor !== undefined) capacity[firm.id] = Math.floor(capacity[firm.id] * eventFactor);
+    if (balance.corp) capacity[firm.id] = Math.floor(capacity[firm.id] * worksFactor(balance, firm));
     worn[firm.id] = capacityFactor(balance, firm.condition) < FULL_CONDITION;
   }
   const openingPrices = draft.prices;
@@ -416,6 +473,7 @@ export function resolveTurn(
       | 'storage'
       | 'maintenance'
       | 'repair'
+      | 'capex'
       | 'dividend'
       | 'circulation',
     extra: { ref: string; firmId?: FirmId; sector?: SectorId; qty?: Qty; shares?: number },
@@ -449,7 +507,7 @@ export function resolveTurn(
   for (const firm of list) {
     const plan = solution.firms[firm.id];
     const result = firmResult(balance, firm, plan, solution.flows, scenario.storageEnabled);
-    const depreciation = depreciationOf(balance, firm.ppe, replacementValue(balance, firm.id));
+    const depreciation = depreciationOf(balance, firm.ppe, replacementValue(balance, firm));
     firm.inventory = result.inventory;
     firm.arrears += plan.fixedUnpaid + plan.storageUnpaid - plan.arrearsPaid;
     firm.ppe -= depreciation;
@@ -458,7 +516,8 @@ export function resolveTurn(
     const wageFactor = effects?.wage[firm.id];
     let repairs = 0;
     if (world && (firm.repairDue ?? 0) > 0) {
-      const keep = workingCapital(balance, firmConfig(firm.id).sector, capacity[firm.id], openingPrices, wageFactor);
+      const plant = profile(balance, firm);
+      const keep = workingCapital(balance, plant.sector, capacity[firm.id], openingPrices, wageFactor, plant);
       repairs = payRepairs(world, firm.id, Math.max(0, draft.accounts[firm.id] - keep));
       pay(firm.id, 'external', repairs, 'repair', { ref: `T${turn}-repair-${firm.id}`, firmId: firm.id });
       firm.repairDue! -= repairs;
@@ -471,15 +530,15 @@ export function resolveTurn(
           balance,
           firm.condition,
           draft.accounts[firm.id],
-          cashReserve(balance, firm.id, openingPrices),
+          cashReserve(balance, firm, openingPrices),
         );
     const upkeep = maintenanceStep(
       balance,
-      firm.id,
+      firm,
       firm.condition,
       plan.output,
       level,
-      upkeepBudget(balance, firm.id, draft.accounts[firm.id], capacity[firm.id], openingPrices),
+      upkeepBudget(balance, firm, draft.accounts[firm.id], capacity[firm.id], openingPrices),
     );
     pay(firm.id, 'external', upkeep.spend, 'maintenance', {
       ref: `T${turn}-maintenance-${firm.id}`,
@@ -496,17 +555,33 @@ export function resolveTurn(
         : result.ebitda - upkeep.required,
     );
 
+    // Investments are paid after running costs and before any dividend.
+    let capex = 0;
+    if (balance.corp) {
+      const step = advanceProject(balance, firm, investableCash(balance, firm, draft.accounts[firm.id], openingPrices), turn);
+      if (step) {
+        capex = step.amount;
+        pay(firm.id, 'external', capex, 'capex', { ref: step.project.id, firmId: firm.id });
+        steps.push({ firm, step });
+      }
+    }
+
     let dividends = 0;
     if (scenario.dividendsEnabled) {
-      const policy = firm.controller ? firm.policy.dividend : DEFAULT_POLICY.dividend;
+      const policy = firm.controller
+        ? firm.policy.dividend
+        : firm.corp?.saving
+          ? 'retain'
+          : DEFAULT_POLICY.dividend;
       // No dividends while a repair bill is open.
       const perShare = dividendPerShare(
         balance,
-        firm.id,
+        firm,
         draft.accounts[firm.id],
         firm.arrears + (firm.repairDue ?? 0),
         openingPrices,
         policy,
+        committedCapex(firm),
       );
       if (perShare > 0) {
         for (const [owner, shares] of Object.entries(draft.shares[firm.id])) {
@@ -520,7 +595,11 @@ export function resolveTurn(
       }
     }
 
-    const levy = firmLevy(balance, draft.accounts[firm.id], cashReserve(balance, firm.id, openingPrices));
+    const levy = firmLevy(
+      balance,
+      draft.accounts[firm.id],
+      cashReserve(balance, firm, openingPrices) + committedCapex(firm),
+    );
     pay(firm.id, 'external', levy, 'circulation', { ref: `T${turn}-levy-${firm.id}`, firmId: firm.id });
 
     const sector = firmConfig(firm.id).sector;
@@ -546,7 +625,7 @@ export function resolveTurn(
       condition: firm.condition,
       ebitda,
       depreciation,
-      netIncome: ebitda - depreciation - levy - repairs,
+      netIncome: ebitda - depreciation - levy - repairs - (impairment[firm.id] ?? 0),
       dividends,
       cash,
       inventoryValue: inventoryValue(firm.inventory),
@@ -554,6 +633,9 @@ export function resolveTurn(
       arrears: firm.arrears,
       bookEquity: bookEquity(firm, cash),
       ...(world ? { repairs } : {}),
+      ...(balance.corp
+        ? { capex, impairment: impairment[firm.id] ?? 0, inProgress: firm.corp!.inProgress }
+        : {}),
     });
   }
 
@@ -600,7 +682,12 @@ export function resolveTurn(
       balance.pricing,
       openingPrices[sector],
       balance.sectors[sector].basePrice,
-      marketPressure(balance.pricing, flow, safetyStock(balance, sector)),
+      marketPressure(
+        balance.pricing,
+        // Imports relieve a shortage like any other delivery.
+        flow.imported ? { desired: flow.desired, delivered: supplied(flow), offered: flow.offered + flow.imported } : flow,
+        safetyStock(balance, sector),
+      ),
     );
     sectorReports[sector] = {
       turn,
@@ -652,11 +739,18 @@ export function resolveTurn(
     ...wearNews(balance, turn, conditionChanges),
     ...marketNews(turn, sectorReports, openingPrices, world ? previous : undefined),
     ...arrearsNews(turn, draft.firms, inArrears),
+    ...(balance.corp
+      ? [
+          ...steps.flatMap(({ firm, step }) => projectNews(balance, turn, firm, step)),
+          ...importNews(turn, sectorReports, previous),
+          ...list.flatMap((firm) => idleCapacityNews(balance, turn, firm)),
+        ]
+      : []),
   );
   if (world) {
     draft.news.push(
       ...closeWeek(balance, draft.seed, world, draft.firms, turn, {
-        shortages: SECTOR_IDS.filter((s) => isShortage(sectorReports[s].desired, sectorReports[s].delivered)).length,
+        shortages: SECTOR_IDS.filter((s) => isShortage(sectorReports[s].desired, supplied(sectorReports[s]))).length,
         ebitda: list.reduce((a, f) => a + f.reports[f.reports.length - 1].ebitda, 0),
         householdCash: draft.accounts.households,
       }),

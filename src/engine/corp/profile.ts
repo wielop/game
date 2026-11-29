@@ -1,0 +1,71 @@
+/**
+ * The economic parameters of a company as it is today. Identity (name, sector,
+ * base capacity) never changes; completed investments change everything else.
+ * Every module reads capacity, wage, recipe, fixed costs and asset value here.
+ * Without investments (or in older balances) the values are the base ones.
+ */
+import type { Balance } from '../config/balance';
+import { firmConfig } from '../config/world';
+import type { BySector, Cents, FirmId, FirmState, SectorId } from '../types';
+
+export type FirmRef = FirmId | Pick<FirmState, 'id' | 'corp'>;
+
+export interface Profile {
+  id: FirmId;
+  sector: SectorId;
+  /** Nominal weekly capacity before wear, events and limits, in whole units. */
+  units: number;
+  baseUnits: number;
+  /** Labour cost per unit of output. */
+  wage: Cents;
+  /** Inputs per unit of output, per-mille. */
+  recipe: Partial<BySector<number>>;
+  fixedCost: Cents;
+  /** Value of the infrastructure as new. */
+  replacement: Cents;
+  /** Input storage in weeks of full-capacity use. */
+  storageWeeks: number;
+}
+
+const kept = (steps: number[], level: number) => steps.slice(0, level).reduce((f, s) => f * (1 - s), 1);
+
+export function baseReplacement(balance: Balance, id: FirmId): Cents {
+  const config = firmConfig(id);
+  return Math.round(balance.accounting.ppeMultiple * config.capacity * balance.sectors[config.sector].basePrice);
+}
+
+export function profile(balance: Balance, ref: FirmRef): Profile {
+  const id = typeof ref === 'string' ? ref : ref.id;
+  const upgrades = typeof ref === 'string' ? undefined : ref.corp;
+  const config = firmConfig(id);
+  const sector = balance.sectors[config.sector];
+  const base: Profile = {
+    id,
+    sector: config.sector,
+    units: config.capacity,
+    baseUnits: config.capacity,
+    wage: sector.wage,
+    recipe: sector.recipe,
+    fixedCost: sector.fixedCost,
+    replacement: baseReplacement(balance, id),
+    storageWeeks: balance.corp?.storage.baseWeeks ?? 0,
+  };
+  const rules = balance.corp;
+  if (!rules || !upgrades) return base;
+  const grown = upgrades.expansion / 1000;
+  const modern =
+    rules.automation.upkeep * upgrades.automation + rules.efficiency.upkeep * upgrades.efficiency;
+  const keptInputs = kept(rules.efficiency.saving, upgrades.efficiency);
+  return {
+    ...base,
+    units: Math.round(config.capacity * (1 + grown) * 1000) / 1000,
+    wage: Math.round(sector.wage * kept(rules.automation.saving, upgrades.automation)),
+    recipe:
+      upgrades.efficiency > 0
+        ? Object.fromEntries(Object.entries(sector.recipe).map(([s, m]) => [s, Math.round(m! * keptInputs)]))
+        : sector.recipe,
+    fixedCost: Math.round(sector.fixedCost * (1 + rules.expandedFixed * grown + modern)),
+    replacement: Math.round(base.replacement * (1 + grown + modern)),
+    storageWeeks: rules.storage.baseWeeks + rules.storage.weeksPerLevel * upgrades.warehouse,
+  };
+}

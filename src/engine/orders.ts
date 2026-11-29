@@ -3,6 +3,7 @@
  * the opening position of the week.
  */
 import { getBalance } from './config/versions';
+import { openProject, PROJECT_TYPES, quoteProject } from './corp/projects';
 import { FIRMS, firmConfig } from './config/world';
 import { buyCost, sellProceeds } from './exchange';
 import {
@@ -16,14 +17,14 @@ import {
   type InvestorId,
   type Order,
   type Valuation,
-  type FirmPolicy,
+  type FirmState,
 } from './types';
 
 export interface OrderContext {
   balanceVersion: string;
   accounts: Record<AccountId, Cents>;
   shares: Record<FirmId, Record<AccountId, number>>;
-  firms: Record<FirmId, { controller: InvestorId | null; policy: FirmPolicy }>;
+  firms: Record<FirmId, Pick<FirmState, 'id' | 'controller' | 'policy' | 'corp' | 'condition'>>;
   valuationHistory: Record<FirmId, Valuation>[];
   market?: MarketState;
 }
@@ -43,6 +44,33 @@ export interface OrderCheck {
 }
 
 const dividendPolicies = new Set(['retain', 'standard', 'maximize']);
+const MANDATES = new Set(['growth', 'profit', 'safety', 'dividends']);
+
+/** Investment orders of an owner. */
+function projectError(
+  context: OrderContext,
+  investorId: InvestorId,
+  order: Extract<Order, { type: 'project' | 'project-control' }>,
+): string | undefined {
+  const balance = getBalance(context.balanceVersion);
+  const name = firmConfig(order.firmId).name;
+  const firm = context.firms[order.firmId];
+  if (!balance.corp) return `${name}: inwestycje działają tylko w nowszej karierze.`;
+  if (firm.controller !== investorId) {
+    return `${name}: inwestycjami kieruje tylko właściciel co najmniej ${balance.market.controlThreshold} udziałów.`;
+  }
+  if (order.type === 'project') {
+    if (!PROJECT_TYPES.includes(order.project)) return `${name}: nieznany projekt.`;
+    const quote = quoteProject(balance, firm, order.project);
+    return 'reason' in quote ? `${name}: ${quote.reason}` : undefined;
+  }
+  const project = openProject(firm);
+  if (!project || project.id !== order.projectId) return `${name}: ten projekt nie jest już w toku.`;
+  if (order.action === 'pause' && project.held) return `${name}: projekt jest już wstrzymany.`;
+  if (order.action === 'resume' && !project.held) return `${name}: projekt nie jest wstrzymany przez właściciela.`;
+  if (!['pause', 'resume', 'cancel'].includes(order.action)) return `${name}: nieznane polecenie.`;
+  return undefined;
+}
 
 function policyError(
   context: OrderContext,
@@ -63,10 +91,22 @@ function policyError(
   ) {
     return `${name}: niedozwolone ustawienie zarządu.`;
   }
+  if (!balance.corp && (order.mandate !== undefined || order.delegated !== undefined || order.stockWeeks !== undefined)) {
+    return `${name}: niedozwolone ustawienie zarządu.`;
+  }
+  if (
+    (order.mandate !== undefined && !MANDATES.has(order.mandate)) ||
+    (order.stockWeeks !== undefined && !(Number.isInteger(order.stockWeeks) && order.stockWeeks >= 0 && order.stockWeeks <= 5))
+  ) {
+    return `${name}: niedozwolone ustawienie zarządu.`;
+  }
   if (
     firm.policy.dividend === order.dividend &&
     firm.policy.outputLimitPct === order.outputLimitPct &&
-    firm.policy.maintenance === order.maintenance
+    firm.policy.maintenance === order.maintenance &&
+    (order.mandate ?? firm.policy.mandate) === firm.policy.mandate &&
+    (order.delegated ?? firm.policy.delegated ?? false) === (firm.policy.delegated ?? false) &&
+    (order.stockWeeks ?? firm.policy.stockWeeks ?? 0) === (firm.policy.stockWeeks ?? 0)
   ) {
     return `${name}: ta polityka już obowiązuje.`;
   }
@@ -125,6 +165,10 @@ function checkMarketOrders(context: OrderContext, investorId: InvestorId, orders
       if (!once(`policy:${order.firmId}`, `${name}: jeden zestaw poleceń zarządu na tydzień.`)) continue;
       const error = policyError(context, investorId, order);
       if (error) errors.push(error);
+    } else if (order.type === 'project' || order.type === 'project-control') {
+      if (!once(`project:${order.firmId}`, `${name}: jedno polecenie inwestycyjne na tydzień.`)) continue;
+      const error = projectError(context, investorId, order);
+      if (error) errors.push(error);
     } else if (order.type === 'buy' || order.type === 'sell') {
       if (!once(`trade:${order.firmId}`, `${name}: jedno zlecenie giełdowe na spółkę w tygodniu (kupno albo sprzedaż).`)) continue;
       if (!wholeShares(order.shares)) errors.push(`${name}: liczba udziałów musi być liczbą całkowitą od 1 do ${balance.market.sharesPerFirm}.`);
@@ -137,7 +181,12 @@ function checkMarketOrders(context: OrderContext, investorId: InvestorId, orders
     } else if (order.type === 'offer') {
       if (!once(`offer:${order.firmId}:${order.counterparty}`, `${name}: jedna oferta na kontrahenta i spółkę w tygodniu.`)) continue;
       if (order.counterparty === investorId) errors.push(`${name}: nie można handlować z samym sobą.`);
-      else if (!INVESTOR_IDS.includes(order.counterparty)) errors.push(`${name}: nieznany kontrahent.`);
+      else if (
+        !(order.counterparty === 'marketFund' && balance.corp) &&
+        !(INVESTOR_IDS as readonly string[]).includes(order.counterparty)
+      ) {
+        errors.push(`${name}: nieznany kontrahent.`);
+      }
       else if (!wholeShares(order.shares)) errors.push(`${name}: niepoprawna liczba udziałów.`);
       else if (!inBand(order.price, order.firmId, rules.offerBand)) errors.push(`${name}: cena oferty poza dopuszczalnym zakresem.`);
       else {
@@ -186,8 +235,8 @@ export function checkOrders(context: OrderContext, investorId: InvestorId, order
       errors.push('Nieznana spółka.');
       continue;
     }
-    if (order.type === 'offer' || order.type === 'reply') {
-      errors.push(`${name}: oferty pakietowe działają tylko w karierze z rynkiem kapitałowym.`);
+    if (order.type !== 'buy' && order.type !== 'sell' && order.type !== 'policy') {
+      errors.push(`${name}: to działanie nie jest dostępne w tej karierze.`);
       continue;
     }
     // Trading and managing are different actions; each can be ordered once per firm.

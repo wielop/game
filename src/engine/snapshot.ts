@@ -1,9 +1,9 @@
 /** Builds the input of the physical solver from game-like data. */
 import type { Balance } from './config/balance';
-import { firmConfig } from './config/world';
+import { profile } from './corp/profile';
 import type { FinalDemand } from './demand';
 import type { MarketSnapshot } from './production';
-import { valueOf } from './resources';
+import { toQty, valueOf } from './resources';
 import {
   SECTOR_IDS,
   type AccountId,
@@ -12,6 +12,7 @@ import {
   type FirmId,
   type FirmState,
   type Qty,
+  type SectorId,
 } from './types';
 
 export function buildSnapshot(input: {
@@ -44,9 +45,18 @@ export function buildSnapshot(input: {
         stock[s] = held.qty;
         storageDue += valueOf(held.qty, Math.floor(balance.sectors[s].basePrice * balance.stock.holdingRate));
       }
+      const plant = profile(balance, firm);
+      // Stock aimed at: weeks of full-capacity use, within the warehouse.
+      const weeks = Math.min(firm.policy.stockWeeks ?? 0, plant.storageWeeks);
+      const restock: Partial<BySector<Qty>> = {};
+      if (balance.corp && input.storageEnabled && weeks > 0) {
+        for (const [s, perMille] of Object.entries(plant.recipe) as [SectorId, number][]) {
+          if (balance.sectors[s].storable) restock[s] = Math.floor((toQty(plant.units) * perMille * weeks) / 1000);
+        }
+      }
       return {
         id: firm.id,
-        sector: firmConfig(firm.id).sector,
+        sector: plant.sector,
         capacity: input.capacity[firm.id],
         cash: input.accounts[firm.id],
         arrears: firm.arrears,
@@ -54,6 +64,8 @@ export function buildSnapshot(input: {
         storageDue,
         wageFactor: input.wageFactor?.[firm.id],
         reserved: input.reserved?.[firm.id],
+        ...(firm.corp ? { tech: plant } : {}),
+        ...(Object.keys(restock).length ? { restock } : {}),
       };
     }),
   };

@@ -1,6 +1,6 @@
 import { FIRMS } from '../../engine/config/world';
 import { holding, sellProceeds } from '../../engine/exchange';
-import { isShortage } from '../../engine/intelligence';
+import { isShortage, supplied } from '../../engine/intelligence';
 import { ranking, scoreOf } from '../../engine/scoring';
 import { positionResults } from '../../engine/summary';
 import { INVESTOR_IDS, SECTOR_IDS } from '../../engine/types';
@@ -9,7 +9,7 @@ import { Delta, FirmLink, NewsList, Panel, SectorTag } from '../components/commo
 import { OfferInbox } from '../components/MarketDesk';
 import { Situation } from '../components/Situation';
 import { useUi } from '../context';
-import { compact, INVESTOR_COLORS, investorName, money, percent, signedMoney } from '../format';
+import { compact, INVESTOR_COLORS, investorName, money, percent, signedMoney, units } from '../format';
 
 export function Overview() {
   const { game, rules, open, openFirm } = useUi();
@@ -54,11 +54,11 @@ export function Overview() {
           <button type="button" onClick={() => open('market')}>Porównaj wszystkie spółki na rynku →</button>
         </Panel>
       )}
-      {!game.market && (
+      {!rules.corp && (
         <p className="alert alert-warning" role="status" data-testid="old-career">
           <b>Ta kariera powstała w starszej wersji</b> i toczy się na dawnych zasadach:{' '}
-          {game.world ? 'bez rynku kapitałowego.' : 'po pierwszym kryzysie nie ma nowych zdarzeń.'} Nowości działają tylko w
-          nowej karierze (Menu → Nowa kariera).
+          {game.market ? 'bez inwestycji i importu.' : game.world ? 'bez rynku kapitałowego i inwestycji.' : 'po pierwszym kryzysie nie ma nowych zdarzeń.'}{' '}
+          Nowości działają tylko w nowej karierze (Menu → Nowa kariera).
         </p>
       )}
       <Situation />
@@ -132,15 +132,16 @@ export function Overview() {
         <div className="tiles">
           {SECTOR_IDS.map((s) => {
             const report = lastWeek?.[s];
-            const short = report && isShortage(report.desired, report.delivered);
+            const short = report && isShortage(report.desired, supplied(report));
             return (
               <div key={s} className={`tile ${short ? 'short' : ''}`}>
                 <SectorTag sector={s} />
                 <strong>{money(game.prices[s])}</strong>
                 <Delta value={report ? report.nextPrice / report.price - 1 : 0} />
                 <span className="muted">
-                  {report ? (short ? `⚠ dostawy ${percent(report.delivered / report.desired)} zamówień` : 'dostawy pełne') : 'cena bazowa'}
+                  {report ? (short ? `⚠ dostawy ${percent(supplied(report) / report.desired)} zamówień` : 'dostawy pełne') : 'cena bazowa'}
                 </span>
+                {(report?.imported ?? 0) > 0 && <span className="gold">import {units(report!.imported!)} jedn. po {money(report!.importPrice!)}</span>}
                 {short && <span className="chain">{report.chain.join(' → ')}</span>}
               </div>
             );

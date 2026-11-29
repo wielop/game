@@ -194,7 +194,7 @@ test('invalid orders are explained and a damaged save is refused', async ({ page
 test('a career past one year: history is trimmed, saving and resuming still work', async ({ page }) => {
   const errors = watchErrors(page);
   await newGame(page, 'LONG');
-  await expect(page.getByTestId('balance')).toContainText('MKT-01');
+  await expect(page.getByTestId('balance')).toContainText('CORP-01');
   await trade(page, 'volta', 6);
   await trade(page, 'terra', 51);
   const started = Date.now();
@@ -363,6 +363,68 @@ test('an order of an owner who loses control in the same week is cancelled and r
   expect(errors).toEqual([]);
 });
 
+test('take a company over, invest, pay in stages, finish and see its results change', async ({ page }) => {
+  const errors = watchErrors(page);
+  const state = await loadPrepared(page, { terra: { marketFund: 100 } });
+  await page.getByTestId('nav-empire').click();
+  await expect(page.getByTestId('empire')).toContainText('Nie kontrolujesz jeszcze żadnej spółki');
+  await shot(page, '25-empire-empty');
+  // The takeover: a negotiated block from the market fund.
+  await offer(page, 'terra', 'marketFund', 60, Math.round((state.valuationHistory[0].terra.price * 1.3) / 100));
+  await endWeek(page);
+  await page.getByTestId('nav-empire').click();
+  await expect(page.getByTestId('empire')).toContainText('Terra Resources');
+  const center = page.getByTestId('command-center');
+  // The autonomous board had already started a project; the new owner drops it.
+  if ((await center.getByTestId('project').count()) > 0) {
+    await center.getByTestId('cancel-project').click();
+    await center.getByTestId('cancel-project').click();
+    await endWeek(page);
+    await page.getByTestId('nav-empire').click();
+  }
+  await center.getByTestId('analyse-automation').click();
+  await expect(center.getByTestId('analysis')).toContainText('Bazowy');
+  await expect(center.getByTestId('analysis')).toContainText('płaca na jednostkę');
+  await shot(page, '26-empire-analysis');
+  await center.getByTestId('start-project').click();
+  await expect(page.getByTestId('order-panel')).toContainText('Inwestycja Terra Resources');
+  await endWeek(page);
+  await page.getByTestId('nav-empire').click();
+  await expect(center.getByTestId('project')).toContainText('W trakcie');
+  await expect(center.getByTestId('project')).toContainText('zapłacono');
+  await shot(page, '27-empire-project');
+  for (let week = 0; week < 20 && (await page.getByTestId('command-center').getByTestId('project').count()) > 0; week++) {
+    await endWeek(page);
+    await page.getByTestId('nav-empire').click();
+  }
+  await expect(center.getByTestId('investments')).toContainText('Automatyzacja — ukończony');
+  await page.getByTestId('nav-news').click();
+  await expect(page.getByText('Terra Resources: ukończono — automatyzacja')).toBeVisible();
+  await page.getByTestId('nav-empire').click();
+  await page.getByTestId('empire').getByRole('button', { name: 'Terra Resources', exact: true }).click();
+  await expect(page.getByTestId('infrastructure')).toContainText('automatyzacja 1');
+  await expect(page.getByTestId('infrastructure')).toContainText('płaca na jednostkę 585 $');
+  await shot(page, '28-company-after-automation');
+  await page.reload();
+  await page.getByTestId('continue').click();
+  await page.getByTestId('nav-empire').click();
+  await expect(page.getByTestId('empire')).toContainText('Terra Resources');
+  expect(errors).toEqual([]);
+});
+
+test('a career from 0.1.3 continues without investments', async ({ page }) => {
+  const errors = watchErrors(page);
+  const save = readFileSync(new URL('../fixtures/save-v013.json', import.meta.url), 'utf8').trim();
+  await page.goto('/');
+  await page.evaluate((text) => localStorage.setItem('capital-wars.save.v1', text), save);
+  await page.reload();
+  await expect(page.getByTestId('old-save-note')).toContainText('bez inwestycji');
+  await page.getByTestId('continue').click();
+  await expect(page.getByTestId('nav-empire')).toHaveCount(0);
+  await endWeek(page);
+  expect(errors).toEqual([]);
+});
+
 test('a career from 0.1.1 is kept apart when a new one is started', async ({ page }) => {
   const errors = watchErrors(page);
   const save = readFileSync(new URL('../fixtures/save-v011.json', import.meta.url), 'utf8').trim();
@@ -391,7 +453,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['laptop', 1280, 720]
   test(`layout has no horizontal page scroll on a ${label}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await newGame(page, 'SIZE');
-    for (const screen of ['overview', 'market', 'company', 'map', 'news', 'rivals', 'finance']) {
+    for (const screen of ['overview', 'empire', 'market', 'company', 'map', 'news', 'rivals', 'finance']) {
       await page.getByTestId(`nav-${screen}`).click();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, screen).toBeLessThanOrEqual(1);

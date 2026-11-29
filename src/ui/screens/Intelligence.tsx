@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { FIRMS } from '../../engine/config/world';
-import { isShortage } from '../../engine/intelligence';
+import { profile } from '../../engine/corp/profile';
+import { isShortage, supplied } from '../../engine/intelligence';
 import { toUnits } from '../../engine/resources';
 import { SECTOR_IDS, type NewsKind } from '../../engine/types';
 import { LineChart } from '../components/Charts';
@@ -55,11 +56,11 @@ export function Intelligence() {
           </Panel>
           <Panel title="Produkcja w sektorach">
             <LineChart
-              title="Produkcja wobec mocy nominalnych"
+              title="Produkcja wobec dzisiejszych mocy nominalnych"
               labels={game.sectorReports.map((w) => `t${w.energy.turn}`)}
               format={(v) => percent(v)}
               series={SECTOR_IDS.map((s) => {
-                const capacity = FIRMS.filter((f) => f.sector === s).reduce((a, f) => a + f.capacity, 0);
+                const capacity = FIRMS.filter((f) => f.sector === s).reduce((a, f) => a + profile(rules, game.firms[f.id]).units, 0);
                 return {
                   id: s,
                   name: sectorName(s),
@@ -82,10 +83,10 @@ export function Intelligence() {
                     <td>{sectorName(s)}</td>
                     {weeks.map((w) => {
                       const r = w[s];
-                      const short = isShortage(r.desired, r.delivered);
+                      const short = isShortage(r.desired, supplied(r));
                       return (
                         <td key={r.turn} className={`num ${short ? 'short' : ''}`} title={short ? r.chain.join(' → ') : 'Pełne dostawy'}>
-                          {short ? `⚠ ${percent(r.delivered / r.desired)}` : '✓'}
+                          {short ? `⚠ ${percent(supplied(r) / r.desired)}` : '✓'}
                         </td>
                       );
                     })}

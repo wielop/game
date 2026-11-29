@@ -1,3 +1,4 @@
+import { CORP } from '../engine/config/corp';
 import { toUnits } from '../engine/resources';
 import type { InvestorId, NewsKind, Order, SectorId } from '../engine/types';
 import { FIRMS, SECTOR_NAMES } from '../engine/config/world';
@@ -57,6 +58,15 @@ export const DIVIDEND_LABELS = {
   maximize: 'Maksimum: cała nadwyżka',
 } as const;
 
+export const MANDATE_LABELS = {
+  growth: 'Wzrost: rozbudowa i modernizacja',
+  profit: 'Rentowność: oszczędności i małe rozbudowy',
+  safety: 'Bezpieczeństwo: remonty, magazyny, zapasy',
+  dividends: 'Wypłata dywidend: tylko niezbędne remonty',
+} as const;
+
+const PROJECT_LABELS = Object.fromEntries(Object.entries(CORP.projects).map(([id, p]) => [id, p.name.toLowerCase()]));
+
 export const MAINTENANCE_LABELS = {
   none: 'Wstrzymana',
   reduced: 'Ograniczona: połowa zużycia',
@@ -72,6 +82,11 @@ export function orderLabel(order: Order): string {
   }
   if (order.type === 'offer') {
     return `Oferta do ${investorName(order.counterparty)}: ${order.side === 'buy' ? 'kupno' : 'sprzedaż'} ${order.shares} ud. ${firmName(order.firmId)} po ${money(order.price)}`;
+  }
+  if (order.type === 'project') return `Inwestycja ${firmName(order.firmId)}: ${PROJECT_LABELS[order.project]}`;
+  if (order.type === 'project-control') {
+    const action = { pause: 'wstrzymaj', resume: 'wznów', cancel: 'anuluj' }[order.action];
+    return `${firmName(order.firmId)}: ${action} projekt`;
   }
   if (order.type === 'reply') return `${order.accept ? 'Przyjmij' : 'Odrzuć'} ofertę: ${firmName(order.firmId)}`;
   const limit = order.limit ? ` ${order.type === 'buy' ? 'do' : 'od'} ${money(order.limit)}` : '';

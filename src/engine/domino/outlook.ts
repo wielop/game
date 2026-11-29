@@ -5,6 +5,7 @@
 import type { Balance } from '../config/balance';
 import type { ShockRule } from '../config/dynamics';
 import type { ShockAssumption } from '../forecast';
+import type { FirmRef } from '../corp/profile';
 import { replacementValue } from '../maintenance';
 import { SECTOR_IDS, type ActiveEvent, type Cents, type FirmId, type NewsItem, type SignalInfo, type ShockType } from '../types';
 import type { PublicView } from '../view';
@@ -132,8 +133,8 @@ export function threats(balance: Balance, view: PublicView): Threat[] {
 }
 
 /** Expected repair bill of one failure, for valuing the technical risk of a company. */
-export function expectedRepairBill(balance: Balance, firmId: FirmId): Cents {
+export function expectedRepairBill(balance: Balance, firm: FirmRef): Cents {
   const { severities, repairCost } = balance.dynamics!.failure;
   const loss = severities.reduce((a, s) => a + s.weight * middle(s.loss), 0);
-  return Math.round(loss * repairCost * replacementValue(balance, firmId));
+  return Math.round(loss * repairCost * replacementValue(balance, firm));
 }

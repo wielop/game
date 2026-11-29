@@ -3,6 +3,7 @@ import type { Balance } from '../../engine/config/balance';
 import { FIRMS, firmConfig } from '../../engine/config/world';
 import { isFavourable, shockLabel } from '../../engine/domino/bulletins';
 import { openSignals } from '../../engine/domino/outlook';
+import { profile } from '../../engine/corp/profile';
 import { capacityFactor, FULL_CONDITION } from '../../engine/maintenance';
 import { holding } from '../../engine/exchange';
 import { forecast } from '../../engine/forecast';
@@ -163,7 +164,7 @@ export function EconomicNetwork() {
               const starved = report && (SECTOR_IDS as readonly string[]).includes(report.limiting);
               const usable = firm ? (capacityFactor(rules, firm.condition) / FULL_CONDITION) * (firm.policy.outputLimitPct / 100) : 1;
               // The factor of the week's start is at least today's, so a small margin avoids false alarms.
-              const down = firm && report && report.capacity < toQty(firmConfig(id).capacity) * usable * 0.97;
+              const down = firm && report && report.capacity < toQty(profile(rules, firm).units) * usable * 0.97;
               const mine = firm ? holding(game, id, 'player') : 0;
               const related = id === selected || edges.some((e) => (e.from === selected && e.to === id) || (e.to === selected && e.from === id));
               const status = hit
@@ -174,7 +175,7 @@ export function EconomicNetwork() {
                 : starved ? `⚠ brak: ${sectorName(report.limiting as SectorId).toLowerCase()}`
                 : warnedAbout(id) ? '! ostrzeżenie'
                 : report ? `produkcja ${units(report.output)}/${units(report.capacity)}`
-                : `moce ${firmConfig(id).capacity}`;
+                : `moce ${profile(rules, firm).units}`;
               return (
                 <g
                   key={id}

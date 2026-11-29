@@ -1,6 +1,7 @@
 /** Session state: the engine does the economics, this keeps it saved. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CAREER_SCENARIO } from '../engine/config/scenarios';
+import { getBalance } from '../engine/config/versions';
 import { checkOrders } from '../engine/orders';
 import { deserializeSave, serializeSave, type SaveData } from '../engine/serialization';
 import { createGame, resolveTurn } from '../engine/turn';
@@ -9,7 +10,7 @@ import type { Order } from '../engine/types';
 export const SAVE_KEY = 'capital-wars.save.v1';
 /** Careers from earlier versions, put aside when a new one is started: one slot per balance. */
 export const KEPT_KEY = 'capital-wars.save.kept';
-const KEPT_KEYS = [KEPT_KEY, ...['0.1.0', 'bal01', 'dom01'].map((version) => `${KEPT_KEY}.${version}`)];
+const KEPT_KEYS = [KEPT_KEY, ...['0.1.0', 'bal01', 'dom01', 'mkt01'].map((version) => `${KEPT_KEY}.${version}`)];
 
 export interface KeptSave {
   key: string;
@@ -24,7 +25,7 @@ const readKept = (): KeptSave[] =>
 
 /** The slot a save of an earlier version can be moved to without replacing anything. */
 export const freeSlot = (data: SaveData): string | undefined => {
-  if (data.state.market) return undefined;
+  if (getBalance(data.state.balanceVersion).corp) return undefined;
   const key = `${KEPT_KEY}.${data.state.balanceVersion}`;
   try {
     return localStorage.getItem(key) ? undefined : key;
@@ -53,7 +54,7 @@ const slotOf = (o: Order): string =>
     ? `offer:${o.firmId}:${o.counterparty}`
     : o.type === 'reply'
       ? `reply:${o.offerId}`
-      : `${o.type === 'policy' ? 'policy' : 'trade'}:${o.firmId}`;
+      : `${o.type === 'policy' ? 'policy' : o.type === 'project' || o.type === 'project-control' ? 'project' : 'trade'}:${o.firmId}`;
 
 export const sameSlot = (a: Order, b: Order): boolean => slotOf(a) === slotOf(b);
 

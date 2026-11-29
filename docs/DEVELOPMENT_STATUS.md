@@ -1,14 +1,14 @@
-# Stan prac — wersja 0.1.3
+# Stan prac — wersja 0.1.4
 
-**M0, M1, BAL-01, DOM-01 i MKT-01 gotowe.** CORP-01, M2 i M3 nierozpoczęte.
+**M0, M1, BAL-01, DOM-01, MKT-01 i CORP-01 gotowe.** WORLD-01, M2 i M3 nierozpoczęte.
 
-## Testy 0.1.3
-`typecheck` i build bez błędów; Vitest 230/230; Playwright 12/12 (Chromium); kariery 0.1.0, 0.1.1 i 0.1.2
-identyczne jak w tamtych wydaniach. Walidacja rynku na małych próbach.
+## Testy 0.1.4
+`typecheck` i build bez błędów; Vitest 255/255; Playwright 14/14 (Chromium); kariery 0.1.0–0.1.3 identyczne jak w
+tamtych wydaniach. Symulacje na małych próbach.
 
 ## Znane problemy
-`MKT_01_REPORT.md`: w długiej karierze płynność zamiera i własność się koncentruje; `DOM_01_REPORT.md`: monopol na
-rudzie, danina od gotówki. Nikt nie ocenił jeszcze przyjemności z gry; tylko Chromium.
+`CORP_01_REPORT.md` (rozbudowa rzadko opłacalna, popyt nie rośnie, danina), `MKT_01_REPORT.md` (płynność w długiej
+karierze). Nikt nie ocenił jeszcze przyjemności z gry; tylko Chromium.
 
 ## Następny krok
-Playtest właściciela, potem CORP-01 na jego polecenie.
+Playtest właściciela, potem WORLD-01 (`WORLD_EXPANSION_PLAN.md`) na jego polecenie.

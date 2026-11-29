@@ -187,3 +187,22 @@ inwestorami). Nie ograniczamy strategii monopolisty (decyzja właściciela); dan
 
 Otwarte: D-18 płynność w długiej karierze, D-19 podaż funduszu, D-20 dyskonto płynności w rankingu,
 D-21 trudność przejęć. Szczegóły: `MKT_01_REPORT.md`.
+
+---
+
+# CORP-01 (0.1.4)
+
+Decyzje właściciela: MKT-01 zaakceptowane; bez ograniczania monopolisty, dywidend i kosztów przejęć; limit 30
+udziałów funduszu zostaje; następne zadanie WORLD-01.
+
+| # | Decyzja |
+|---|---|
+| C-01 | Parametry spółki wyłącznie przez `profile()`; konfiguracja `corp01`, zapis w schemacie 5. |
+| C-02 | Płatności 25 / 50 / 25%, jeden projekt naraz, anulowanie spisuje nakłady. |
+| C-03 | Wycena uznaje 50% nakładów w toku i przez 26 tygodni malejąco po ukończeniu. |
+| C-04 | Import rudy 8 jedn./tydz. po 135% ceny bazowej; transport w cenie. |
+| C-05 | Przyjęta oferta pakietowa ma pierwszeństwo przed zleceniami aukcyjnymi. |
+| C-06 | Koszt magazynowania 0,4% ceny bazowej tygodniowo. |
+
+Otwarte: D-22 siła importu, D-23 wzrost popytu, D-24 przeciwwagi monopolu, D-25 koszty projektów.
+Szczegóły: `CORP_01_REPORT.md`.

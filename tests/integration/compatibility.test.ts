@@ -58,7 +58,7 @@ describe('saves from 0.1.0', () => {
   it('load, upgrade to the current schema and keep their balance', () => {
     expect(JSON.parse(text).state.schemaVersion).toBe(1);
     const { state, pending } = deserializeSave(text);
-    expect(state.schemaVersion).toBe(4);
+    expect(state.schemaVersion).toBe(5);
     expect(state.balanceVersion).toBe('0.1.0');
     expect(state.turn).toBe(4);
     expect(pending).toHaveLength(1);
@@ -125,7 +125,7 @@ describe('careers of 0.1.1', () => {
     const text = fixture('save-v011.json').trim();
     expect(JSON.parse(text).state.schemaVersion).toBe(2);
     const { state } = deserializeSave(text);
-    expect(state.schemaVersion).toBe(4);
+    expect(state.schemaVersion).toBe(5);
     expect(state.balanceVersion).toBe('bal01');
     expect(state.world).toBeUndefined();
     expect(careerPrint(play(state))).toEqual(recorded['v011-a']);
@@ -169,5 +169,51 @@ describe('careers of 0.1.2', () => {
     const { state } = deserializeSave(fixture('save-v012.json').trim());
     expect(state.market).toBeUndefined();
     expect(print(play(state))).toEqual(recorded['v012-a']);
+  }, 60_000);
+});
+
+describe('careers of 0.1.3', () => {
+  const recorded = JSON.parse(fixture('golden-v013.json')) as Record<string, Record<string, string>>;
+  const script = (state: GameState): Order[] => {
+    const rng = rngFor(state.seed, 'golden-v013', state.turn);
+    const out: Order[] = [];
+    const standing = state.market!.offers.find((o) => o.to === 'player');
+    for (let i = 0; i < 8 && out.length < 5; i++) {
+      const firm = FIRMS[Math.floor(rng() * FIRMS.length)].id;
+      const owned = state.shares[firm].player ?? 0;
+      const value = state.valuationHistory.at(-1)![firm].price;
+      const pick = rng();
+      const order: Order =
+        standing && pick < 0.1
+          ? { type: 'reply', firmId: standing.firmId, offerId: standing.id, accept: rng() < 0.5 }
+          : pick < 0.25
+            ? { type: 'offer', firmId: firm, side: 'buy', counterparty: (['kane', 'voss', 'crowe'] as const)[Math.floor(rng() * 3)], shares: 1 + Math.floor(rng() * 10), price: Math.round(value * (0.9 + 0.4 * rng())) }
+            : owned > 0 && pick < 0.55
+              ? { type: 'sell', firmId: firm, shares: 1 + Math.floor(rng() * owned), limit: Math.round(value * 0.95) }
+              : { type: 'buy', firmId: firm, shares: 1 + Math.floor(rng() * 8), limit: Math.round(value * 1.1) };
+      if (checkOrders(state, 'player', [...out, order]).ok) out.push(order);
+    }
+    return out;
+  };
+  const print = (s: GameState) => ({
+    ledger: hashState(s.ledger), wealth: hashState(s.wealthHistory), prices: hashState(s.priceHistory),
+    quotes: hashState(s.valuationHistory.map((v) => Object.values(v).map((x) => x.price))),
+    decisions: hashState(s.decisions), market: hashState(s.market), news: hashState(s.news.map((n) => n.id)),
+  });
+  const play = (start: GameState) => {
+    let state = start;
+    while (state.turn <= 80) state = resolveTurn(state, script(state));
+    return state;
+  };
+
+  it.each(Object.keys(recorded))('reproduce the recorded market career %s', (seed) => {
+    const state = play(createGame({ scenarioId: 'living-economy', seed, turns: null, balanceVersion: 'mkt01' }));
+    expect(print(state)).toEqual(recorded[seed]);
+    expect(Object.values(state.firms).every((f) => f.corp === undefined)).toBe(true);
+  }, 60_000);
+
+  it('load from a save and continue identically', () => {
+    const { state } = deserializeSave(fixture('save-v013.json').trim());
+    expect(print(play(state))).toEqual(recorded['v013-a']);
   }, 60_000);
 });

@@ -4,7 +4,8 @@ import { FIRMS } from '../config/world';
 import { observedConditions } from '../domino/outlook';
 import type { ShockAssumption } from '../forecast';
 import { sustainableEbitda, type ValuationOutlook } from '../valuation';
-import type { Cents, FirmId, FirmState } from '../types';
+import { valueOf } from '../resources';
+import { SECTOR_IDS, type Cents, type FirmId, type FirmState } from '../types';
 import type { PublicView } from '../view';
 
 /** Known capacity disruptions of a company: weeks still expected. */
@@ -35,6 +36,15 @@ export function valuationOutlooks(balance: Balance, view: PublicView): Record<Fi
         id,
         {
           phase: view.economy?.phase,
+          ...(balance.corp
+            ? {
+                week: view.turn,
+                stockValue: SECTOR_IDS.reduce((a, s) => {
+                  const stock = firm.inventory[s];
+                  return a + (stock ? Math.min(stock.cost, valueOf(stock.qty, view.prices[s])) : 0);
+                }, 0),
+              }
+            : {}),
           lostEarnings: lostEarnings(balance, firm, last, disruptionWeeks(shocks, id)),
         },
       ];

@@ -100,7 +100,7 @@ export function assess(view: PublicView, p: Personality, judgement?: (firmId: Fi
       // The technical risk of a plant follows from its public condition and history.
       const chance = chanceWithin(failureHazard(balance, view.firms[id], view.turn - 1), horizon);
       const value = view.valuationHistory[view.valuationHistory.length - 1][id].price * balance.market.sharesPerFirm;
-      const loss = chance * clamp(expectedRepairBill(balance, id) / Math.max(1, value), 0, 0.5);
+      const loss = chance * clamp(expectedRepairBill(balance, view.firms[id]) / Math.max(1, value), 0, 0.5);
       expected -= loss;
       downside += loss;
     }
@@ -416,7 +416,7 @@ function bestPolicy(
       balance.maintenance.enabled &&
       ((firm.repairDue ?? 0) > 0 ||
         firm.condition < balance.maintenance.fullPerformance * FULL_CONDITION ||
-        view.accounts[id] < cashReserve(balance, id, view.prices) / 2);
+        view.accounts[id] < cashReserve(balance, firm, view.prices) / 2);
     // In the living economy an output decision stands for a quarter.
     const settled = view.events !== undefined && view.turn - (memory.lastBuy[`limit:${id}`] ?? -99) < LIMIT_HOLD_WEEKS;
     const limits = fragile ? ([100] as const) : settled ? [firm.policy.outputLimitPct] : OUTPUT_LIMITS;
@@ -435,13 +435,27 @@ function bestPolicy(
     const changesLimit = best.policy.outputLimitPct !== firm.policy.outputLimitPct;
     // A fragile plant is returned to full output regardless of the forecast gain.
     const worthIt = !changesLimit || fragile || best.value > current + quotes[id].price;
-    const chosen: FirmPolicy = worthIt
+    let chosen: FirmPolicy = worthIt
       ? best.policy
       : { dividend, outputLimitPct: firm.policy.outputLimitPct, maintenance };
+    if (balance.corp) {
+      // Investing owners delegate to the board with their own strategy and let it save.
+      const mandate = p.seeksControl ? 'growth' : 'profit';
+      chosen = {
+        ...chosen,
+        dividend: firm.corp?.saving ? 'retain' : chosen.dividend,
+        mandate,
+        delegated: true,
+        stockWeeks: p.weights.risk > 0.85 ? 1 : 0,
+      };
+    }
     if (
       chosen.dividend === firm.policy.dividend &&
       chosen.outputLimitPct === firm.policy.outputLimitPct &&
-      chosen.maintenance === firm.policy.maintenance
+      chosen.maintenance === firm.policy.maintenance &&
+      chosen.mandate === firm.policy.mandate &&
+      chosen.delegated === firm.policy.delegated &&
+      (chosen.stockWeeks ?? 0) === (firm.policy.stockWeeks ?? 0)
     ) {
       continue;
     }
@@ -454,6 +468,9 @@ function bestPolicy(
     }
     if (chosen.maintenance !== firm.policy.maintenance) {
       reasons.push(`konserwacja: ${UPKEEP_NAMES[chosen.maintenance]} (stan techniczny ${share(firm.condition / FULL_CONDITION)})`);
+    }
+    if (chosen.mandate !== firm.policy.mandate) {
+      reasons.push(`zarząd inwestuje według strategii: ${chosen.mandate === 'growth' ? 'wzrost' : 'rentowność'}`);
     }
     return {
       order: { type: 'policy', firmId: id, ...chosen },

@@ -141,6 +141,13 @@ Pełny opis: `MARKET_DESIGN.md`. Zastępuje sekcje „Wycena”, „Giełda” i
 handel z limitami w tygodniowej aukcji i oferty pakietowe, wycena z trwałego zysku, ranking po majątku netto,
 bez limitu trzech działań. Pieniądze płacone za udziały trafiają bezpośrednio do sprzedającego.
 
+## Inwestycje, magazyny i import (`corp01`)
+
+Pełny opis: `CORPORATE_MANAGEMENT.md`. Zmiany w rachunkach: parametry spółki z `profile()`; kapitał własny
+obejmuje inwestycje w budowie; `netIncome = EBITDA − amortyzacja − danina − naprawy − spisane nakłady`; płatności
+inwestycyjne (`capex`) nie są kosztem; dywidendy i danina omijają pieniądze na niezapłacone raty; import to płatność
+do rynku zewnętrznego poza krajową produkcją; magazynowanie 0,4% ceny bazowej tygodniowo.
+
 ## Danina od bezczynnej gotówki — dług projektowy
 
 Właściciel **nie akceptuje** jej jako mechaniki docelowej. Działa tymczasowo, bo bez niej kariera zamiera.

@@ -142,7 +142,7 @@ export function activate(
       // Better condition since the problem began lowers the chance that it strikes.
       const keep = shock.hazard ? Math.min(1, failureHazard(balance, firm, week) / shock.hazard) : 1;
       if (rngFor(seed, 'avert', shock.id)() > keep) return false;
-      const cost = Math.round(shock.intensity * dynamics.failure.repairCost * replacementValue(balance, firm.id));
+      const cost = Math.round(shock.intensity * dynamics.failure.repairCost * replacementValue(balance, firm));
       shock.repair = { cost, paid: 0, weeks: shock.plateau, delayed: false };
       firm.repairDue = (firm.repairDue ?? 0) + cost;
       firm.failures = [...(firm.failures ?? []).filter((w) => w > week - 104), week];

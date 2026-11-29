@@ -24,6 +24,7 @@ export function compact(state: GameState): void {
     state.ledger = state.ledger.slice(cut);
   }
   for (const firm of Object.values(state.firms)) {
+    if (firm.corp) firm.corp.projects = firm.corp.projects.filter((p) => p.closed === undefined || p.closed >= first);
     const old = firm.reports.filter((r) => r.turn < first);
     if (old.length > 0) {
       firm.bookEquityBase = old[old.length - 1].bookEquity;

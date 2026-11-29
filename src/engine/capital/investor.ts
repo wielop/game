@@ -104,6 +104,46 @@ export function planMarket(
       break;
     }
   }
+  // Selling a block: to raise cash, to leave a weakening company or to cash in on a modernisation.
+  if (balance.corp && !decisions.some((d) => d.order.type === 'offer')) {
+    const short = cash < 0.08 * wealth;
+    const sales = FIRMS.flatMap((f) => {
+      const owned = mine(f.id);
+      const value = valueOfFirm(view, f.id);
+      const keeps = p.seeksControl && p.preferredSectors.includes(f.sector);
+      if (owned < 10 || value <= 0 || owned >= threshold || keeps || trading.has(f.id)) return [];
+      if (recently(previous.lastBuy, `offer:${f.id}`, OFFER_COOLDOWN) || recently(previous.lastBuy, f.id, 6)) return [];
+      const modernised =
+        p.weights.dip > 0.5 &&
+        view.firms[f.id].corp?.projects.some((x) => x.status === 'completed' && view.turn - x.closed! <= 8) === true;
+      const weak = rel[f.id] < -0.08;
+      const heavy = (owned * value) / wealth > p.maxPosition;
+      if (!short && !weak && !heavy && !modernised) return [];
+      const price = Math.round(value * (short ? 1 : modernised ? 1.12 : 1.05));
+      const buyers = view.investors
+        .filter((other) => other !== investorId)
+        .map((other) => {
+          const theirs = holding(view, f.id, other);
+          const wants = theirs >= 20 && theirs < threshold ? 1 : 0;
+          return { other, wants, cash: view.accounts[other] };
+        })
+        .sort((a, b) => b.wants - a.wants || b.cash - a.cash || a.other.localeCompare(b.other));
+      const shares = Math.min(15, Math.ceil(owned / 2));
+      const buyer = buyers.find((b) => b.cash >= shares * price);
+      if (!buyer) return [];
+      const why = short ? 'potrzebuje gotówki' : modernised ? 'realizuje zysk po modernizacji' : weak ? 'zmienia strategię' : 'zmniejsza zbyt dużą pozycję';
+      return [{ firm: f, buyer: buyer.other, shares, price, why, urgency: (short ? 2 : 0) + (weak ? 1 : 0) - rel[f.id] }];
+    }).sort((a, b) => b.urgency - a.urgency || a.firm.id.localeCompare(b.firm.id));
+    for (const sale of sales) {
+      const order: Order = { type: 'offer', firmId: sale.firm.id, side: 'sell', counterparty: sale.buyer, shares: sale.shares, price: sale.price };
+      if (add(order, `Proponuje sprzedaż ${sale.shares} ud. ${sale.firm.name} po ${money(sale.price)}: ${sale.why}.`)) {
+        next.lastBuy[`offer:${sale.firm.id}`] = view.turn;
+        trading.add(sale.firm.id);
+        break;
+      }
+    }
+  }
+
   const promised = sum(decisions.map((d) => (d.order.type === 'offer' && d.order.side === 'buy' ? d.order.shares * d.order.price : 0)));
 
   // Answers to offers addressed to this investor (counter offers included).
@@ -186,7 +226,7 @@ export function planMarket(
  * never from an automatic multiplier on anybody's wealth.
  */
 export function answerOffer(view: PublicView, offer: StandingOffer, assessment: Assessment): Answer {
-  const recipient = offer.to;
+  const recipient = offer.to as InvestorId;
   const p = PERSONALITIES[recipient as AiInvestorId];
   const balance = getBalance(view.balanceVersion);
   const threshold = balance.market.controlThreshold;

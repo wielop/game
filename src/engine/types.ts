@@ -39,6 +39,7 @@ export type TransactionReason =
   | 'maintenance'
   | 'circulation'
   | 'repair'
+  | 'capex'
   | 'sharePurchase'
   | 'shareSale'
   | 'dividend';
@@ -75,6 +76,60 @@ export interface FirmPolicy {
   dividend: DividendPolicy;
   outputLimitPct: OutputLimit;
   maintenance: MaintenanceLevel;
+  /** CORP-01: investment strategy, delegation to the board and input stock aimed at. */
+  mandate?: MandateType;
+  delegated?: boolean;
+  stockWeeks?: number;
+}
+
+export type MandateType = 'growth' | 'profit' | 'safety' | 'dividends';
+
+export type ProjectType =
+  | 'expansion-s'
+  | 'expansion-m'
+  | 'expansion-l'
+  | 'automation'
+  | 'efficiency'
+  | 'overhaul'
+  | 'warehouse';
+
+export type ProjectStatus = 'planned' | 'active' | 'paused' | 'completed' | 'cancelled';
+
+/** An investment belongs to the company and survives any change of owner. */
+export interface Project {
+  id: string;
+  firmId: FirmId;
+  type: ProjectType;
+  status: ProjectStatus;
+  /** Week it was ordered. */
+  started: number;
+  weeks: number;
+  /** Weeks of work done. */
+  progress: number;
+  cost: Cents;
+  paid: Cents;
+  /** Paused by the owner (otherwise a pause means missing cash). */
+  held: boolean;
+  /** Week it was completed or cancelled. */
+  closed?: number;
+  orderedBy: InvestorId | 'board';
+}
+
+/** Lasting changes of a company (CORP-01); absent in older balances. */
+export interface FirmUpgrades {
+  /** Capacity added over the base, per-mille. */
+  expansion: number;
+  automation: number;
+  efficiency: number;
+  warehouse: number;
+  /** The board holds dividends back to fund a project. */
+  saving?: boolean;
+  /** Money ever paid into projects. */
+  capex: Cents;
+  /** Money in unfinished projects: construction in progress. */
+  inProgress: Cents;
+  /** Running projects and recently closed ones. */
+  projects: Project[];
 }
 
 /** What stopped a firm from producing more in a given week. */
@@ -105,6 +160,10 @@ export interface FirmReport {
   condition: number;
   /** Money spent this week on repairing a failure (one-off; living economy only). */
   repairs?: Cents;
+  /** CORP-01: investment payments, value written off and construction in progress. */
+  capex?: Cents;
+  impairment?: Cents;
+  inProgress?: Cents;
   ebitda: Cents;
   depreciation: Cents;
   netIncome: Cents;
@@ -125,6 +184,7 @@ export interface FirmState {
   condition: number;
   /** Unpaid part of announced repair bills (living economy only). */
   repairDue?: Cents;
+  corp?: FirmUpgrades;
   /** Weeks in which announced failures began, last two years. */
   failures?: number[];
   /** Book equity before the oldest report that is still kept. */
@@ -158,6 +218,9 @@ export interface SectorReport {
   chain: string[];
   /** Observed end-buyer orders relative to normal orders at that price. */
   finalDemand?: { households?: number; external?: number };
+  /** Goods bought abroad (CORP-01); never part of domestic output or deliveries. */
+  imported?: Qty;
+  importPrice?: Cents;
 }
 
 export interface Valuation {
@@ -313,7 +376,7 @@ export type Order =
   | { type: 'buy'; firmId: FirmId; shares: number; limit?: Cents }
   | { type: 'sell'; firmId: FirmId; shares: number; limit?: Cents }
   /** MKT-01: a block offer to one investor. `side` is what the author wants to do. */
-  | { type: 'offer'; firmId: FirmId; side: 'buy' | 'sell'; counterparty: InvestorId; shares: number; price: Cents }
+  | { type: 'offer'; firmId: FirmId; side: 'buy' | 'sell'; counterparty: InvestorId | 'marketFund'; shares: number; price: Cents }
   /** MKT-01: answer to a standing offer addressed to the author. */
   | { type: 'reply'; firmId: FirmId; offerId: string; accept: boolean }
   | {
@@ -322,7 +385,14 @@ export type Order =
       dividend: DividendPolicy;
       outputLimitPct: OutputLimit;
       maintenance: MaintenanceLevel;
-    };
+      mandate?: MandateType;
+      delegated?: boolean;
+      stockWeeks?: number;
+    }
+  /** CORP-01: start an investment. */
+  | { type: 'project'; firmId: FirmId; project: ProjectType }
+  /** CORP-01: pause, resume or cancel a running project. */
+  | { type: 'project-control'; firmId: FirmId; projectId: string; action: 'pause' | 'resume' | 'cancel' };
 
 export type TradeOrder = Extract<Order, { type: 'buy' | 'sell' }>;
 export type OfferOrder = Extract<Order, { type: 'offer' }>;
@@ -352,8 +422,8 @@ export interface StandingOffer {
   made: number;
   /** Last week in whose settlement it can be accepted. */
   expires: number;
-  from: InvestorId;
-  to: InvestorId;
+  from: InvestorId | 'marketFund';
+  to: InvestorId | 'marketFund';
   firmId: FirmId;
   /** What the author wants to do. */
   side: 'buy' | 'sell';

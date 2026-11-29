@@ -290,3 +290,10 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
 .desk, .desk p { white-space: normal; }
 .market .trade-row td { max-width: 0; }
 .block { display: block; font-size: 11px; }
+
+/* Company investments */
+.investments { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.investments progress { width: 100%; height: 8px; accent-color: var(--gold); }
+.analysis { border: 1px solid var(--line-strong); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.management label.check { flex-direction: row; align-items: flex-start; gap: 8px; }
+.management label.check input { width: auto; margin-top: 3px; }

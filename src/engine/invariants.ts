@@ -55,6 +55,13 @@ export function checkInvariants(state: GameState): void {
   // Firms: no negative stock or liability; books reconcile with results.
   for (const firm of Object.values(state.firms)) {
     if ((firm.repairDue ?? 0) < 0) fail(`Negative repair bill of ${firm.id}`);
+    if (firm.corp) {
+      const unfinished = firm.corp.projects
+        .filter((p) => p.status !== 'completed' && p.status !== 'cancelled')
+        .reduce((a, p) => a + p.paid, 0);
+      if (unfinished !== firm.corp.inProgress) fail(`Construction in progress of ${firm.id} does not match its projects`);
+      if (firm.corp.projects.some((p) => p.paid < 0 || p.paid > p.cost)) fail(`Overpaid project of ${firm.id}`);
+    }
     if (firm.arrears < 0 || firm.ppe < 0) fail(`Negative balance sheet item of ${firm.id}`);
     if (!Number.isInteger(firm.condition) || firm.condition < 0 || firm.condition > FULL_CONDITION) {
       fail(`Invalid technical condition of ${firm.id}`);
@@ -80,7 +87,7 @@ export function checkInvariants(state: GameState): void {
   for (const week of state.sectorReports) {
     for (const [sector, report] of Object.entries(week)) {
       if (report.delivered > report.offered) fail(`Sold non-existing ${sector}`);
-      if (report.delivered > report.desired) fail(`Delivered more ${sector} than ordered`);
+      if (report.delivered + (report.imported ?? 0) > report.desired) fail(`Delivered more ${sector} than ordered`);
     }
   }
 }

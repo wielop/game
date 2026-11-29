@@ -24,6 +24,8 @@ src/engine/   czysty TypeScript (strict), bez React, DOM, I/O i Math.random
   circulation.ts obieg pieniądza          retention.ts  roczne okno historii
   capital/      auction (czysta aukcja), fund (kwotowania), settle (rozliczenie tygodnia),
                 investor (zlecenia i negocjacje AI), outlook (okoliczności wyceny)
+  corp/         profile (parametry spółki dziś), projects (projekty i płatności), board (zarządy),
+                analysis (scenariusze), news
   turn.ts       jedyne miejsce zmieniające stan gry (także przez capital/settle i exchange)
 src/ui/       React; czyta stan, wysyła zlecenia
 scripts/      m0.ts (referencja), trace.ts (jedna partia), strategies.ts, lab/ (balans), e2e.sh
@@ -33,7 +35,7 @@ tests/        unit, integration, e2e, fixtures
 ## Wersje balansu
 
 Silnik nie ma globalnych parametrów: funkcje dostają `Balance`, a stan gry pamięta `balanceVersion`.
-Laboratorium rejestruje własne konfiguracje w locie. Aktualny schemat zapisu to 4 (`state.market` tylko w karierach z rynkiem kapitałowym). Zapisy z 0.1.0 i 0.1.1 są
+Laboratorium rejestruje własne konfiguracje w locie. Aktualny schemat zapisu to 5 (`state.market` i `FirmState.corp` tylko w nowszych karierach). Zapisy z 0.1.0 i 0.1.1 są
 migrowane i grają dalej na swoich konfiguracjach, bez `state.world`; testy dowodzą, że przebieg jest identyczny
 co do centa. Nieopublikowane stany pośrednie 0.1.2 nie są wspierane.
 

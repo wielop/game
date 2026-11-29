@@ -76,10 +76,13 @@ function OrderTicket({ firmId }: { firmId: string }) {
 function BlockOffer({ firmId }: { firmId: string }) {
   const { game, rules, pending, queue } = useUi();
   const value = game.valuationHistory.at(-1)![firmId].price;
-  const rivals = INVESTOR_IDS.filter((id) => id !== 'player');
+  const rivals: (InvestorId | 'marketFund')[] = [
+    ...INVESTOR_IDS.filter((id) => id !== 'player'),
+    ...(rules.corp ? (['marketFund'] as const) : []),
+  ];
   const biggest = [...rivals].sort((a, b) => holding(game, firmId, b) - holding(game, firmId, a))[0];
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
-  const [counterparty, setCounterparty] = useState<InvestorId>(biggest);
+  const [counterparty, setCounterparty] = useState<InvestorId | 'marketFund'>(biggest);
   const [shares, setShares] = useState('10');
   const [price, setPrice] = useState(dollars(value * 1.1));
   const [added, setAdded] = useState(false);
@@ -110,7 +113,7 @@ function BlockOffer({ firmId }: { firmId: string }) {
         <button type="button" className={side === 'sell' ? 'on' : ''} disabled={mine === 0} onClick={() => change(() => { setSide('sell'); setPrice(dollars(value)); })}>Chcę sprzedać</button>
       </div>
       <label>Kontrahent
-        <select value={counterparty} onChange={(e) => change(() => setCounterparty(e.target.value as InvestorId))} data-testid="counterparty">
+        <select value={counterparty} onChange={(e) => change(() => setCounterparty(e.target.value as InvestorId | 'marketFund'))} data-testid="counterparty">
           {rivals.map((id) => <option key={id} value={id}>{investorName(id)} — ma {holding(game, firmId, id)} ud.</option>)}
         </select>
       </label>

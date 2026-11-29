@@ -19,6 +19,7 @@ import {
   inputNeeded,
   outputFrom,
   sum,
+  toQty,
   valueOf,
   waterFill,
 } from './resources';
@@ -47,6 +48,16 @@ export interface FirmInput {
   wageFactor?: number;
   /** Cash set aside this week for a repair bill, ahead of overheads. */
   reserved?: Cents;
+  /** The company's own wage, recipe and fixed costs; the sector's when absent. */
+  tech?: Technology;
+  /** Storable inputs to buy beyond this week's needs, if cash and supply allow. */
+  restock?: Partial<BySector<Qty>>;
+}
+
+export interface Technology {
+  wage: Cents;
+  recipe: Partial<BySector<number>>;
+  fixedCost: Cents;
 }
 
 export interface MarketSnapshot {
@@ -94,6 +105,8 @@ export interface SectorFlow {
   produced: Qty;
   delivered: Qty;
   offered: Qty;
+  imported?: Qty;
+  importPrice?: Cents;
 }
 
 export interface Solution {
@@ -102,12 +115,13 @@ export interface Solution {
   sectors: BySector<SectorFlow>;
 }
 
-const recipeEntries = (balance: Balance, sector: SectorId): [SectorId, number][] =>
-  Object.entries(balance.sectors[sector].recipe) as [SectorId, number][];
+const recipeEntries = (balance: Balance, sector: SectorId, tech?: Technology): [SectorId, number][] =>
+  Object.entries(tech?.recipe ?? balance.sectors[sector].recipe) as [SectorId, number][];
 
 /** Labour cost per unit of output, after any event. */
-export function wageOf(balance: Balance, sector: SectorId, wageFactor = 1): Cents {
-  return wageFactor === 1 ? balance.sectors[sector].wage : Math.round(balance.sectors[sector].wage * wageFactor);
+export function wageOf(balance: Balance, sector: SectorId, wageFactor = 1, tech?: Technology): Cents {
+  const wage = tech?.wage ?? balance.sectors[sector].wage;
+  return wageFactor === 1 ? wage : Math.round(wage * wageFactor);
 }
 
 export function unitVariableCost(
@@ -115,10 +129,11 @@ export function unitVariableCost(
   sector: SectorId,
   prices: BySector<Cents>,
   wageFactor = 1,
+  tech?: Technology,
 ): Cents {
-  return recipeEntries(balance, sector).reduce(
+  return recipeEntries(balance, sector, tech).reduce(
     (total, [input, perMille]) => total + Math.ceil((prices[input] * perMille) / 1000),
-    wageOf(balance, sector, wageFactor),
+    wageOf(balance, sector, wageFactor, tech),
   );
 }
 
@@ -129,14 +144,15 @@ export function workingCapital(
   output: Qty,
   prices: BySector<Cents>,
   wageFactor = 1,
+  tech?: Technology,
 ): Cents {
-  return costOf(output, unitVariableCost(balance, sector, prices, wageFactor));
+  return costOf(output, unitVariableCost(balance, sector, prices, wageFactor, tech));
 }
 
 /** Cash needed to buy missing inputs and pay wages for `output`. */
 function cashNeeded(balance: Balance, firm: FirmInput, output: Qty, prices: BySector<Cents>): Cents {
-  let total = costOf(output, wageOf(balance, firm.sector, firm.wageFactor));
-  for (const [input, perMille] of recipeEntries(balance, firm.sector)) {
+  let total = costOf(output, wageOf(balance, firm.sector, firm.wageFactor, firm.tech));
+  for (const [input, perMille] of recipeEntries(balance, firm.sector, firm.tech)) {
     const buy = Math.max(0, inputNeeded(output, perMille) - (firm.stock[input] ?? 0));
     total += costOf(buy, prices[input]);
   }
@@ -187,8 +203,8 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
 
   // Obligations come before production.
   for (const firm of firms) {
-    const fixedCost = balance.sectors[firm.sector].fixedCost;
-    const keep = workingCapital(balance, firm.sector, firm.capacity, prices, firm.wageFactor);
+    const fixedCost = firm.tech?.fixedCost ?? balance.sectors[firm.sector].fixedCost;
+    const keep = workingCapital(balance, firm.sector, firm.capacity, prices, firm.wageFactor, firm.tech);
     const free = Math.max(0, firm.cash - keep - (firm.reserved ?? 0));
     const forBills = balance.rules.protectWorkingCapital ? free : firm.cash;
     const arrearsPaid = Math.min(forBills, firm.arrears);
@@ -196,7 +212,8 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
     const storagePaid = Math.min(forBills - arrearsPaid - fixedPaid, firm.storageDue);
     const cashLeft = firm.cash - arrearsPaid - fixedPaid - storagePaid;
 
-    const profitable = prices[firm.sector] > unitVariableCost(balance, firm.sector, prices, firm.wageFactor);
+    const profitable =
+      prices[firm.sector] > unitVariableCost(balance, firm.sector, prices, firm.wageFactor, firm.tech);
     const affordable = profitable ? affordableOutput(balance, firm, cashLeft, firm.capacity, prices) : 0;
     limits[firm.id] = {
       qty: affordable,
@@ -222,6 +239,8 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
 
   const sectors = {} as BySector<SectorFlow>;
   const order = PRODUCTION_ORDER;
+  /** Top-ups of input stock, paid only from cash left after this week's plan. */
+  const restock: Record<FirmId, Partial<BySector<Qty>>> = {};
 
   // Pass 1: derive demand from final targets and recipes.
   for (const sector of [...order].reverse()) {
@@ -229,7 +248,7 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
     const desired =
       (households[sector] ?? 0) +
       (external[sector] ?? 0) +
-      sum(firms.map((f) => plans[f.id].orders[sector] ?? 0));
+      sum(firms.map((f) => (plans[f.id].orders[sector] ?? 0) + (restock[f.id]?.[sector] ?? 0)));
     sectors[sector] = { desired, produced: 0, delivered: 0, offered: 0 };
 
     const stock = sum(producers.map((f) => f.stock[sector] ?? 0));
@@ -250,9 +269,21 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
       plan.planned = planned[i];
       const atLimit = planned[i] >= limits[firm.id].qty && sum(planned) < needed;
       plan.limiting = atLimit || limits[firm.id].reason === 'margin' ? limits[firm.id].reason : 'demand';
-      for (const [input, perMille] of recipeEntries(balance, sector)) {
-        const buy = Math.max(0, inputNeeded(planned[i], perMille) - (firm.stock[input] ?? 0));
+      let spare = firm.cash - plan.fixedPaid - plan.arrearsPaid - plan.storagePaid - (firm.reserved ?? 0);
+      spare -= cashNeeded(balance, firm, planned[i], prices);
+      for (const [input, perMille] of recipeEntries(balance, sector, firm.tech)) {
+        const need = inputNeeded(planned[i], perMille);
+        const buy = Math.max(0, need - (firm.stock[input] ?? 0));
         if (buy > 0) plan.orders[input] = buy;
+        const target = firm.restock?.[input] ?? 0;
+        if (target > 0) {
+          const left = Math.max(0, (firm.stock[input] ?? 0) - need);
+          const wanted = Math.min(Math.max(0, target - left), Math.floor((Math.max(0, spare) * 1_000_000) / Math.max(1, prices[input])));
+          if (wanted > 0) {
+            (restock[firm.id] ??= {})[input] = wanted;
+            spare -= costOf(wanted, prices[input]);
+          }
+        }
       }
     });
   }
@@ -264,7 +295,7 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
     for (const firm of producers) {
       const plan = plans[firm.id];
       let output = plan.planned;
-      for (const [input, perMille] of recipeEntries(balance, sector)) {
+      for (const [input, perMille] of recipeEntries(balance, sector, firm.tech)) {
         const available = (firm.stock[input] ?? 0) + (plan.received[input] ?? 0);
         const possible = outputFrom(available, perMille);
         if (possible < output) {
@@ -273,8 +304,8 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
         }
       }
       plan.output = output;
-      plan.wages = valueOf(output, wageOf(balance, sector, firm.wageFactor));
-      for (const [input, perMille] of recipeEntries(balance, sector)) {
+      plan.wages = valueOf(output, wageOf(balance, sector, firm.wageFactor, firm.tech));
+      for (const [input, perMille] of recipeEntries(balance, sector, firm.tech)) {
         const available = (firm.stock[input] ?? 0) + (plan.received[input] ?? 0);
         const used = Math.min(available, inputNeeded(output, perMille));
         if (used > 0) plan.consumed[input] = used;
@@ -291,10 +322,59 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
       qty: Qty;
       priority: boolean;
     }
+    // Goods from abroad: bought first when cheaper than the domestic quote, otherwise
+    // only to cover what domestic producers cannot. Buyers need the cash and a margin.
+    const foreign = balance.corp?.imports[sector];
+    const importPrice = foreign ? Math.round(balance.sectors[sector].basePrice * foreign.markup) : 0;
+    let importLeft = foreign ? toQty(foreign.units) : 0;
+    let imported = 0;
+    const bought: Record<AccountId, Qty> = {};
+    const importFor = (buyers: { firm: FirmInput; qty: Qty }[]) => {
+      const eligible = buyers.filter(({ firm, qty }) => {
+        const dearer = { ...prices, [sector]: Math.max(importPrice, prices[sector]) };
+        return qty > 0 && prices[firm.sector] > unitVariableCost(balance, firm.sector, dearer, firm.wageFactor, firm.tech);
+      });
+      if (eligible.length === 0 || importLeft <= 0) return;
+      const wanted = eligible.map(({ firm, qty }) => {
+        const plan = plans[firm.id];
+        const committed =
+          plan.fixedPaid + plan.arrearsPaid + plan.storagePaid +
+          cashNeeded(balance, firm, plan.planned, prices) + (firm.reserved ?? 0);
+        // The part replaced by imports is no longer bought at home.
+        const spare = Math.max(0, firm.cash - committed);
+        const extra = Math.max(0, importPrice - prices[sector]);
+        const affordable = extra === 0 ? qty : Math.min(qty, Math.floor((spare * 1_000_000) / extra));
+        return affordable;
+      });
+      const total = sum(wanted);
+      const parts = total <= importLeft ? wanted : allocateProportional(importLeft, wanted);
+      eligible.forEach(({ firm }, i) => {
+        const qty = parts[i];
+        if (qty <= 0) return;
+        importLeft -= qty;
+        imported += qty;
+        bought[firm.id] = (bought[firm.id] ?? 0) + qty;
+        plans[firm.id].received[sector] = (plans[firm.id].received[sector] ?? 0) + qty;
+        flows.push({ buyer: firm.id, seller: 'external', sector, qty, amount: valueOf(qty, importPrice) });
+      });
+    };
+    const industry = () =>
+      firms
+        .map((f) => ({
+          firm: f,
+          qty: (plans[f.id].orders[sector] ?? 0) + (restock[f.id]?.[sector] ?? 0) - (plans[f.id].received[sector] ?? 0),
+        }))
+        .filter((b) => b.qty > 0);
+    if (foreign && importPrice < prices[sector]) importFor(industry());
+
     const essential = ESSENTIAL_SECTORS.includes(sector);
     const requests: Request[] = [
       { buyer: 'households', qty: households[sector] ?? 0, priority: essential },
-      ...firms.map((f) => ({ buyer: f.id, qty: plans[f.id].orders[sector] ?? 0, priority: false })),
+      ...firms.map((f) => ({
+        buyer: f.id,
+        qty: (plans[f.id].orders[sector] ?? 0) + (restock[f.id]?.[sector] ?? 0) - (bought[f.id] ?? 0),
+        priority: false,
+      })),
       { buyer: 'external', qty: external[sector] ?? 0, priority: false },
     ].filter((r) => r.qty > 0);
 
@@ -321,12 +401,19 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
         plans[seller].sold += part;
         flows.push({ buyer: request.buyer, seller, sector, qty: part, amount: valueOf(part, prices[sector]) });
       });
-      if (plans[request.buyer]) plans[request.buyer].received[sector] = qty;
+      if (plans[request.buyer]) {
+        plans[request.buyer].received[sector] = (bought[request.buyer] ?? 0) + qty;
+      }
     }
+    if (foreign && importPrice >= prices[sector]) importFor(industry());
 
     sectors[sector].produced = sum(producers.map((f) => plans[f.id].output));
     sectors[sector].offered = offered;
     sectors[sector].delivered = offered - sum(remaining);
+    if (foreign) {
+      sectors[sector].imported = imported;
+      sectors[sector].importPrice = importPrice;
+    }
   }
 
   return { firms: plans, flows, sectors };

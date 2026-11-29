@@ -1,11 +1,12 @@
 import { FIRMS } from '../../engine/config/world';
 import { holding, sellProceeds } from '../../engine/exchange';
 import { isShortage } from '../../engine/intelligence';
-import { ranking } from '../../engine/scoring';
+import { ranking, scoreOf } from '../../engine/scoring';
 import { positionResults } from '../../engine/summary';
 import { INVESTOR_IDS, SECTOR_IDS } from '../../engine/types';
 import { LineChart } from '../components/Charts';
 import { Delta, FirmLink, NewsList, Panel, SectorTag } from '../components/common';
+import { OfferInbox } from '../components/MarketDesk';
 import { Situation } from '../components/Situation';
 import { useUi } from '../context';
 import { compact, INVESTOR_COLORS, investorName, money, percent, signedMoney } from '../format';
@@ -33,7 +34,11 @@ export function Overview() {
         <Panel title="Pierwsza decyzja" className="guide" testId="guide">
           <ol>
             <li><b>Znajdź okazję.</b> Rentowność mówi, ile spółka zarabia tygodniowo na każdego dolara ceny. Wysoka nie znaczy bezpieczna — sprawdź, od kogo spółka zależy.</li>
-            <li><b>Dodaj do trzech zleceń.</b> Udziały kupujesz od Funduszu rynku. Duże pakiety kosztują więcej za udział.</li>
+            {game.market ? (
+              <li><b>Złóż zlecenia z limitem ceny.</b> Handlujesz z funduszem i innymi inwestorami; większe pakiety możesz negocjować bezpośrednio.</li>
+            ) : (
+              <li><b>Dodaj do trzech zleceń.</b> Udziały kupujesz od Funduszu rynku. Duże pakiety kosztują więcej za udział.</li>
+            )}
             <li><b>Zakończ tydzień</b> przyciskiem po prawej. Zobaczysz, co zrobiła gospodarka i rywale.</li>
           </ol>
           <div className="opportunities">
@@ -49,13 +54,17 @@ export function Overview() {
           <button type="button" onClick={() => open('market')}>Porównaj wszystkie spółki na rynku →</button>
         </Panel>
       )}
-      {!game.world && (
+      {!game.market && (
         <p className="alert alert-warning" role="status" data-testid="old-career">
-          <b>Ta kariera powstała w starszej wersji</b> i toczy się na dawnych zasadach: po pierwszym kryzysie nie ma nowych
-          zdarzeń. Żywa gospodarka działa tylko w nowej karierze (Menu → Nowa kariera). Ten zapis zostanie zachowany.
+          <b>Ta kariera powstała w starszej wersji</b> i toczy się na dawnych zasadach:{' '}
+          {game.world ? 'bez rynku kapitałowego.' : 'po pierwszym kryzysie nie ma nowych zdarzeń.'} Nowości działają tylko w
+          nowej karierze (Menu → Nowa kariera).
         </p>
       )}
       <Situation />
+      {game.market?.offers.some((o) => o.to === 'player') && (
+        <Panel title="Czekają na Twoją odpowiedź"><OfferInbox /></Panel>
+      )}
       {alert && (
         <div className={`alert alert-${alert.kind}`} role="status">
           <b>{alert.title}.</b> Zobacz na <button type="button" className="link" onClick={() => open('map')}>mapie gospodarczej</button>,
@@ -79,13 +88,13 @@ export function Overview() {
                 <tr key={r.investorId} className={r.investorId === 'player' ? 'me' : ''}>
                   <td>{r.place}.</td>
                   <td><i className="swatch" style={{ background: INVESTOR_COLORS[r.investorId] }} />{investorName(r.investorId)}</td>
-                  <td className="num">{money(r.realizable)}</td>
-                  <td className="num"><Delta value={r.realizable / rules.accounts.investor - 1} /></td>
+                  <td className="num">{money(scoreOf(r))}</td>
+                  <td className="num"><Delta value={scoreOf(r) / rules.accounts.investor - 1} /></td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="muted">Ranking liczy majątek realizowalny: gotówkę i to, co fundusz zapłaciłby dziś za udziały.</p>
+          <p className="muted">{game.market ? 'Ranking liczy majątek netto: gotówkę i udziały po wycenie fundamentalnej.' : 'Ranking liczy majątek realizowalny: gotówkę i to, co fundusz zapłaciłby dziś za udziały.'}</p>
         </Panel>
       </div>
 
@@ -96,7 +105,7 @@ export function Overview() {
           <div className="scroll">
             <table>
               <thead>
-                <tr><th>Spółka</th><th>Udziały</th><th>Kurs</th><th>Zmiana tyg.</th><th>Wartość realizowalna</th><th>Dywidendy łącznie</th><th>Wynik łącznie</th></tr>
+                <tr><th>Spółka</th><th>Udziały</th><th>Kurs</th><th>Zmiana tyg.</th><th>{game.market ? 'Wartość wg wyceny' : 'Wartość realizowalna'}</th><th>Dywidendy łącznie</th><th>Wynik łącznie</th></tr>
               </thead>
               <tbody>
                 {positions.map((p) => {
@@ -149,7 +158,7 @@ export function Overview() {
               id,
               name: investorName(id),
               color: INVESTOR_COLORS[id],
-              values: game.wealthHistory.map((w) => w.values[id].realizable),
+              values: game.wealthHistory.map((w) => scoreOf(w.values[id])),
             }))}
           />
         </Panel>

@@ -58,7 +58,7 @@ describe('saves from 0.1.0', () => {
   it('load, upgrade to the current schema and keep their balance', () => {
     expect(JSON.parse(text).state.schemaVersion).toBe(1);
     const { state, pending } = deserializeSave(text);
-    expect(state.schemaVersion).toBe(3);
+    expect(state.schemaVersion).toBe(4);
     expect(state.balanceVersion).toBe('0.1.0');
     expect(state.turn).toBe(4);
     expect(pending).toHaveLength(1);
@@ -125,9 +125,49 @@ describe('careers of 0.1.1', () => {
     const text = fixture('save-v011.json').trim();
     expect(JSON.parse(text).state.schemaVersion).toBe(2);
     const { state } = deserializeSave(text);
-    expect(state.schemaVersion).toBe(3);
+    expect(state.schemaVersion).toBe(4);
     expect(state.balanceVersion).toBe('bal01');
     expect(state.world).toBeUndefined();
     expect(careerPrint(play(state))).toEqual(recorded['v011-a']);
+  }, 60_000);
+});
+
+describe('careers of 0.1.2', () => {
+  const recorded = JSON.parse(fixture('golden-v012.json')) as Record<string, Record<string, string>>;
+  const script = (state: GameState): Order[] => {
+    const rng = rngFor(state.seed, 'golden-v012', state.turn);
+    const out: Order[] = [];
+    for (let i = 0; i < 6 && out.length < 3; i++) {
+      const firm = FIRMS[Math.floor(rng() * FIRMS.length)].id;
+      const owned = state.shares[firm].player ?? 0;
+      const order: Order =
+        owned > 0 && rng() < 0.35
+          ? { type: 'sell', firmId: firm, shares: 1 + Math.floor(rng() * owned) }
+          : { type: 'buy', firmId: firm, shares: 1 + Math.floor(rng() * 9) };
+      if (checkOrders(state, 'player', [...out, order]).ok) out.push(order);
+    }
+    return out;
+  };
+  const print = (s: GameState) => ({
+    ledger: hashState(s.ledger), wealth: hashState(s.wealthHistory), prices: hashState(s.priceHistory),
+    quotes: hashState(s.valuationHistory.map((v) => Object.values(v).map((x) => x.price))),
+    decisions: hashState(s.decisions), world: hashState(s.world), news: hashState(s.news.map((n) => n.id)),
+  });
+  const play = (start: GameState) => {
+    let state = start;
+    while (state.turn <= 80) state = resolveTurn(state, script(state));
+    return state;
+  };
+
+  it.each(Object.keys(recorded))('reproduce the recorded living career %s', (seed) => {
+    const state = play(createGame({ scenarioId: 'living-economy', seed, turns: null, balanceVersion: 'dom01' }));
+    expect(print(state)).toEqual(recorded[seed]);
+    expect(state.market).toBeUndefined();
+  }, 60_000);
+
+  it('load from a save and continue identically', () => {
+    const { state } = deserializeSave(fixture('save-v012.json').trim());
+    expect(state.market).toBeUndefined();
+    expect(print(play(state))).toEqual(recorded['v012-a']);
   }, 60_000);
 });

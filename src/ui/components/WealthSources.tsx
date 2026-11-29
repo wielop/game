@@ -14,8 +14,12 @@ export function WealthSources() {
     ['Majątek produkcyjny', a.assets, 'Zmiana progu majątkowego'],
     ['Zapasy', a.inventory, 'Zmiana wartości zapasów spółek'],
     ...(rules.maintenance.enabled ? [['Zużycie infrastruktury', a.upkeep, 'Narastająca lub odrobiona zaległość konserwacyjna'] as [string, number, string]] : []),
-    ['Spread', a.spread, 'Przy transakcjach i przy wycenie sprzedaży dzisiaj'],
-    ['Narzut za wielkość pakietu', a.slippage, 'Poślizg cenowy: duże zlecenia i duże pozycje'],
+    ...(rules.exchange
+      ? [['Ceny transakcji wobec wyceny', a.spread + a.slippage, 'Premie i dyskonta zapłacone lub uzyskane w transakcjach'] as [string, number, string]]
+      : [
+          ['Spread', a.spread, 'Przy transakcjach i przy wycenie sprzedaży dzisiaj'] as [string, number, string],
+          ['Narzut za wielkość pakietu', a.slippage, 'Poślizg cenowy: duże zlecenia i duże pozycje'] as [string, number, string],
+        ]),
     ...(rules.circulation.enabled ? [['Danina od gotówki', a.levy, 'Opłata od bezczynnej gotówki ponad próg'] as [string, number, string]] : []),
     ['Pozostałe', a.arrears + a.other, 'Zaległości spółek i zaokrąglenia kursu'],
   ];

@@ -2,7 +2,7 @@
 
 Nadrzędny dokument: `CODEX_SPEC.md`. **Gra jest karierą bez limitu czasu** (decyzja właściciela) — nie dodawaj
 trybów o ustalonej długości. `createGame({ turns: liczba })` istnieje tylko dla referencji, zgodności i laboratorium.
-Stan: M0, M1, BAL-01 i DOM-01 gotowe (0.1.2). Następne zadanie wg `docs/ROADMAP.md` (MKT-01) —
+Stan: M0, M1, BAL-01, DOM-01 i MKT-01 gotowe (0.1.3). Następne zadanie: CORP-01 —
 **nie zaczynaj bez polecenia właściciela**. Otwarte decyzje: `docs/DECISION_LOG.md`.
 
 ## Polecenia
@@ -29,6 +29,8 @@ npx tsx scripts/lab/domino.ts --configs 'dom01;calm={"preset":"calm"}' --weeks 1
 npx tsx scripts/lab/maintenance.ts dom01 156 8 tune    # czy zaniedbanie się opłaca
 npm run sim:balance -- --scenario living-economy --configs dom01 --strategies analystLive,analystBlind,rebound
 bash scripts/lab/dom01-validation.sh                   # pełna walidacja DOM-01 (ok. godziny)
+bash scripts/lab/mkt01-validation.sh                   # krótka walidacja rynku (ok. 10 min)
+npx tsx scripts/lab/market.ts world dom01,mkt01 156 12 # płynność, przejęcia, kursy
 ```
 
 Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
@@ -36,7 +38,8 @@ Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
 ## Niezmienniki (sprawdza `engine/invariants.ts` co turę)
 
 1. Suma pieniędzy stała; salda ≥ 0, całkowite centy; księga odtwarza każde saldo od sald kontrolnych (`checkpoint`).
-2. Każda spółka ma dokładnie 100 udziałów, każdy z jednym właścicielem.
+2. Każda spółka ma dokładnie 100 udziałów, każdy z jednym właścicielem. Udziały zmieniają właściciela tylko
+   przez transakcję z zapłatą; nic nie można zarezerwować dwa razy.
 3. Zapasy i zobowiązania ≥ 0; sprzedaż ≤ oferta; produkcja ≤ moce.
 4. Δ kapitału spółki = wynik netto − dywidendy.
 5. Brak NaN i Infinity.
@@ -50,11 +53,12 @@ Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
 - Gracz i AI przez tę samą `checkOrders`.
 - Zdarzenia losowe tylko przez `engine/domino`; każde losowanie z własnym kluczem `rngFor`. `state.world` nigdy
   nie trafia do `PublicView`, UI ani AI.
-- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`, `dom01`) nie zmieniaj** — utwórz nową przez
+- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`, `dom01`, `mkt01`) nie zmieniaj** — utwórz nową przez
   `deriveBalance`, zarejestruj w `versions.ts`, porównaj w laboratorium na tych samych seedach i opisz.
   Stare zapisy grają dalej na swojej konfiguracji.
 - Zmiana kształtu stanu: podnieś `SCHEMA_VERSION`, dopisz migrację w `migration.ts` i test na starym zapisie.
-- Testy `compatibility` porównują z odciskami wygenerowanymi przez wydania 0.1.0 i 0.1.1. Nie regeneruj ich.
+- Testy `compatibility` porównują z odciskami wygenerowanymi przez wydania 0.1.0 i 0.1.1. Nie regeneruj ich. Krótkie symulacje
+  (właściciel ma mało czasu); długie serie tylko na jego prośbę.
 - Wszystko, co rośnie z czasem, musi mieć okno w `retention.ts` albo sumę w stanie. Nie indeksuj historii numerem
   tygodnia bez `historyStart`.
 - Każdą zmianę ekonomii sprawdź w karierze (`longrun`, `survival`, `zombies`), nie tylko w 12 tygodniach.

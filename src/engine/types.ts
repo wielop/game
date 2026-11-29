@@ -309,8 +309,13 @@ export interface WorldState {
 }
 
 export type Order =
-  | { type: 'buy'; firmId: FirmId; shares: number }
-  | { type: 'sell'; firmId: FirmId; shares: number }
+  /** `limit` (highest price paid / lowest accepted) is required on the capital market (MKT-01). */
+  | { type: 'buy'; firmId: FirmId; shares: number; limit?: Cents }
+  | { type: 'sell'; firmId: FirmId; shares: number; limit?: Cents }
+  /** MKT-01: a block offer to one investor. `side` is what the author wants to do. */
+  | { type: 'offer'; firmId: FirmId; side: 'buy' | 'sell'; counterparty: InvestorId; shares: number; price: Cents }
+  /** MKT-01: answer to a standing offer addressed to the author. */
+  | { type: 'reply'; firmId: FirmId; offerId: string; accept: boolean }
   | {
       type: 'policy';
       firmId: FirmId;
@@ -318,6 +323,68 @@ export type Order =
       outputLimitPct: OutputLimit;
       maintenance: MaintenanceLevel;
     };
+
+export type TradeOrder = Extract<Order, { type: 'buy' | 'sell' }>;
+export type OfferOrder = Extract<Order, { type: 'offer' }>;
+export const isTrade = (order: Order): order is TradeOrder => order.type === 'buy' || order.type === 'sell';
+
+/** A completed transaction between two parties. */
+export interface Trade {
+  id: string;
+  turn: number;
+  firmId: FirmId;
+  buyer: AccountId;
+  seller: AccountId;
+  shares: number;
+  price: Cents;
+  amount: Cents;
+  kind: 'auction' | 'block';
+  /** References of the orders or offer that produced it. */
+  refs: [string, string];
+  /** Exchange fee; none is charged in this version. */
+  fee: Cents;
+}
+
+/** A block offer still waiting for the answer of its recipient. */
+export interface StandingOffer {
+  id: string;
+  /** Week in which it was made. */
+  made: number;
+  /** Last week in whose settlement it can be accepted. */
+  expires: number;
+  from: InvestorId;
+  to: InvestorId;
+  firmId: FirmId;
+  /** What the author wants to do. */
+  side: 'buy' | 'sell';
+  shares: number;
+  price: Cents;
+  counter: boolean;
+  note: string;
+}
+
+export interface BookLine {
+  owner: AccountId;
+  shares: number;
+  limit: Cents;
+}
+
+export interface MarketState {
+  /** Transactions inside the history window. */
+  trades: Trade[];
+  /**
+   * The quoted price: moves only with enough volume and by a bounded step.
+   * `dividends` per share paid since then are deducted from the reference.
+   */
+  quote: Record<FirmId, { price: Cents; turn: number; dividends: Cents }>;
+  /** The latest actual transaction, however small. */
+  last: Record<FirmId, { price: Cents; turn: number; shares: number }>;
+  /** Interest left unfilled by last week's auction; expired, shown for information. */
+  unfilled: Record<FirmId, { bids: BookLine[]; asks: BookLine[] }>;
+  offers: StandingOffer[];
+}
+
+export type OrderStatus = 'filled' | 'partial' | 'unfilled' | 'accepted' | 'rejected' | 'countered';
 
 export interface DecisionRecord {
   turn: number;
@@ -327,6 +394,9 @@ export interface DecisionRecord {
   reason?: string;
   /** Why a management decision was not carried out. */
   cancelled?: string;
+  /** Capital market: what happened to the order and why. */
+  status?: OrderStatus;
+  note?: string;
   /** Shares actually transferred (may be lower than requested when rationed). */
   filledShares?: number;
   amount?: Cents;
@@ -345,6 +415,8 @@ export interface WealthEntry {
   realizable: Cents;
   /** Cash plus holdings at fundamental price. */
   paper: Cents;
+  /** Capital market: the ranking measure (estimated net worth). */
+  score?: Cents;
 }
 
 export interface WealthSnapshot {
@@ -426,6 +498,8 @@ export interface GameState {
   decisions: DecisionRecord[];
   wealthHistory: WealthSnapshot[];
   aiMemory: Partial<Record<InvestorId, AiMemory>>;
+  /** Capital market state; absent in games on earlier balances. */
+  market?: MarketState;
   /** Hidden state of the living economy; absent in games without dynamic events. */
   world?: WorldState;
 }

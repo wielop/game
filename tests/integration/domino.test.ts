@@ -4,7 +4,7 @@ import { deriveBalance, type Balance } from '../../src/engine/config/balance';
 import { DOM01 } from '../../src/engine/config/dom01';
 import { DYNAMICS, type DynamicsConfig } from '../../src/engine/config/dynamics';
 import { CAREER_SCENARIO } from '../../src/engine/config/scenarios';
-import { DEFAULT_BALANCE_VERSION, registerBalance } from '../../src/engine/config/versions';
+import { registerBalance } from '../../src/engine/config/versions';
 import { FIRMS, firmConfig } from '../../src/engine/config/world';
 import { assess, decide } from '../../src/engine/ai/decide';
 import { PERSONALITIES } from '../../src/engine/ai/personalities';
@@ -34,7 +34,7 @@ const QUIET = variant('test-quiet', {
   cycle: { ...DYNAMICS.cycle, jitter: 0, target: { expansion: flat, slowdown: flat, recession: flat, recovery: flat } },
 });
 
-const start = (seed = 'domino', balanceVersion = DEFAULT_BALANCE_VERSION) =>
+const start = (seed = 'domino', balanceVersion = DOM01.version) =>
   createGame({ scenarioId: CAREER_SCENARIO, seed, balanceVersion, turns: null });
 
 const run = (state: GameState, weeks: number, orders: (s: GameState) => Order[] = () => []) => {

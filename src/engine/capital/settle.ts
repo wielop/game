@@ -1,0 +1,352 @@
+/**
+ * Settlement of a week on the capital market. Order: answers to standing offers,
+ * new block offers, then one uniform-price auction per company. Every payment and
+ * share transfer is covered by the reservations checked on the opening position.
+ */
+import { getBalance } from '../config/versions';
+import { FIRMS, firmConfig } from '../config/world';
+import { holding, moveShares } from '../exchange';
+import { transfer } from '../ledger';
+import { rngFor } from '../random';
+import { sum } from '../resources';
+import {
+  isTrade,
+  type AccountId,
+  type Cents,
+  type FirmId,
+  type GameState,
+  type InvestorId,
+  type MarketState,
+  type NewsItem,
+  type OfferOrder,
+  type Order,
+  type OrderStatus,
+  type StandingOffer,
+  type Trade,
+  type TradeOrder,
+} from '../types';
+import { runAuction, type AuctionOrder } from './auction';
+import { fundQuotes } from './fund';
+
+export interface Intent {
+  investorId: InvestorId;
+  order: Order;
+}
+
+export interface Outcome {
+  status: OrderStatus;
+  note: string;
+  shares: number;
+  amount: Cents;
+}
+
+export interface Answer {
+  decision: 'accept' | 'reject' | 'counter';
+  /** Price of a counter offer. */
+  price?: Cents;
+  note: string;
+}
+
+/** How a computer investor answers an offer made to it. */
+export type Responder = (offer: StandingOffer) => Answer;
+
+export interface Settlement {
+  outcomes: Map<Intent, Outcome>;
+  trades: Trade[];
+  news: NewsItem[];
+}
+
+export function openMarket(prices: Record<FirmId, Cents>): MarketState {
+  return {
+    trades: [],
+    quote: Object.fromEntries(FIRMS.map((f) => [f.id, { price: prices[f.id], turn: 0, dividends: 0 }])),
+    last: {},
+    unfilled: Object.fromEntries(FIRMS.map((f) => [f.id, { bids: [], asks: [] }])),
+    offers: [],
+  };
+}
+
+/**
+ * Where the next auction starts from: a fresh quote less the dividends paid since,
+ * or the fundamental price once the quote is out of date.
+ */
+export function referencePrice(
+  market: MarketState,
+  firmId: FirmId,
+  turn: number,
+  staleAfter: number,
+  fundamental: Cents,
+): Cents {
+  const quote = market.quote[firmId];
+  if (turn - quote.turn > staleAfter) return fundamental;
+  return Math.max(1, quote.price - quote.dividends);
+}
+
+const money = (c: Cents) => `${Math.round(c / 100).toLocaleString('en-US').replace(/,/g, ' ')} $`;
+
+export function settleMarket(
+  state: GameState,
+  intents: Intent[],
+  responder: Responder,
+  names: Record<InvestorId, string>,
+): Settlement {
+  const balance = getBalance(state.balanceVersion);
+  const rules = balance.exchange!;
+  const market = state.market!;
+  const turn = state.turn;
+  const values = state.valuationHistory[state.valuationHistory.length - 1];
+  // Fund quotes are fixed on the opening position, before anything moves.
+  const quotes = Object.fromEntries(FIRMS.map((f) => [f.id, fundQuotes(balance, state, f.id)]));
+  const outcomes = new Map<Intent, Outcome>();
+  const trades: Trade[] = [];
+  const news: NewsItem[] = [];
+  /** Cash and shares already promised to this week's other orders, per investor. */
+  const cashHeld: Partial<Record<AccountId, Cents>> = {};
+  const sharesHeld: Record<string, number> = {};
+  const hold = (owner: AccountId, firmId: FirmId, side: 'buy' | 'sell', shares: number, price: Cents) => {
+    if (side === 'buy') cashHeld[owner] = (cashHeld[owner] ?? 0) + shares * price;
+    else sharesHeld[`${owner}:${firmId}`] = (sharesHeld[`${owner}:${firmId}`] ?? 0) + shares;
+  };
+  for (const { investorId, order } of intents) {
+    if (isTrade(order)) hold(investorId, order.firmId, order.type, order.shares, order.limit!);
+    if (order.type === 'offer') hold(investorId, order.firmId, order.side, order.shares, order.price);
+  }
+  for (const o of market.offers) hold(o.from, o.firmId, o.side, o.shares, o.price);
+
+  const exchange = (
+    firmId: FirmId,
+    buyer: AccountId,
+    seller: AccountId,
+    shares: number,
+    price: Cents,
+    kind: Trade['kind'],
+    refs: [string, string],
+  ) => {
+    if (buyer === seller) throw new Error(`Self trade of ${buyer} in ${firmId}`);
+    const trade: Trade = {
+      id: `T${turn}-${kind}-${firmId}-${trades.length + 1}`,
+      turn,
+      firmId,
+      buyer,
+      seller,
+      shares,
+      price,
+      amount: shares * price,
+      kind,
+      refs,
+      fee: 0,
+    };
+    transfer(state, {
+      turn,
+      from: buyer,
+      to: seller,
+      amount: trade.amount,
+      reason: 'sharePurchase',
+      ref: trade.id,
+      firmId,
+      shares,
+    });
+    moveShares(state, firmId, seller, buyer, shares);
+    trades.push(trade);
+    market.trades.push(trade);
+  };
+
+  const blockNews = (offer: StandingOffer) => {
+    const buyer = offer.side === 'buy' ? offer.from : offer.to;
+    const seller = offer.side === 'buy' ? offer.to : offer.from;
+    news.push({
+      id: `block-${turn}-${offer.id}`,
+      turn: turn + 1,
+      kind: 'fact',
+      category: 'ownership',
+      title: `Transakcja pakietowa: ${offer.shares} ud. ${firmConfig(offer.firmId).name}`,
+      body: `Kupujący: ${names[buyer]}. Sprzedający: ${names[seller]}. Cena ${money(offer.price)} za udział (wycena ${money(values[offer.firmId].price)}). Transakcja pakietowa nie zmienia kursu giełdowego.`,
+      firmIds: [offer.firmId],
+      importance: 2,
+    });
+  };
+
+  /** Executes an agreed offer; both sides' assets are checked once more. */
+  const execute = (offer: StandingOffer, acceptor: InvestorId): boolean => {
+    const buyer = offer.side === 'buy' ? offer.from : offer.to;
+    const seller = offer.side === 'buy' ? offer.to : offer.from;
+    if (state.accounts[buyer] < offer.shares * offer.price || holding(state, offer.firmId, seller) < offer.shares) {
+      return false;
+    }
+    exchange(offer.firmId, buyer, seller, offer.shares, offer.price, 'block', [offer.id, `accept:${acceptor}`]);
+    blockNews(offer);
+    return true;
+  };
+
+  // 1. Answers to standing offers.
+  const answered = new Set<string>();
+  const byId = (i: Intent) => (i.order.type === 'reply' ? i.order.offerId : '');
+  for (const intent of intents.filter((i) => i.order.type === 'reply').sort((a, b) => byId(a).localeCompare(byId(b)))) {
+    const order = intent.order as Extract<Order, { type: 'reply' }>;
+    const offer = market.offers.find((o) => o.id === order.offerId)!;
+    answered.add(offer.id);
+    const done = order.accept && execute(offer, intent.investorId);
+    outcomes.set(intent, {
+      status: done ? 'accepted' : 'rejected',
+      note: done ? 'Oferta przyjęta i rozliczona.' : order.accept ? 'Kontrahent nie ma już gotówki lub udziałów.' : 'Oferta odrzucona.',
+      shares: done ? offer.shares : 0,
+      amount: done ? offer.shares * offer.price : 0,
+    });
+  }
+  // Unanswered offers addressed to a player expire; their reservation ends.
+  market.offers = market.offers.filter((o) => !answered.has(o.id) && o.expires > turn);
+
+  // 2. New block offers, in a seeded order.
+  const offers = intents
+    .filter((i) => i.order.type === 'offer')
+    .map((intent) => {
+      const order = intent.order as OfferOrder;
+      const id = `O${turn}-${intent.investorId}-${order.counterparty}-${order.firmId}`;
+      return { intent, order, id, ticket: rngFor(state.seed, 'offer', turn, id)() };
+    })
+    .sort((a, b) => a.ticket - b.ticket);
+  const counters: { offer: StandingOffer; intent?: Intent }[] = [];
+  for (const { intent, order, id } of offers) {
+    const offer: StandingOffer = {
+      id,
+      made: turn,
+      expires: turn + 1,
+      from: intent.investorId,
+      to: order.counterparty,
+      firmId: order.firmId,
+      side: order.side,
+      shares: order.shares,
+      price: order.price,
+      counter: false,
+      note: '',
+    };
+    const record = (status: OrderStatus, note: string, filled = false) =>
+      outcomes.set(intent, {
+        status,
+        note,
+        shares: filled ? order.shares : 0,
+        amount: filled ? order.shares * order.price : 0,
+      });
+    if (order.counterparty === 'player') {
+      counters.push({ offer, intent });
+      record('unfilled', 'Oferta czeka na odpowiedź.');
+      continue;
+    }
+    const answer = responder(offer);
+    // The recipient can only use what its own orders have not reserved.
+    const wants = order.side === 'buy' ? 'sell' : 'buy';
+    const free =
+      wants === 'sell'
+        ? holding(state, order.firmId, offer.to) - (sharesHeld[`${offer.to}:${order.firmId}`] ?? 0) >= order.shares
+        : state.accounts[offer.to] - (cashHeld[offer.to] ?? 0) >= order.shares * order.price;
+    if (answer.decision === 'accept' && free && execute(offer, offer.to)) {
+      hold(offer.to, order.firmId, wants, order.shares, order.price);
+      record('accepted', `${names[offer.to]}: ${answer.note}`, true);
+    } else if (answer.decision === 'counter' && answer.price) {
+      counters.push({
+        intent,
+        offer: {
+          ...offer,
+          id: `${id}-counter`,
+          from: offer.to,
+          to: offer.from,
+          side: wants,
+          price: answer.price,
+          counter: true,
+          note: answer.note,
+        },
+      });
+      record('countered', `${names[offer.to]} proponuje ${money(answer.price)} za udział. ${answer.note}`);
+    } else {
+      record('rejected', `${names[offer.to]}: ${answer.decision === 'accept' ? 'brak wolnych środków lub udziałów.' : answer.note}`);
+    }
+  }
+
+  // 3. Auctions.
+  for (const { id: firmId } of FIRMS) {
+    const submitted = intents.filter((i) => isTrade(i.order) && i.order.firmId === firmId);
+    const line = (intent: Intent): AuctionOrder => {
+      const order = intent.order as TradeOrder;
+      return { ref: `${intent.investorId}:${order.type}`, owner: intent.investorId, shares: order.shares, limit: order.limit! };
+    };
+    const fund = quotes[firmId];
+    // Block trades may have used part of what the fund quoted; it never held blocks.
+    const bids = [
+      ...submitted.filter((i) => i.order.type === 'buy').map(line),
+      ...fund.bids.map((q, k) => ({ ref: `marketFund:buy:${k}`, owner: 'marketFund', shares: q.shares, limit: q.price })),
+    ];
+    const asks = [
+      ...submitted.filter((i) => i.order.type === 'sell').map(line),
+      ...fund.asks.map((q, k) => ({ ref: `marketFund:sell:${k}`, owner: 'marketFund', shares: q.shares, limit: q.price })),
+    ];
+    const reference = referencePrice(market, firmId, turn, rules.staleAfter, values[firmId].price);
+    const result = runAuction(bids, asks, reference, rngFor(state.seed, 'auction', turn, firmId));
+    for (const m of result.matches) {
+      exchange(firmId, m.buy.owner, m.sell.owner, m.shares, result.price!, 'auction', [m.buy.ref, m.sell.ref]);
+    }
+    if (result.price !== undefined) {
+      market.last[firmId] = { price: result.price, turn, shares: result.volume };
+      // A handful of shares cannot drag the quote with it.
+      if (result.volume >= rules.quoteMinShares) {
+        const low = Math.floor(reference * (1 - rules.quoteMaxStep));
+        const high = Math.ceil(reference * (1 + rules.quoteMaxStep));
+        market.quote[firmId] = { price: Math.min(high, Math.max(low, result.price)), turn, dividends: 0 };
+      }
+    }
+    for (const intent of submitted) {
+      const order = intent.order as TradeOrder;
+      const shares = result.filled[`${intent.investorId}:${order.type}`] ?? 0;
+      const buying = order.type === 'buy';
+      const crossed = result.price !== undefined && (buying ? order.limit! >= result.price : order.limit! <= result.price);
+      outcomes.set(intent, {
+        shares,
+        amount: shares * (result.price ?? 0),
+        status: shares === order.shares ? 'filled' : shares > 0 ? 'partial' : 'unfilled',
+        note:
+          shares === order.shares
+            ? `Po ${money(result.price!)} za udział.`
+            : crossed || shares > 0
+              ? `${buying ? 'Za mało chętnych sprzedających' : 'Za mało chętnych kupujących'} po tej cenie — zrealizowano ${shares} z ${order.shares}.`
+              : result.price === undefined
+                ? buying ? 'Nikt nie sprzedawał w Twoim limicie.' : 'Nikt nie kupował w Twoim limicie.'
+                : `Cena rozliczenia ${money(result.price)} była poza Twoim limitem.`,
+      });
+    }
+    const rest = (orders: AuctionOrder[]) =>
+      orders
+        .filter((o) => o.owner !== 'marketFund' && o.shares > (result.filled[o.ref] ?? 0))
+        .map((o) => ({ owner: o.owner, shares: o.shares - (result.filled[o.ref] ?? 0), limit: o.limit }));
+    market.unfilled[firmId] = { bids: rest(bids), asks: rest(asks) };
+  }
+
+  // 4. Counter offers and offers to the player stand until the next settlement,
+  // provided their author can still cover them.
+  for (const { offer, intent } of counters) {
+    const promised = market.offers.filter((o) => o.from === offer.from);
+    const covered =
+      offer.side === 'buy'
+        ? state.accounts[offer.from] >= offer.shares * offer.price + sum(promised.filter((o) => o.side === 'buy').map((o) => o.shares * o.price))
+        : holding(state, offer.firmId, offer.from) >=
+          offer.shares + sum(promised.filter((o) => o.side === 'sell' && o.firmId === offer.firmId).map((o) => o.shares));
+    if (!covered) {
+      if (intent) {
+        outcomes.set(intent, { status: 'rejected', note: 'Po rozliczeniu aukcji zabrakło środków lub udziałów na tę ofertę.', shares: 0, amount: 0 });
+      }
+      continue;
+    }
+    market.offers.push(offer);
+    if (offer.to === 'player') {
+      news.push({
+        id: `offer-${turn}-${offer.id}`,
+        turn: turn + 1,
+        kind: 'fact',
+        category: 'ownership',
+        title: `${names[offer.from]}: ${offer.counter ? 'kontroferta' : 'oferta'} dotycząca ${firmConfig(offer.firmId).name}`,
+        body: `Chce ${offer.side === 'buy' ? 'kupić od Ciebie' : 'sprzedać Ci'} ${offer.shares} ud. po ${money(offer.price)} (wycena ${money(values[offer.firmId].price)}). Odpowiedz na ekranie Rynek w tym tygodniu.`,
+        firmIds: [offer.firmId],
+        importance: 3,
+      });
+    }
+  }
+  return { outcomes, trades, news };
+}

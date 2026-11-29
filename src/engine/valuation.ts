@@ -3,7 +3,7 @@ import type { Balance } from './config/balance';
 import { inventoryValue } from './companies';
 import { FULL_CONDITION, replacementValue, restoreCost } from './maintenance';
 import { sum } from './resources';
-import type { Cents, FirmState, Valuation } from './types';
+import type { Cents, CyclePhase, FirmState, Valuation } from './types';
 
 export function normalizedEbitda(history: Cents[], window: number): Cents {
   const recent = history.slice(-window);
@@ -11,16 +11,44 @@ export function normalizedEbitda(history: Cents[], window: number): Cents {
   return Math.round(sum(recent) / recent.length);
 }
 
+/** Public circumstances of a valuation (forward-looking model only). */
+export interface ValuationOutlook {
+  /** Published assessment of the business cycle. */
+  phase?: CyclePhase;
+  /** Earnings expected to be lost while a known disruption lasts. */
+  lostEarnings?: Cents;
+}
+
+/**
+ * Sustainable weekly earnings: a long average without its extremes, a smaller
+ * weight on the latest weeks and the published outlook of the economy.
+ */
+export function sustainableEbitda(balance: Balance, history: Cents[], phase?: CyclePhase): Cents {
+  const { forward, ebitdaWindow } = balance.valuation;
+  if (!forward) return normalizedEbitda(history, ebitdaWindow);
+  const long = history.slice(-forward.longWindow);
+  if (long.length === 0) return 0;
+  const sorted = [...long].sort((a, b) => a - b);
+  const cut = Math.floor(sorted.length * forward.trim);
+  const core = sorted.slice(cut, sorted.length - cut);
+  const average = sum(core) / core.length;
+  const blended =
+    (1 - forward.recentWeight) * average + forward.recentWeight * normalizedEbitda(history, ebitdaWindow);
+  return Math.round(blended * (phase ? forward.outlook[phase] : 1));
+}
+
 export function valueFirm(
   balance: Balance,
   firm: Pick<FirmState, 'id' | 'ppe' | 'arrears' | 'inventory' | 'ebitdaHistory' | 'condition' | 'repairDue'>,
   cash: Cents,
+  outlook: ValuationOutlook = {},
 ): Valuation {
-  const { ebitdaWindow, ebitdaMultiple, ppeFloor, floorBasis, inventoryHaircut } = balance.valuation;
-  const ebitda = normalizedEbitda(firm.ebitdaHistory, ebitdaWindow);
+  const { ebitdaMultiple, ppeFloor, floorBasis, inventoryHaircut, forward } = balance.valuation;
+  const ebitda = sustainableEbitda(balance, firm.ebitdaHistory, outlook.phase);
   const assets = floorBasis === 'book' ? firm.ppe : replacementValue(balance, firm.id);
   const floorValue = Math.round(ppeFloor * assets);
-  const earningsValue = ebitdaMultiple * Math.max(0, ebitda);
+  const lost = forward ? (outlook.lostEarnings ?? 0) : 0;
+  const earningsValue = Math.max(0, ebitdaMultiple * Math.max(0, ebitda) - lost);
   const enterpriseValue = Math.max(floorValue, earningsValue);
   const inventory = Math.round(inventoryHaircut * inventoryValue(firm.inventory));
   // Neglected upkeep and unpaid repair bills are both owed before shareholders.

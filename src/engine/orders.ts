@@ -3,9 +3,11 @@
  * the opening position of the week.
  */
 import { getBalance } from './config/versions';
-import { FIRMS } from './config/world';
+import { FIRMS, firmConfig } from './config/world';
 import { buyCost, sellProceeds } from './exchange';
 import {
+  INVESTOR_IDS,
+  type MarketState,
   MAINTENANCE_LEVELS,
   OUTPUT_LIMITS,
   type AccountId,
@@ -23,6 +25,7 @@ export interface OrderContext {
   shares: Record<FirmId, Record<AccountId, number>>;
   firms: Record<FirmId, { controller: InvestorId | null; policy: FirmPolicy }>;
   valuationHistory: Record<FirmId, Valuation>[];
+  market?: MarketState;
 }
 
 export interface OrderPreview {
@@ -41,7 +44,130 @@ export interface OrderCheck {
 
 const dividendPolicies = new Set(['retain', 'standard', 'maximize']);
 
+function policyError(
+  context: OrderContext,
+  investorId: InvestorId,
+  order: Extract<Order, { type: 'policy' }>,
+): string | undefined {
+  const balance = getBalance(context.balanceVersion);
+  const name = firmConfig(order.firmId).name;
+  const firm = context.firms[order.firmId];
+  if (firm.controller !== investorId) {
+    return `${name}: zarządzać może tylko właściciel co najmniej ${balance.market.controlThreshold} udziałów.`;
+  }
+  if (
+    !dividendPolicies.has(order.dividend) ||
+    !OUTPUT_LIMITS.includes(order.outputLimitPct) ||
+    !MAINTENANCE_LEVELS.includes(order.maintenance) ||
+    (!balance.maintenance.enabled && order.maintenance !== 'standard')
+  ) {
+    return `${name}: niedozwolone ustawienie zarządu.`;
+  }
+  if (
+    firm.policy.dividend === order.dividend &&
+    firm.policy.outputLimitPct === order.outputLimitPct &&
+    firm.policy.maintenance === order.maintenance
+  ) {
+    return `${name}: ta polityka już obowiązuje.`;
+  }
+  return undefined;
+}
+
+/**
+ * Capital market: no limit on the number of orders. Every purchase reserves cash
+ * at its limit and every sale reserves shares, including offers still standing;
+ * nothing can be promised twice and unsettled sales fund nothing.
+ */
+function checkMarketOrders(context: OrderContext, investorId: InvestorId, orders: Order[]): OrderCheck {
+  const balance = getBalance(context.balanceVersion);
+  const rules = balance.exchange!;
+  const quotes = context.valuationHistory[context.valuationHistory.length - 1];
+  const cash = context.accounts[investorId] ?? 0;
+  const errors: string[] = [];
+  const previews: OrderPreview[] = [];
+  const standing = context.market?.offers ?? [];
+  const reservedShares: Record<string, number> = {};
+  let reservedCash = 0;
+  const reserve = (firmId: FirmId, side: 'buy' | 'sell', shares: number, price: Cents) => {
+    if (side === 'buy') reservedCash += shares * price;
+    else reservedShares[firmId] = (reservedShares[firmId] ?? 0) + shares;
+  };
+  // Offers made earlier and still open keep their reservation.
+  for (const offer of standing) {
+    if (offer.from === investorId) reserve(offer.firmId, offer.side, offer.shares, offer.price);
+  }
+  if (orders.length > balance.rules.actionsPerTurn) {
+    errors.push(`Można złożyć najwyżej ${balance.rules.actionsPerTurn} zleceń w tygodniu.`);
+  }
+  const seen = new Set<string>();
+  const once = (key: string, message: string) => {
+    if (seen.has(key)) {
+      errors.push(message);
+      return false;
+    }
+    seen.add(key);
+    return true;
+  };
+  const wholeShares = (n: number) => Number.isInteger(n) && n >= 1 && n <= balance.market.sharesPerFirm;
+  const inBand = (price: Cents, firmId: FirmId, [low, high]: [number, number]) => {
+    const value = Math.max(100, quotes[firmId].price);
+    return Number.isSafeInteger(price) && price >= Math.floor(low * value) && price <= Math.ceil(high * value);
+  };
+
+  for (const order of orders) {
+    const name = FIRMS.find((f) => f.id === order.firmId)?.name;
+    if (!name) {
+      errors.push('Nieznana spółka.');
+      continue;
+    }
+    let amount = 0;
+    if (order.type === 'policy') {
+      if (!once(`policy:${order.firmId}`, `${name}: jeden zestaw poleceń zarządu na tydzień.`)) continue;
+      const error = policyError(context, investorId, order);
+      if (error) errors.push(error);
+    } else if (order.type === 'buy' || order.type === 'sell') {
+      if (!once(`trade:${order.firmId}`, `${name}: jedno zlecenie giełdowe na spółkę w tygodniu (kupno albo sprzedaż).`)) continue;
+      if (!wholeShares(order.shares)) errors.push(`${name}: liczba udziałów musi być liczbą całkowitą od 1 do ${balance.market.sharesPerFirm}.`);
+      else if (order.limit === undefined || !inBand(order.limit, order.firmId, rules.limitBand)) {
+        errors.push(`${name}: limit ceny musi mieścić się między ${rules.limitBand[0] * 100}% a ${rules.limitBand[1] * 100}% wyceny.`);
+      } else {
+        amount = order.shares * order.limit;
+        reserve(order.firmId, order.type, order.shares, order.limit);
+      }
+    } else if (order.type === 'offer') {
+      if (!once(`offer:${order.firmId}:${order.counterparty}`, `${name}: jedna oferta na kontrahenta i spółkę w tygodniu.`)) continue;
+      if (order.counterparty === investorId) errors.push(`${name}: nie można handlować z samym sobą.`);
+      else if (!INVESTOR_IDS.includes(order.counterparty)) errors.push(`${name}: nieznany kontrahent.`);
+      else if (!wholeShares(order.shares)) errors.push(`${name}: niepoprawna liczba udziałów.`);
+      else if (!inBand(order.price, order.firmId, rules.offerBand)) errors.push(`${name}: cena oferty poza dopuszczalnym zakresem.`);
+      else {
+        amount = order.shares * order.price;
+        reserve(order.firmId, order.side, order.shares, order.price);
+      }
+    } else {
+      if (!once(`reply:${order.offerId}`, `${name}: na ofertę można odpowiedzieć raz.`)) continue;
+      const offer = standing.find((o) => o.id === order.offerId && o.to === investorId && o.firmId === order.firmId);
+      if (!offer) errors.push(`${name}: ta oferta nie jest już aktualna.`);
+      else if (order.accept) {
+        amount = offer.shares * offer.price;
+        // Accepting means taking the other side of the author's wish.
+        reserve(order.firmId, offer.side === 'buy' ? 'sell' : 'buy', offer.shares, offer.price);
+      }
+    }
+    previews.push({ order, amount });
+  }
+  for (const [firmId, shares] of Object.entries(reservedShares)) {
+    const owned = context.shares[firmId][investorId] ?? 0;
+    if (shares > owned) errors.push(`${firmConfig(firmId).name}: zlecenia i oferty obejmują ${shares} udziałów, a posiadasz ${owned}.`);
+  }
+  if (reservedCash > cash) {
+    errors.push('Brakuje gotówki: zlecenia i oferty kupna rezerwują więcej niż masz na początku tygodnia.');
+  }
+  return { ok: errors.length === 0, errors, previews, cashAfter: cash - reservedCash };
+}
+
 export function checkOrders(context: OrderContext, investorId: InvestorId, orders: Order[]): OrderCheck {
+  if (getBalance(context.balanceVersion).exchange) return checkMarketOrders(context, investorId, orders);
   const errors: string[] = [];
   const previews: OrderPreview[] = [];
   const cash = context.accounts[investorId] ?? 0;
@@ -60,6 +186,10 @@ export function checkOrders(context: OrderContext, investorId: InvestorId, order
       errors.push('Nieznana spółka.');
       continue;
     }
+    if (order.type === 'offer' || order.type === 'reply') {
+      errors.push(`${name}: oferty pakietowe działają tylko w karierze z rynkiem kapitałowym.`);
+      continue;
+    }
     // Trading and managing are different actions; each can be ordered once per firm.
     const key = `${order.type === 'policy' ? 'policy' : 'trade'}:${order.firmId}`;
     if (seen.has(key)) {
@@ -69,23 +199,8 @@ export function checkOrders(context: OrderContext, investorId: InvestorId, order
     seen.add(key);
 
     if (order.type === 'policy') {
-      const firm = context.firms[order.firmId];
-      if (firm.controller !== investorId) {
-        errors.push(`${name}: zarządzać może tylko właściciel co najmniej ${balance.market.controlThreshold} udziałów.`);
-      } else if (
-        !dividendPolicies.has(order.dividend) ||
-        !OUTPUT_LIMITS.includes(order.outputLimitPct) ||
-        !MAINTENANCE_LEVELS.includes(order.maintenance) ||
-        (!balance.maintenance.enabled && order.maintenance !== 'standard')
-      ) {
-        errors.push(`${name}: niedozwolone ustawienie zarządu.`);
-      } else if (
-        firm.policy.dividend === order.dividend &&
-        firm.policy.outputLimitPct === order.outputLimitPct &&
-        firm.policy.maintenance === order.maintenance
-      ) {
-        errors.push(`${name}: ta polityka już obowiązuje.`);
-      }
+      const error = policyError(context, investorId, order);
+      if (error) errors.push(error);
       previews.push({ order, amount: 0 });
       continue;
     }

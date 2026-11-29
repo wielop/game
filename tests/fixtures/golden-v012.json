@@ -1,0 +1,20 @@
+{
+ "v012-a": {
+  "ledger": "d590da5232e85d35",
+  "wealth": "35d9d50be1fc9227",
+  "prices": "12b3301708b0296a",
+  "quotes": "8007366f3874a8dc",
+  "decisions": "9d6796bffc10b2d5",
+  "world": "bffc1cae3c3ae327",
+  "news": "0ebd98cfcef6b37d"
+ },
+ "v012-b": {
+  "ledger": "3ec2a378701c4eaf",
+  "wealth": "6b180b46413730d0",
+  "prices": "a7c776f875a3bc47",
+  "quotes": "0f2c07a4da588e22",
+  "decisions": "43b1b16edf458323",
+  "world": "cefa86fe19caeb1b",
+  "news": "c1f9357f78a801fe"
+ }
+}

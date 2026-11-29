@@ -8,7 +8,7 @@ import { getBalance } from './config/versions';
 import { transfer } from './ledger';
 import { rngFor } from './random';
 import { sum } from './resources';
-import type { AccountId, Cents, FirmId, GameState, InvestorId, Order } from './types';
+import type { AccountId, Cents, FirmId, GameState, InvestorId, Order, TradeOrder } from './types';
 
 /** Price of the k-th share (1-based) of a single weekly order. */
 export function marginalPrice(market: Balance['market'], price: Cents, k: number, side: 'buy' | 'sell'): Cents {
@@ -32,7 +32,7 @@ export function holding(state: Pick<GameState, 'shares'>, firmId: FirmId, owner:
   return state.shares[firmId][owner] ?? 0;
 }
 
-function moveShares(state: GameState, firmId: FirmId, from: AccountId, to: AccountId, shares: number): void {
+export function moveShares(state: GameState, firmId: FirmId, from: AccountId, to: AccountId, shares: number): void {
   const book = state.shares[firmId];
   if (!Number.isInteger(shares) || shares <= 0 || (book[from] ?? 0) < shares) {
     throw new Error(`Invalid share transfer of ${firmId}: ${shares} from ${from}`);
@@ -71,7 +71,7 @@ export function settleTrades(
 
   const trades = (side: 'buy' | 'sell') =>
     orders.flatMap(({ investorId, order }) =>
-      order.type === side ? [{ investorId, order, shares: order.shares }] : [],
+      order.type === side ? [{ investorId, order: order as TradeOrder, shares: order.shares }] : [],
     );
 
   const record = (

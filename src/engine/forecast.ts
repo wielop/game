@@ -24,7 +24,8 @@ import {
   type FirmState,
   type Qty,
 } from './types';
-import { valueFirm } from './valuation';
+import { disruptionWeeks, lostEarnings } from './capital/outlook';
+import { sustainableEbitda, valueFirm } from './valuation';
 import type { PublicView } from './view';
 
 export interface ShockAssumption {
@@ -78,7 +79,7 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
       ...firm,
       policy: options.policies?.[id] ?? firm.policy,
       inventory: { ...firm.inventory },
-      ebitdaHistory: firm.ebitdaHistory.slice(-balance.valuation.ebitdaWindow),
+      ebitdaHistory: firm.ebitdaHistory.slice(-(balance.valuation.forward?.longWindow ?? balance.valuation.ebitdaWindow)),
     };
   });
   const accounts = { ...view.accounts };
@@ -176,8 +177,14 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
       accounts.external += upkeep.spend;
       firm.condition = upkeep.condition;
       firm.ppe -= depreciationOf(balance, firm.ppe, replacementValue(balance, firm.id));
-      firm.ebitdaHistory = [...firm.ebitdaHistory, result.ebitda - upkeep.required].slice(
-        -balance.valuation.ebitdaWindow,
+      const struck = running.some((shock) => shock.capacityLoss && concerns(shock, firm.id));
+      // The forward model does not read a passing disruption as lasting earnings.
+      const earned =
+        balance.valuation.forward && struck
+          ? sustainableEbitda(balance, firm.ebitdaHistory)
+          : result.ebitda - upkeep.required;
+      firm.ebitdaHistory = [...firm.ebitdaHistory, earned].slice(
+        -(balance.valuation.forward?.longWindow ?? balance.valuation.ebitdaWindow),
       );
       series[firm.id].ebitda.push(result.ebitda - upkeep.spend);
       series[firm.id].output.push(plan.output);
@@ -209,7 +216,12 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
   const current = view.valuationHistory[view.valuationHistory.length - 1];
   const result: Record<FirmId, FirmForecast> = {};
   for (const firm of firms) {
-    const price = valueFirm(balance, firm, accounts[firm.id]).price;
+    // Disruptions that outlast the horizon still cost earnings.
+    const beyond = Math.max(0, disruptionWeeks(shocks, firm.id) - options.horizon);
+    const price = valueFirm(balance, firm, accounts[firm.id], {
+      phase: view.economy?.phase,
+      lostEarnings: lostEarnings(balance, firm, series[firm.id].ebitda.at(-1) ?? 0, beyond),
+    }).price;
     const base = current[firm.id].price;
     result[firm.id] = {
       ...series[firm.id],

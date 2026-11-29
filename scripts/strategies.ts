@@ -24,8 +24,15 @@ const owned = (view: PublicView, id: string) => holding(view, id, 'player');
 /** Adds orders one by one while they stay valid, shrinking purchases to fit. */
 function take(view: PublicView, wanted: Order[]): Order[] {
   const orders: Order[] = [];
-  for (const order of wanted) {
-    if (orders.length >= rulesOf(view).rules.actionsPerTurn) break;
+  // Strategies think in three moves a week; on the capital market they use protected quick orders.
+  const rules = rulesOf(view);
+  const margin = rules.exchange?.quickMargin;
+  for (let order of wanted) {
+    if (orders.length >= Math.min(3, rules.rules.actionsPerTurn)) break;
+    if (margin !== undefined && (order.type === 'buy' || order.type === 'sell')) {
+      const value = Math.max(100, quote(view, order.firmId));
+      order = { ...order, limit: Math.round(value * (1 + (order.type === 'buy' ? margin : -margin))) };
+    }
     if (order.type === 'sell') {
       // A large position is sold in as big a block as the market fund can pay for.
       for (let shares = order.shares; shares > 0; shares--) {
@@ -40,7 +47,8 @@ function take(view: PublicView, wanted: Order[]): Order[] {
       if (checkOrders(view, 'player', [...orders, order]).ok) orders.push(order);
       continue;
     }
-    for (let shares = Math.min(order.shares, holding(view, order.firmId, 'marketFund')); shares > 0; shares--) {
+    const supply = margin === undefined ? holding(view, order.firmId, 'marketFund') : 100;
+    for (let shares = Math.min(order.shares, supply); shares > 0; shares--) {
       if (checkOrders(view, 'player', [...orders, { ...order, shares }]).ok) {
         orders.push({ ...order, shares });
         break;

@@ -70,5 +70,10 @@ export function orderLabel(order: Order): string {
     const upkeep = { none: ', bez konserwacji', reduced: ', konserwacja ogr.', standard: '', intensive: ', konserwacja wzm.' }[order.maintenance];
     return `Zarząd ${firmName(order.firmId)}: produkcja ${order.outputLimitPct}%, ${dividend}${upkeep}`;
   }
-  return `${order.type === 'buy' ? 'Kup' : 'Sprzedaj'} ${order.shares} ud. ${firmName(order.firmId)}`;
+  if (order.type === 'offer') {
+    return `Oferta do ${investorName(order.counterparty)}: ${order.side === 'buy' ? 'kupno' : 'sprzedaż'} ${order.shares} ud. ${firmName(order.firmId)} po ${money(order.price)}`;
+  }
+  if (order.type === 'reply') return `${order.accept ? 'Przyjmij' : 'Odrzuć'} ofertę: ${firmName(order.firmId)}`;
+  const limit = order.limit ? ` ${order.type === 'buy' ? 'do' : 'od'} ${money(order.limit)}` : '';
+  return `${order.type === 'buy' ? 'Kup' : 'Sprzedaj'} ${order.shares} ud. ${firmName(order.firmId)}${limit}`;
 }

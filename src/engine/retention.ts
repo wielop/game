@@ -42,5 +42,6 @@ export function compact(state: GameState): void {
   state.volumeHistory = state.volumeHistory.slice(-window);
   state.decisions = state.decisions.filter((d) => d.turn >= first);
   state.news = state.news.filter((n) => n.turn >= first);
+  if (state.market) state.market.trades = state.market.trades.filter((t) => t.turn >= first);
   state.wealthHistory = state.wealthHistory.filter((w) => w.week >= first - 1);
 }

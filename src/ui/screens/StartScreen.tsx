@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CAREER_SCENARIO, scenarioConfig } from '../../engine/config/scenarios';
-import { KEPT_KEY, type GameApi } from '../useGame';
+import { freeSlot, type GameApi } from '../useGame';
 
 export const randomSeed = (): string => Math.random().toString(36).slice(2, 8).toUpperCase();
 
@@ -9,8 +9,8 @@ export function StartScreen({ api }: { api: GameApi }) {
   const [confirm, setConfirm] = useState(false);
   const scenario = scenarioConfig(CAREER_SCENARIO);
   const save = api.saved.data;
-  const kept = api.kept.data;
-  const old = save && !save.state.world;
+  const old = save && !save.state.market;
+  const movable = save ? freeSlot(save) !== undefined : false;
 
   return (
     <main className="start">
@@ -37,21 +37,22 @@ export function StartScreen({ api }: { api: GameApi }) {
         )}
         {old && (
           <p className="alert alert-warning" data-testid="old-save-note">
-            Zapisana kariera powstała w starszej wersji: gra się dalej bez zmian, ale <b>bez żywej gospodarki</b>. Aby
-            zobaczyć zdarzenia, rozpocznij nową karierę — stary zapis zostanie zachowany osobno.
+            Zapisana kariera powstała w starszej wersji: gra się dalej bez zmian, ale{' '}
+            <b>{save.state.world ? 'bez rynku kapitałowego' : 'bez żywej gospodarki i rynku kapitałowego'}</b>. Nowości
+            są w nowej karierze{movable ? ' — stary zapis zostanie zachowany osobno' : ''}.
           </p>
         )}
-        {kept && (
-          <button type="button" onClick={() => api.resume(KEPT_KEY)} data-testid="continue-kept">
-            Zachowana stara kariera — tydzień {kept.state.turn} (seed {kept.state.seed}, dawne zasady)
+        {api.kept.map(({ key, data }) => (
+          <button type="button" key={key} onClick={() => api.resume(key)} data-testid="continue-kept">
+            Zachowana stara kariera — tydzień {data.state.turn} (seed {data.state.seed}, dawne zasady)
           </button>
-        )}
+        ))}
         {api.saved.error && <p className="errors" role="alert">{api.saved.error} Rozpocznij nową grę — stary zapis zostanie nadpisany.</p>}
         <form
           onSubmit={(e) => {
             e.preventDefault();
             // An old career is moved aside, so nothing is lost and nothing to confirm.
-            if (save && !(old && !kept) && !confirm) setConfirm(true);
+            if (save && !movable && !confirm) setConfirm(true);
             else api.start(seed.trim() || randomSeed());
           }}
         >

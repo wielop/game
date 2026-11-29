@@ -2,7 +2,7 @@
 import { getBalance } from './config/versions';
 import { firmConfig } from './config/world';
 import { holding, sellProceeds } from './exchange';
-import type { Cents, DecisionRecord, FirmId, GameState, InvestorId } from './types';
+import { isTrade, type Cents, type DecisionRecord, type FirmId, type GameState, type InvestorId } from './types';
 
 export interface PositionResult {
   firmId: FirmId;
@@ -47,7 +47,7 @@ export interface TradeReview {
 export function tradeReviews(state: GameState, investorId: InvestorId): TradeReview[] {
   const quotes = state.valuationHistory[state.valuationHistory.length - 1];
   return state.decisions
-    .filter((d) => d.investorId === investorId && d.order.type !== 'policy' && (d.filledShares ?? 0) > 0)
+    .filter((d) => d.investorId === investorId && isTrade(d.order) && (d.filledShares ?? 0) > 0)
     .map((decision) => {
       const unitPrice = Math.round(decision.amount! / decision.filledShares!);
       const priceNow = quotes[decision.order.firmId].price;
@@ -68,12 +68,21 @@ export function tradingCost(state: GameState, investorId: InvestorId, week: numb
   const { market } = getBalance(state.balanceVersion);
   const quotes = state.valuationHistory[week - 1 - state.historyStart];
   let result = 0;
+  if (state.market) {
+    // Capital market: price paid or received against the valuation of that week.
+    for (const t of state.market.trades) {
+      if (t.turn !== week || (t.buyer !== investorId && t.seller !== investorId)) continue;
+      const gap = t.shares * quotes[t.firmId].price - t.amount;
+      result += t.buyer === investorId ? gap : -gap;
+    }
+    return result;
+  }
   for (const d of state.decisions) {
-    if (d.turn !== week || d.investorId !== investorId || d.order.type === 'policy' || !d.filledShares) continue;
+    if (d.turn !== week || d.investorId !== investorId || !isTrade(d.order) || !d.filledShares) continue;
     const firmId = d.order.firmId;
     // Today's holding minus everything traded since gives the holding after that week.
     const later = state.decisions
-      .filter((o) => o.turn > week && o.investorId === investorId && o.order.firmId === firmId && o.order.type !== 'policy')
+      .filter((o) => o.turn > week && o.investorId === investorId && o.order.firmId === firmId && isTrade(o.order))
       .reduce((n, o) => n + (o.order.type === 'buy' ? 1 : -1) * (o.filledShares ?? 0), 0);
     const after = holding(state, firmId, investorId) - later;
     const bought = d.order.type === 'buy';
@@ -97,7 +106,7 @@ export function competitorImpact(state: GameState, names: Record<InvestorId, str
   for (const d of state.decisions) {
     const name = firmConfig(d.order.firmId).name;
     if (d.investorId === 'player') {
-      if (d.order.type === 'buy' && (d.filledShares ?? 0) < d.order.shares) {
+      if (!state.market && d.order.type === 'buy' && (d.filledShares ?? 0) < d.order.shares) {
         const rivals = state.decisions.filter(
           (o) =>
             o.turn === d.turn &&

@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { wealthSnapshot } from '../../src/engine/scoring';
+import { serializeSave } from '../../src/engine/serialization';
+import { createGame } from '../../src/engine/turn';
 
 const SHOTS = process.env.SHOTS_DIR;
 
@@ -56,38 +59,33 @@ test('a career: trade, control, analyse, review the balance sheet, start over', 
   expect(button!.x + button!.width).toBeLessThanOrEqual(table!.x + table!.width);
   await trade(page, 'titan', 5);
   await expect(page.getByTestId('order-panel')).toContainText('Kup 10 ud. Volta Power');
-  await page.getByRole('button', { name: 'Usuń zlecenie: Kup 5 ud. Titan Mining' }).click();
+  await page.getByRole('button', { name: /Usuń zlecenie: Kup 5 ud\. Titan Mining/ }).click();
   await expect(page.getByTestId('order-panel')).not.toContainText('Titan Mining');
-  // Take control of a small company before the monopolist does.
-  await trade(page, 'terra', 51);
+  // No limit of three orders on the capital market.
+  for (const firm of ['terra', 'titan', 'agro']) await trade(page, firm, 3);
+  await expect(page.getByTestId('order-panel').getByRole('listitem')).toHaveCount(4);
+  await expect(page.getByText('Działania')).toHaveCount(0);
   const planned = await amount(page, 'cash-after');
   await page.getByTestId('end-turn').click();
   await expect(page.getByTestId('week-report')).toContainText('Twoje zlecenia');
+  await expect(page.getByTestId('outcome').first()).toContainText(/Zrealizowane|Częściowo|Niezrealizowane/);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/14-report-week1.png`, animations: 'disabled' });
   await page.getByTestId('close-report').click();
   await expect(page.getByTestId('week')).toHaveText('Tydzień 2');
-  // Cash = planned cash after trades + dividends received.
+  // Nothing beyond the reserved cash can be spent.
   expect(await amount(page, 'top-cash')).toBeGreaterThanOrEqual(planned);
   await shot(page, '03-week2-overview');
 
   await endWeek(page);
   await expect(page.getByTestId('week')).toHaveText('Tydzień 3');
 
-  // Week 3: manage it, read the situation, run the shock simulator.
+  // Week 3: company report, the situation, the shock simulator.
   await page.getByTestId('nav-market').click();
   await page.getByRole('button', { name: 'Terra Resources', exact: true }).first().click();
-  const management = page.getByTestId('management');
-  const controlled = await management.isVisible();
-  if (controlled) {
-    await management.getByTestId('dividend-select').selectOption('maximize');
-    await expect(page.getByTestId('condition')).toContainText('%');
-    await management.getByTestId('maintenance-select').selectOption('intensive');
-    await management.getByTestId('queue-policy').click();
-    await expect(page.getByTestId('order-panel')).toContainText('Zarząd Terra Resources');
-  }
-  expect(controlled, 'the player should control Terra after buying 51 shares').toBe(true);
+  await expect(page.getByTestId('condition')).toContainText('%');
   await expect(page.getByTestId('risk')).toContainText('ryzyko nowej awarii');
-  await shot(page, '04-company-control');
+  await expect(page.getByTestId('desk')).toContainText('Oferty funduszu');
+  await shot(page, '04-company');
   await page.getByTestId('nav-overview').click();
   await expect(page.getByTestId('situation')).toContainText('Koniunktura');
   await expect(page.getByTestId('cycle')).toContainText(/Ekspansja|Spowolnienie|Recesja|Odbudowa/);
@@ -196,7 +194,7 @@ test('invalid orders are explained and a damaged save is refused', async ({ page
 test('a career past one year: history is trimmed, saving and resuming still work', async ({ page }) => {
   const errors = watchErrors(page);
   await newGame(page, 'LONG');
-  await expect(page.getByTestId('balance')).toContainText('DOM-01');
+  await expect(page.getByTestId('balance')).toContainText('MKT-01');
   await trade(page, 'volta', 6);
   await trade(page, 'terra', 51);
   const started = Date.now();
@@ -268,20 +266,97 @@ test('the living economy keeps producing events and warnings, and shows them up 
   expect(errors).toEqual([]);
 });
 
+/** A prepared career: positions arranged on the opening books. */
+async function loadPrepared(page: Page, shares: Record<string, Record<string, number>>, controller?: string) {
+  const state = createGame({ scenarioId: 'living-economy', seed: 'E2E-MARKET', turns: null });
+  for (const [firm, book] of Object.entries(shares)) state.shares[firm] = book;
+  if (controller) state.firms[controller].controller = 'player';
+  for (const [id, amount] of [['player', 60_000_000], ['voss', 5_000_000], ['kane', 100_000_000]] as const) {
+    state.accounts.external -= amount - state.accounts[id];
+    state.accounts[id] = amount;
+  }
+  state.openingAccounts = { ...state.accounts };
+  state.checkpoint = { ...state.accounts };
+  state.wealthHistory = [wealthSnapshot(state, 0)];
+  await page.goto('/');
+  await page.evaluate((text) => localStorage.setItem('capital-wars.save.v1', text), serializeSave({ state, pending: [] }));
+  await page.reload();
+  await page.getByTestId('continue').click();
+  return state;
+}
+
+async function offer(page: Page, firm: string, who: string, shares: number, price: number, side = 'Chcę kupić') {
+  await page.getByTestId('nav-market').click();
+  const open = page.getByTestId(`trade-open-${firm}`);
+  if ((await open.getAttribute('aria-expanded')) !== 'true') await open.click();
+  const box = page.getByTestId(`offer-${firm}`);
+  await box.getByRole('button', { name: side }).click();
+  await box.getByTestId('counterparty').selectOption(who);
+  await box.getByTestId('offer-shares').fill(String(shares));
+  await box.getByTestId('offer-price').fill(String(price));
+  await box.getByTestId('queue-offer').click();
+  await expect(box.getByRole('status')).toContainText('Oferta dodana');
+}
+
+test('a takeover bought from another investor, with the fund holding nothing', async ({ page }) => {
+  const errors = watchErrors(page);
+  const state = await loadPrepared(page, { terra: { player: 20, voss: 80 } });
+  const value = Math.round(state.valuationHistory[0].terra.price / 100);
+  await page.getByTestId('nav-market').click();
+  await page.getByTestId('trade-open-terra').click();
+  await expect(page.getByTestId('offer-terra')).toContainText('Eleanor Voss');
+  await offer(page, 'terra', 'voss', 40, value * 2);
+  await expect(page.getByTestId('offer-terra')).toContainText('Przejmiesz kontrolę');
+  await shot(page, '21-offer');
+  await page.getByTestId('end-turn').click();
+  await expect(page.getByTestId('week-report')).toContainText('Przyjęte');
+  await expect(page.getByTestId('week-report')).toContainText('Przejmujesz kontrolę nad Terra');
+  await shot(page, '22-takeover-report');
+  await page.getByTestId('close-report').click();
+  await page.getByTestId('nav-market').click();
+  await page.getByRole('button', { name: 'Terra Resources', exact: true }).first().click();
+  await expect(page.getByTestId('management')).toBeVisible();
+  await shot(page, '23-company-after-takeover');
+  expect(errors).toEqual([]);
+});
+
+test('a counter offer arrives and can be accepted', async ({ page }) => {
+  const errors = watchErrors(page);
+  const state = await loadPrepared(page, { terra: { player: 20, voss: 80 } });
+  const value = state.valuationHistory[0].terra.price / 100;
+  let countered = false;
+  for (let factor = 0.9; factor < 1.6 && !countered; factor += 0.1) {
+    await loadPrepared(page, { terra: { player: 20, voss: 80 } });
+    await offer(page, 'terra', 'voss', 40, Math.round(value * factor));
+    await page.getByTestId('end-turn').click();
+    countered = (await page.getByTestId('week-report').innerText()).includes('Kontroferta');
+    await page.getByTestId('close-report').click();
+  }
+  expect(countered).toBe(true);
+  await page.getByTestId('nav-market').click();
+  await expect(page.getByTestId('offers')).toContainText('Eleanor Voss');
+  await shot(page, '24-counter');
+  await page.getByTestId('accept-offer').click();
+  await page.getByTestId('end-turn').click();
+  await expect(page.getByTestId('week-report')).toContainText('Przyjęte');
+  await expect(page.getByTestId('week-report')).toContainText('Przejmujesz kontrolę');
+  expect(errors).toEqual([]);
+});
+
 test('an order of an owner who loses control in the same week is cancelled and reported', async ({ page }) => {
   const errors = watchErrors(page);
-  await newGame(page, 'CANCEL');
-  await trade(page, 'terra', 51);
-  await endWeek(page);
+  const state = await loadPrepared(page, { terra: { player: 60, kane: 40 } }, 'terra');
   await page.getByTestId('nav-market').click();
   await page.getByRole('button', { name: 'Terra Resources', exact: true }).first().click();
   const management = page.getByTestId('management');
   await management.getByTestId('limit-select').selectOption('75');
   await management.getByTestId('queue-policy').click();
-  const box = page.getByTestId('trade-terra');
-  await box.getByRole('button', { name: 'Sprzedaż', exact: true }).click();
-  await box.getByTestId('shares-input').fill('5');
-  await box.getByTestId('queue-order').click();
+  const box = page.getByTestId('offer-terra');
+  await box.getByRole('button', { name: 'Chcę sprzedać' }).click();
+  await box.getByTestId('counterparty').selectOption('kane');
+  await box.getByTestId('offer-shares').fill('30');
+  await box.getByTestId('offer-price').fill(String(Math.round(state.valuationHistory[0].terra.price / 200)));
+  await box.getByTestId('queue-offer').click();
   await page.getByTestId('end-turn').click();
   await expect(page.getByTestId('cancelled-order')).toContainText('ANULOWANE');
   await shot(page, '19-cancelled-order');

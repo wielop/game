@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { getBalance } from '../engine/config/versions';
-import { investorWealth, ranking } from '../engine/scoring';
+import { investorWealth, ranking, scoreOf } from '../engine/scoring';
 import { INVESTOR_IDS, SECTOR_IDS } from '../engine/types';
 import { Delta, Stat } from './components/common';
 import { OrderPanel } from './components/OrderPanel';
 import { WeekReport } from './components/WeekReport';
 import { UiContext, type ScreenId } from './context';
 import { money, percent, SECTOR_COLORS, sectorName } from './format';
+import { CapitalMarket } from './screens/CapitalMarket';
 import { Company } from './screens/Company';
 import { Competitors } from './screens/Competitors';
 import { EconomicNetwork } from './screens/EconomicNetwork';
@@ -16,7 +17,7 @@ import { Intelligence } from './screens/Intelligence';
 import { Market } from './screens/Market';
 import { Overview } from './screens/Overview';
 import { StartScreen } from './screens/StartScreen';
-import { KEPT_KEY, useGame } from './useGame';
+import { useGame } from './useGame';
 
 const NAV: { id: ScreenId; label: string }[] = [
   { id: 'overview', label: 'Centrum' },
@@ -30,7 +31,7 @@ const NAV: { id: ScreenId; label: string }[] = [
 
 const HELP: Record<ScreenId, string> = {
   overview: 'Tu widzisz sytuację w gospodarce (koniunktura, popyt, zdarzenia, ostrzeżenia), wiadomości, ranking i swój portfel. Zacznij od sytuacji i ostrzeżeń.',
-  market: 'Porównuj spółki i dodawaj zlecenia. „Rentowność” to tygodniowy zysk operacyjny na udział wobec kursu. Kolumny można sortować.',
+  market: 'Zlecenia mają limit ceny i rozliczają się w jednej aukcji na koniec tygodnia. Możesz też złożyć ofertę pakietową wybranemu inwestorowi. „Wycena” to szacunek, „kurs” to cena rzeczywistych transakcji.',
   company: 'Raport jednej spółki: właściciele, wycena, wyniki, dostawcy i odbiorcy. Przy 51 udziałach pojawi się panel zarządu.',
   map: 'Kto od kogo kupuje. Symulator po prawej liczy skutki założonej awarii na tym samym modelu, którym działa gospodarka.',
   news: 'Ceny towarów, niedobory z przyczynami i serwis informacyjny. Ostrzeżenia nie są pewnością.',
@@ -53,7 +54,7 @@ export function App() {
           ...api,
           start: (seed) => { setScreen('overview'); setReport(false); api.start(seed); },
           resume: (key) => {
-            const data = key === KEPT_KEY ? api.kept.data : api.saved.data;
+            const data = api.kept.find((k) => k.key === key)?.data ?? api.saved.data;
             setScreen(data?.state.status === 'finished' ? 'summary' : 'overview');
             setReport(false);
             api.resume(key);
@@ -82,11 +83,20 @@ export function App() {
           </div>
           <div className="stats">
             <Stat label="Gotówka" value={money(wealth.cash)} testId="top-cash" />
-            <Stat label="Majątek realizowalny" value={money(wealth.realizable)} testId="top-wealth" hint="Wynik gry: gotówka + udziały po cenie sprzedaży" />
-            <Stat label="Portfel po kursie" value={money(wealth.paper - wealth.cash)} />
-            <Stat label="Płynność" value={percent(wealth.cash / Math.max(1, wealth.realizable))} hint="Udział gotówki w majątku" />
+            {rules.exchange ? (
+              <>
+                <Stat label="Majątek netto (szacunek)" value={money(scoreOf(wealth))} testId="top-wealth" hint="Wynik gry: gotówka + udziały po wycenie fundamentalnej" />
+                <Stat label="Do upłynnienia dziś" value={money(wealth.realizable)} hint="Gotówka + to, co fundusz faktycznie kupiłby w tym tygodniu" />
+              </>
+            ) : (
+              <>
+                <Stat label="Majątek realizowalny" value={money(wealth.realizable)} testId="top-wealth" hint="Wynik gry: gotówka + udziały po cenie sprzedaży" />
+                <Stat label="Portfel po kursie" value={money(wealth.paper - wealth.cash)} />
+              </>
+            )}
+            <Stat label="Płynność" value={percent(wealth.cash / Math.max(1, scoreOf(wealth)))} hint="Udział gotówki w majątku" />
             <Stat label="Ranking" value={`${place} / ${INVESTOR_IDS.length}`} />
-            <Stat label="Działania" value={game.status === 'finished' ? '—' : `${rules.rules.actionsPerTurn - pending.length} / ${rules.rules.actionsPerTurn}`} hint="Pozostałe w tym tygodniu" />
+            {!rules.exchange && <Stat label="Działania" value={game.status === 'finished' ? '—' : `${rules.rules.actionsPerTurn - pending.length} / ${rules.rules.actionsPerTurn}`} hint="Pozostałe w tym tygodniu" />}
           </div>
           <button type="button" className="help-toggle" aria-expanded={help} aria-label="Pomoc do ekranu" onClick={() => setHelp(!help)}>?</button>
         </header>
@@ -113,7 +123,7 @@ export function App() {
             {api.saveError && <p className="alert alert-warning" role="alert">{api.saveError}</p>}
             {help && <p className="help" role="note">{HELP[shown]}</p>}
             {shown === 'overview' && <Overview />}
-            {shown === 'market' && <Market />}
+            {shown === 'market' && (game.market ? <CapitalMarket /> : <Market />)}
             {shown === 'company' && <Company />}
             {shown === 'map' && <EconomicNetwork />}
             {shown === 'news' && <Intelligence />}

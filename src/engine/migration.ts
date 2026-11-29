@@ -67,7 +67,7 @@ function rebuildTotals(state: GameState): GameState['totals'] {
     for (const id of INVESTOR_IDS) {
       const trades = state.decisions.flatMap((d) =>
         d.turn === week && d.investorId === id && d.order.type !== 'policy' && d.filledShares
-          ? [{ firmId: d.order.firmId, side: d.order.type, shares: d.filledShares, amount: d.amount! }]
+          ? [{ firmId: d.order.firmId, side: d.order.type as 'buy' | 'sell', shares: d.filledShares, amount: d.amount! }]
           : [],
       );
       for (const t of trades) {
@@ -98,9 +98,17 @@ function fromSchema2(data: SaveData): SaveData {
   return copy;
 }
 
+/** Schema 3 (game 0.1.2) -> 4: optional capital market state; older careers keep their rules. */
+function fromSchema3(data: SaveData): SaveData {
+  const copy = JSON.parse(JSON.stringify(data)) as SaveData;
+  copy.state.schemaVersion = 4;
+  return copy;
+}
+
 export function migrateSave(data: SaveData): SaveData {
   let current = data;
   if (current.state.schemaVersion === 1) current = fromSchema1(current);
   if (current.state.schemaVersion === 2) current = fromSchema2(current);
+  if (current.state.schemaVersion === 3) current = fromSchema3(current);
   return current;
 }

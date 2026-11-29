@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { INVESTOR_NAMES } from '../../engine/intelligence';
-import { ranking } from '../../engine/scoring';
+import { ranking, scoreOf } from '../../engine/scoring';
 import { competitorImpact, positionResults, tradeReviews } from '../../engine/summary';
 import { INVESTOR_IDS } from '../../engine/types';
 import { LineChart } from '../components/Charts';
@@ -32,10 +32,10 @@ export function GameSummary({ onNewGame }: { onNewGame: (seed: string) => void }
         <p className="eyebrow">{running ? `Bilans po ${game.turn - 1} tygodniach` : 'Koniec rozgrywki'} · seed {game.seed}</p>
         <h1>{me.place === 1 ? (running ? 'Prowadzisz' : 'Zwycięstwo') : `Miejsce ${me.place} z ${INVESTOR_IDS.length}`}</h1>
         <p>
-          Twój majątek realizowalny: <strong data-testid="final-wealth">{money(me.realizable)}</strong>{' '}
-          <Delta value={me.realizable / rules.accounts.investor - 1} />
+          {game.market ? 'Twój majątek netto (szacunek)' : 'Twój majątek realizowalny'}: <strong data-testid="final-wealth">{money(scoreOf(me))}</strong>{' '}
+          <Delta value={scoreOf(me) / rules.accounts.investor - 1} />
         </p>
-        {me.place > 1 && <p className="muted">Do lidera ({investorName(table[0].investorId)}) brakuje {money(table[0].realizable - me.realizable)}.</p>}
+        {me.place > 1 && <p className="muted">Do lidera ({investorName(table[0].investorId)}) brakuje {money(scoreOf(table[0]) - scoreOf(me))}.</p>}
         <form onSubmit={(e) => {
           e.preventDefault();
           // A running career is only replaced after a second click.
@@ -52,7 +52,7 @@ export function GameSummary({ onNewGame }: { onNewGame: (seed: string) => void }
           <table className="ranking"><tbody>{table.map((r) => (
             <tr key={r.investorId} className={r.investorId === 'player' ? 'me' : ''}>
               <td>{r.place}.</td><td><i className="swatch" style={{ background: INVESTOR_COLORS[r.investorId] }} />{investorName(r.investorId)}</td>
-              <td className="num">{money(r.realizable)}</td><td className="num"><Delta value={r.realizable / rules.accounts.investor - 1} /></td>
+              <td className="num">{money(scoreOf(r))}</td><td className="num"><Delta value={scoreOf(r) / rules.accounts.investor - 1} /></td>
             </tr>
           ))}</tbody></table>
           <p className="muted">Maksymalne zadłużenie: brak — kredyty nie są dostępne w tym etapie.</p>
@@ -67,7 +67,7 @@ export function GameSummary({ onNewGame }: { onNewGame: (seed: string) => void }
       <WealthSources />
       <Panel title="Przebieg wyścigu">
         <LineChart title="Majątek realizowalny" labels={game.wealthHistory.map((w) => (w.week === 0 ? 'start' : `t${w.week}`))} format={compact}
-          series={INVESTOR_IDS.map((id) => ({ id, name: investorName(id), color: INVESTOR_COLORS[id], values: game.wealthHistory.map((w) => w.values[id].realizable) }))} />
+          series={INVESTOR_IDS.map((id) => ({ id, name: investorName(id), color: INVESTOR_COLORS[id], values: game.wealthHistory.map((w) => scoreOf(w.values[id])) }))} />
       </Panel>
       <Panel title={game.historyWeeks ? 'Najważniejsze decyzje z ostatniego roku' : 'Najważniejsze decyzje'}>
         {reviews.length === 0 ? <p className="muted">Nie zawarto żadnej transakcji. Gotówka nie zarabia — następnym razem zaryzykuj.</p> : (

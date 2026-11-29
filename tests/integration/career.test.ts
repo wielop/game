@@ -18,7 +18,8 @@ import { positionResults } from '../../src/engine/summary';
 import { createGame, resolveTurn } from '../../src/engine/turn';
 import { INVESTOR_IDS, type GameState, type Order } from '../../src/engine/types';
 
-const start = (seed: string) => createGame({ scenarioId: 'energy-crisis', seed, turns: null });
+/** These suites cover the economy of 0.1.2, whatever the default balance is. */
+const start = (seed: string) => createGame({ scenarioId: 'energy-crisis', seed, turns: null, balanceVersion: DOM01.version });
 
 function randomOrders(state: GameState): Order[] {
   const rng = rngFor(state.seed, 'career-player', state.turn);
@@ -53,7 +54,7 @@ describe('career', () => {
   }, 120_000);
 
   it('is the default kind of new game and never ends', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe(DOM01.version);
+    expect(DEFAULT_BALANCE_VERSION).toBe('mkt01');
     expect(state.turns).toBeNull();
     expect(state.status).toBe('playing');
     expect(state.turn).toBe(WEEKS + 1);
@@ -114,7 +115,7 @@ describe('career settings', () => {
   });
   it('dropping history changes nothing that happens', () => {
     let windowed = start('window');
-    let full = createGame({ scenarioId: 'energy-crisis', seed: 'window', turns: null, historyWeeks: null });
+    let full = createGame({ scenarioId: 'energy-crisis', seed: 'window', turns: null, historyWeeks: null, balanceVersion: DOM01.version });
     for (let i = 0; i < 80; i++) {
       windowed = resolveTurn(windowed, randomOrders(windowed));
       full = resolveTurn(full, randomOrders(full));
@@ -133,7 +134,7 @@ describe('career settings', () => {
 
 describe('a career survives its owners', () => {
   it('neglect cannot kill a company, let alone the economy', () => {
-    let state = createGame({ scenarioId: 'energy-crisis', seed: 'neglect-career', turns: null });
+    let state = createGame({ scenarioId: 'energy-crisis', seed: 'neglect-career', turns: null, balanceVersion: DOM01.version });
     while (state.turn <= 260) {
       const orders: Order[] = [];
       for (const id of ['terra', 'titan']) {

@@ -1,17 +1,26 @@
 import { useEffect, useRef } from 'react';
-import { INVESTOR_IDS } from '../../engine/types';
-import { ranking } from '../../engine/scoring';
+import { INVESTOR_IDS, isTrade, type OrderStatus } from '../../engine/types';
+import { ranking, scoreOf } from '../../engine/scoring';
 import { tradingCost } from '../../engine/summary';
 import { useUi } from '../context';
 import { firmName, investorName, money, orderLabel, signedMoney } from '../format';
 import { Delta, NewsList } from './common';
 
+const STATUS: Record<OrderStatus, string> = {
+  filled: 'Zrealizowane',
+  partial: 'Częściowo',
+  unfilled: 'Niezrealizowane',
+  accepted: 'Przyjęte',
+  rejected: 'Odrzucone',
+  countered: 'Kontroferta',
+};
+
 export function WeekReport({ onClose }: { onClose: () => void }) {
   const { game } = useUi();
   const week = game.turn - 1;
   const latest = game.wealthHistory[game.wealthHistory.length - 1];
-  const now = latest.values.player.realizable;
-  const before = game.wealthHistory[game.wealthHistory.length - 2].values.player.realizable;
+  const now = scoreOf(latest.values.player);
+  const before = scoreOf(game.wealthHistory[game.wealthHistory.length - 2].values.player);
   const mine = game.decisions.filter((d) => d.turn === week && d.investorId === 'player');
   const rivals = game.decisions.filter((d) => d.turn === week && d.investorId !== 'player');
   const dividends = game.ledger
@@ -35,7 +44,7 @@ export function WeekReport({ onClose }: { onClose: () => void }) {
         <h2 id="week-report-title" tabIndex={-1} ref={heading}>Tydzień {week} rozliczony</h2>
         <div className="report-headline">
           <div>
-            <span>Majątek realizowalny</span>
+            <span>{game.market ? 'Majątek netto (szacunek)' : 'Majątek realizowalny'}</span>
             <strong>{money(now)}</strong>
             <span>{signedMoney(now - before)} <Delta value={now / before - 1} /></span>
           </div>
@@ -50,8 +59,12 @@ export function WeekReport({ onClose }: { onClose: () => void }) {
         </div>
         {cost < 0 && (
           <p className="muted" data-testid="trading-cost">
-            W tej zmianie jest <b className="down">{signedMoney(cost)}</b> kosztu transakcji: spread i narzut za wielkość
-            pakietu liczą się przy kupnie i jeszcze raz w wycenie sprzedaży. Zwraca się dopiero z zysków spółki.
+            {game.market ? (
+              <>Transakcje po cenach innych niż wycena zmieniły majątek o <b className="down">{signedMoney(cost)}</b>.</>
+            ) : (
+              <>W tej zmianie jest <b className="down">{signedMoney(cost)}</b> kosztu transakcji: spread i narzut za wielkość
+              pakietu liczą się przy kupnie i jeszcze raz w wycenie sprzedaży. Zwraca się dopiero z zysków spółki.</>
+            )}
           </p>
         )}
         {repairs.length > 0 && (
@@ -74,7 +87,12 @@ export function WeekReport({ onClose }: { onClose: () => void }) {
                 <li key={i}>
                   {orderLabel(d.order)}
                   {d.cancelled && <b className="down" data-testid="cancelled-order"> — ANULOWANE: {d.cancelled.toLowerCase()}</b>}
-                  {d.order.type !== 'policy' && (
+                  {d.status ? (
+                    <span data-testid="outcome">
+                      {' — '}<b className={d.status === 'filled' || d.status === 'accepted' ? 'up' : d.status === 'partial' || d.status === 'countered' ? 'gold' : 'down'}>{STATUS[d.status]}</b>
+                      {(d.filledShares ?? 0) > 0 && <> {d.filledShares} ud. za {money(d.amount ?? 0)}</>}. {d.note}
+                    </span>
+                  ) : isTrade(d.order) && (
                     <> — zrealizowano {d.filledShares} ud. za {money(d.amount ?? 0)}
                       {(d.filledShares ?? 0) < d.order.shares && <b className="down"> (mniej niż w zleceniu: rywale chcieli tych samych udziałów)</b>}
                     </>
@@ -91,10 +109,11 @@ export function WeekReport({ onClose }: { onClose: () => void }) {
           <p className="muted">Rywale nic nie zrobili.</p>
         ) : (
           <ul className="plain rivals">
-            {rivals.map((d, i) => (
+            {rivals.filter((d) => !d.status || d.status !== 'unfilled').map((d, i) => (
               <li key={i}>
                 <b>{investorName(d.investorId)}:</b> {d.reason}
-                {d.order.type !== 'policy' && d.filledShares !== d.order.shares && <em> (zrealizowano {d.filledShares} ud. {firmName(d.order.firmId)})</em>}
+                {isTrade(d.order) && d.filledShares !== d.order.shares && <em> (zrealizowano {d.filledShares} ud. {firmName(d.order.firmId)})</em>}
+                {d.status && (d.order.type === 'offer' || d.order.type === 'reply') && <em> — {STATUS[d.status].toLowerCase()}</em>}
               </li>
             ))}
           </ul>

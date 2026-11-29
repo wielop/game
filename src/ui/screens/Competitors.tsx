@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { PERSONALITIES, type AiInvestorId } from '../../engine/ai/personalities';
 import { FIRMS } from '../../engine/config/world';
-import { ranking } from '../../engine/scoring';
+import { ranking, scoreOf } from '../../engine/scoring';
 import { INVESTOR_IDS } from '../../engine/types';
 import { LineChart } from '../components/Charts';
 import { Delta, FirmLink, Panel } from '../components/common';
@@ -19,16 +19,16 @@ export function Competitors() {
       <Panel title="Ranking inwestorów" testId="rivals">
         <div className="scroll">
           <table className="ranking">
-            <thead><tr><th>Miejsce</th><th>Inwestor</th><th>Majątek realizowalny</th><th>Majątek papierowy</th><th>Gotówka</th><th>Od startu</th></tr></thead>
+            <thead><tr><th>Miejsce</th><th>Inwestor</th><th>{game.market ? 'Majątek netto' : 'Majątek realizowalny'}</th><th>{game.market ? 'Do upłynnienia dziś' : 'Majątek papierowy'}</th><th>Gotówka</th><th>Od startu</th></tr></thead>
             <tbody>
               {table.map((r) => (
                 <tr key={r.investorId} className={r.investorId === 'player' ? 'me' : ''}>
                   <td>{r.place}.</td>
                   <td><i className="swatch" style={{ background: INVESTOR_COLORS[r.investorId] }} />{investorName(r.investorId)}</td>
-                  <td className="num">{money(r.realizable)}</td>
-                  <td className="num">{money(r.paper)}</td>
+                  <td className="num">{money(scoreOf(r))}</td>
+                  <td className="num">{money(game.market ? r.realizable : r.paper)}</td>
                   <td className="num">{money(r.cash)}</td>
-                  <td className="num"><Delta value={r.realizable / rules.accounts.investor - 1} /></td>
+                  <td className="num"><Delta value={scoreOf(r) / rules.accounts.investor - 1} /></td>
                 </tr>
               ))}
             </tbody>
@@ -36,10 +36,10 @@ export function Competitors() {
         </div>
         {game.wealthHistory.length > 1 && (
           <LineChart
-            title="Majątek realizowalny"
+            title={game.market ? 'Majątek netto (szacunek)' : 'Majątek realizowalny'}
             labels={game.wealthHistory.map((w) => (w.week === 0 ? 'start' : `t${w.week}`))}
             format={compact}
-            series={INVESTOR_IDS.map((id) => ({ id, name: investorName(id), color: INVESTOR_COLORS[id], values: game.wealthHistory.map((w) => w.values[id].realizable) }))}
+            series={INVESTOR_IDS.map((id) => ({ id, name: investorName(id), color: INVESTOR_COLORS[id], values: game.wealthHistory.map((w) => scoreOf(w.values[id])) }))}
           />
         )}
       </Panel>
@@ -47,7 +47,7 @@ export function Competitors() {
         {rivals.map((id) => {
           const p = PERSONALITIES[id];
           const holdings = FIRMS.filter((f) => game.shares[f.id][id]).map((f) => ({ ...f, shares: game.shares[f.id][id] }));
-          const decisions = game.decisions.filter((d) => d.investorId === id && (all || d.turn >= game.turn - 2)).reverse();
+          const decisions = game.decisions.filter((d) => d.investorId === id && d.status !== 'unfilled' && (all || d.turn >= game.turn - 2)).reverse();
           return (
             <Panel key={id} title={p.name} aside={<span className="muted">{p.title}</span>}>
               <p>{p.description}</p>
@@ -65,7 +65,7 @@ export function Competitors() {
         })}
       </div>
       <button type="button" onClick={() => setAll(!all)}>{all ? 'Pokaż tylko ostatnie decyzje' : 'Pokaż całą historię decyzji'}</button>
-      <p className="muted">Rywale mają ten sam kapitał, te same ceny, limity działań i informacje co Ty. Uzasadnienia są publikowane po rozliczeniu tygodnia.</p>
+      <p className="muted">Rywale mają ten sam kapitał, te same zasady i informacje co Ty. Uzasadnienia są publikowane po rozliczeniu tygodnia.</p>
     </div>
   );
 }

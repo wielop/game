@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { buyCost, holding, sellProceeds } from '../../engine/exchange';
 import { checkOrders } from '../../engine/orders';
-import type { Order } from '../../engine/types';
+import { isTrade, type Order, type TradeOrder } from '../../engine/types';
 import { useUi } from '../context';
 import { firmName, money, percent } from '../format';
 import { withOrder } from '../useGame';
@@ -9,14 +9,14 @@ import { withOrder } from '../useGame';
 export function TradeBox({ firmId, initialSide = 'buy' }: { firmId: string; initialSide?: 'buy' | 'sell' }) {
   const { game, rules, pending, queue } = useUi();
   const { market } = rules;
-  const queued = pending.find((o) => o.firmId === firmId && o.type !== 'policy');
+  const queued = pending.find((o) => o.firmId === firmId && isTrade(o)) as TradeOrder | undefined;
   // With nothing left to buy, start on the selling side.
   const soldOut = holding(game, firmId, 'marketFund') === 0 && holding(game, firmId, 'player') > 0;
   const [side, setSide] = useState<'buy' | 'sell'>(
-    queued && queued.type !== 'policy' ? queued.type : soldOut ? 'sell' : initialSide,
+    queued ? queued.type : soldOut ? 'sell' : initialSide,
   );
   const [text, setText] = useState(
-    queued && queued.type !== 'policy' ? String(queued.shares) : soldOut ? String(holding(game, firmId, 'player')) : '5',
+    queued ? String(queued.shares) : soldOut ? String(holding(game, firmId, 'player')) : '5',
   );
   const [added, setAdded] = useState(false);
 

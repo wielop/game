@@ -18,6 +18,7 @@ import {
 } from '../../engine/types';
 import { LineChart } from '../components/Charts';
 import { Delta, FirmLink, Panel, SectorTag, Stat } from '../components/common';
+import { MarketDesk, OfferInbox } from '../components/MarketDesk';
 import { TradeBox } from '../components/TradeBox';
 import { useUi } from '../context';
 import { compact, DIVIDEND_LABELS, firmName, investorName, MAINTENANCE_LABELS, money, percent, SECTOR_COLORS, sectorName, signedMoney, units } from '../format';
@@ -111,7 +112,7 @@ function Management({ firmId }: { firmId: string }) {
       </p>
       {!check.ok && <ul className="errors">{check.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
       <button type="button" className="primary" disabled={!check.ok} onClick={() => setDone(queue(order).length === 0)} data-testid="queue-policy">
-        Dodaj decyzję zarządu (1 działanie)
+        {rules.exchange ? 'Dodaj decyzję zarządu' : 'Dodaj decyzję zarządu (1 działanie)'}
       </button>
       {done && <p className="ok" role="status">Dodano do zleceń.</p>}
     </div>
@@ -151,9 +152,9 @@ export function Company() {
       </div>
       <Panel title={config.name} aside={<SectorTag sector={config.sector} />} testId="company">
         <div className="stats">
-          <Stat label="Kurs udziału" value={<>{money(quote.price)} <Delta value={previous ? quote.price / previous - 1 : 0} /></>} />
+          <Stat label={game.market ? 'Wycena udziału' : 'Kurs udziału'} value={<>{money(quote.price)} <Delta value={previous ? quote.price / previous - 1 : 0} /></>} />
           <Stat label="Gotówka spółki" value={money(cash)} />
-          <Stat label="Średni zysk oper. / tydz." value={money(quote.normalizedEbitda)} hint="Średnia z ostatnich 4 tygodni" />
+          <Stat label={game.market ? 'Trwały zysk oper. / tydz.' : 'Średni zysk oper. / tydz.'} value={money(quote.normalizedEbitda)} hint={game.market ? 'Szacunek: długa średnia bez skrajności i tygodni awarii, ostatnie tygodnie i koniunktura' : 'Średnia z ostatnich 4 tygodni'} />
           <Stat label="Zarząd" value={firm.controller ? investorName(firm.controller) : 'Autonomiczny'} />
           <Stat label="Produkcja" value={last ? `${units(last.output)} / ${units(last.capacity)} jedn.` : `moce ${config.capacity} jedn.`} />
           <Stat label="Ogranicza ją" value={last ? limitText(last) : '—'} />
@@ -190,17 +191,29 @@ export function Company() {
           ) : (
             <p className="muted">
               Kontrolę daje {rules.market.controlThreshold} udziałów (od następnego tygodnia).
-              {need > 0 && need <= available ? ` Brakuje Ci ${need} — kupione jednym zleceniem kosztowałyby dziś ${money(buyCost(rules.market, quote.price, need))}; w kilku tygodniach narzut będzie mniejszy.` : ''}
-              {need > available ? ` Fundusz ma już tylko ${available} udziałów.` : ''}
+              {game.market ? ` Brakuje Ci ${Math.max(0, need)}; udziały kupisz na aukcji albo w ofercie pakietowej od innego inwestora.` : ''}
+              {!game.market && need > 0 && need <= available ? ` Brakuje Ci ${need} — kupione jednym zleceniem kosztowałyby dziś ${money(buyCost(rules.market, quote.price, need))}; w kilku tygodniach narzut będzie mniejszy.` : ''}
+              {!game.market && need > available ? ` Fundusz ma już tylko ${available} udziałów.` : ''}
             </p>
           )}
         </Panel>
-        <Panel title="Handel udziałami">
-          <TradeBox key={`${id}-${game.turn}`} firmId={id} />
-        </Panel>
+        {game.market ? (
+          <Panel title="Oferty do Ciebie">
+            <OfferInbox firmId={id} />
+          </Panel>
+        ) : (
+          <Panel title="Handel udziałami">
+            <TradeBox key={`${id}-${game.turn}`} firmId={id} />
+          </Panel>
+        )}
       </div>
+      {game.market && (
+        <Panel title="Handel udziałami" testId="desk">
+          <MarketDesk firmId={id} />
+        </Panel>
+      )}
 
-      <Panel title="Kurs udziału">
+      <Panel title={game.market ? 'Wycena udziału' : 'Kurs udziału'}>
         <LineChart
           title="Wycena fundamentalna po każdym tygodniu"
           labels={game.valuationHistory.map((_, i) => (game.historyStart + i === 0 ? 'start' : `t${game.historyStart + i}`))}
@@ -214,7 +227,7 @@ export function Company() {
         <Panel title="Skąd ta wycena">
           <dl className="sheet">
             <dt title={rules.maintenance.enabled ? 'Zysk po koszcie konserwacji potrzebnej do utrzymania stanu — niezależnie od tego, ile faktycznie wydano.' : undefined}>
-              {rules.valuation.ebitdaMultiple} × średni zysk operacyjny{rules.maintenance.enabled ? ' po wymaganej konserwacji' : ''}
+              {rules.valuation.ebitdaMultiple} × {game.market ? 'trwały' : 'średni'} zysk operacyjny{rules.maintenance.enabled ? ' po wymaganej konserwacji' : ''}{game.market ? ', minus zyski tracone w trwającej awarii' : ''}
             </dt><dd>{money(quote.earningsValue)}</dd>
             <dt>Próg majątkowy ({percent(rules.valuation.ppeFloor)} {rules.valuation.floorBasis === 'book' ? 'majątku produkcyjnego' : 'wartości odtworzeniowej'})</dt><dd>{money(quote.floorValue)}</dd>
             <dt className="strong">Wartość działalności (wyższa z dwóch)</dt><dd className="strong">{money(quote.enterpriseValue)}</dd>

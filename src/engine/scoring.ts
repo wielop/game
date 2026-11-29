@@ -2,6 +2,7 @@
  * Score = realizable wealth: cash plus what the market would pay today for every
  * holding sold as a single block. Paper wealth is shown separately.
  */
+import { fundQuotes } from './capital/fund';
 import { getBalance } from './config/versions';
 import { FIRMS } from './config/world';
 import { holding, sellProceeds } from './exchange';
@@ -10,9 +11,30 @@ import { INVESTOR_IDS, type GameState, type InvestorId, type WealthEntry, type W
 type ScoringState = Pick<GameState, 'accounts' | 'shares' | 'valuationHistory' | 'balanceVersion'>;
 
 export function investorWealth(state: ScoringState, investorId: InvestorId): WealthEntry {
-  const { market } = getBalance(state.balanceVersion);
+  const balance = getBalance(state.balanceVersion);
+  const { market } = balance;
   const quotes = state.valuationHistory[state.valuationHistory.length - 1];
   const cash = state.accounts[investorId] ?? 0;
+  if (balance.exchange) {
+    // Estimated net worth at fundamental prices ranks; selling is shown separately.
+    let paper = cash;
+    let realizable = cash;
+    let fundCash = Math.max(0, state.accounts.marketFund - balance.exchange.fund.reserve);
+    for (const firm of FIRMS) {
+      const shares = holding(state, firm.id, investorId);
+      if (shares === 0) continue;
+      paper += quotes[firm.id].price * shares;
+      // Only what the market fund bids today counts, from one common purse.
+      let left = shares;
+      for (const bid of fundQuotes(balance, state, firm.id).bids) {
+        const sold = Math.min(left, bid.shares, Math.floor(fundCash / bid.price));
+        realizable += sold * bid.price;
+        fundCash -= sold * bid.price;
+        left -= sold;
+      }
+    }
+    return { cash, realizable, paper, score: paper };
+  }
   let realizable = cash;
   let paper = cash;
   for (const firm of FIRMS) {
@@ -35,13 +57,16 @@ export interface RankingRow extends WealthEntry {
   place: number;
 }
 
+/** The measure that decides the ranking. */
+export const scoreOf = (entry: WealthEntry): number => entry.score ?? entry.realizable;
+
 /** Ties share a place. */
 export function ranking(snapshot: WealthSnapshot, investors: InvestorId[]): RankingRow[] {
   const sorted = investors
     .map((investorId) => ({ investorId, ...snapshot.values[investorId] }))
-    .sort((a, b) => b.realizable - a.realizable || a.investorId.localeCompare(b.investorId));
+    .sort((a, b) => scoreOf(b) - scoreOf(a) || a.investorId.localeCompare(b.investorId));
   return sorted.map((row) => ({
     ...row,
-    place: 1 + sorted.filter((other) => other.realizable > row.realizable).length,
+    place: 1 + sorted.filter((other) => scoreOf(other) > scoreOf(row)).length,
   }));
 }

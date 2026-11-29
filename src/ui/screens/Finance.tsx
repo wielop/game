@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { investorWealth } from '../../engine/scoring';
+import { investorWealth, scoreOf } from '../../engine/scoring';
 import { totalMoney } from '../../engine/ledger';
 import { positionResults } from '../../engine/summary';
 import type { TransactionReason } from '../../engine/types';
@@ -42,10 +42,11 @@ export function Finance() {
       <Panel title="Twoje finanse" testId="finance">
         <div className="stats">
           <Stat label="Gotówka" value={money(wealth.cash)} />
-          <Stat label="Majątek realizowalny" value={money(wealth.realizable)} hint="Gotówka + sprzedaż każdego pakietu dziś jednym zleceniem" />
+          {game.market && <Stat label="Majątek netto (szacunek)" value={money(scoreOf(wealth))} hint="Gotówka + udziały po wycenie fundamentalnej" />}
+          <Stat label={game.market ? 'Do upłynnienia dziś' : 'Majątek realizowalny'} value={money(wealth.realizable)} hint={game.market ? 'Tylko to, co fundusz kupiłby w tym tygodniu; reszta może nie mieć nabywcy' : 'Gotówka + sprzedaż każdego pakietu dziś jednym zleceniem'} />
           <Stat label="Majątek papierowy" value={money(wealth.paper)} hint="Gotówka + udziały po kursie" />
-          <Stat label="Koszt upłynnienia portfela" value={money(wealth.paper - wealth.realizable)} />
-          <Stat label="Płynność" value={percent(wealth.cash / Math.max(1, wealth.realizable))} hint="Udział gotówki w majątku realizowalnym" />
+          <Stat label={game.market ? 'Bez pewnego nabywcy' : 'Koszt upłynnienia portfela'} value={money(wealth.paper - wealth.realizable)} />
+          <Stat label="Płynność" value={percent(wealth.cash / Math.max(1, scoreOf(wealth)))} hint="Udział gotówki w majątku" />
           <Stat label="Zadłużenie" value="brak" hint="Kredyty nie są dostępne w tym etapie gry" />
         </div>
       </Panel>

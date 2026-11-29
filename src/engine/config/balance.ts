@@ -5,7 +5,7 @@
  * Rules: never edit a published configuration. Derive a new one with a new
  * version and record the change with a before/after comparison in docs/.
  */
-import type { BySector, Cents, DividendPolicy, MaintenanceLevel, SystemAccountId } from '../types';
+import type { BySector, Cents, CyclePhase, DividendPolicy, MaintenanceLevel, SystemAccountId } from '../types';
 import type { DynamicsConfig } from './dynamics';
 
 export interface SectorConfig {
@@ -71,6 +71,24 @@ export interface Balance {
     /** `book`: depreciated PPE. `replacement`: replacement value (wear enters via the maintenance backlog). */
     floorBasis: 'book' | 'replacement';
     inventoryHaircut: number;
+    /** MKT-01: earnings estimate from public data instead of the short average alone. */
+    forward?: {
+      longWindow: number;
+      recentWeight: number;
+      /** Share of the best and of the worst weeks left out of the long average. */
+      trim: number;
+      outlook: Record<CyclePhase, number>;
+    };
+  };
+  /** MKT-01: capital market between investors; absent in earlier configurations. */
+  exchange?: {
+    fund: { offsets: number[]; askSize: number; bidSize: number; reserve: Cents; maxHolding: number };
+    limitBand: [number, number];
+    offerBand: [number, number];
+    quickMargin: number;
+    quoteMinShares: number;
+    quoteMaxStep: number;
+    staleAfter: number;
   };
   market: {
     halfSpread: number;

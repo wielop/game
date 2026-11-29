@@ -135,13 +135,19 @@ Pełny opis: `DOMINO_SYSTEM.md`. Zmiany w rachunkach:
 - wycena odejmuje niezapłacony rachunek za naprawę razem z kosztem zużycia; sama naprawa nie wchodzi do
   znormalizowanego zysku (jest jednorazowa), ale utracone moce tak.
 
+## Rynek kapitałowy (`mkt01`)
+
+Pełny opis: `MARKET_DESIGN.md`. Zastępuje sekcje „Wycena”, „Giełda” i „Wynik inwestora” w nowych karierach:
+handel z limitami w tygodniowej aukcji i oferty pakietowe, wycena z trwałego zysku, ranking po majątku netto,
+bez limitu trzech działań. Pieniądze płacone za udziały trafiają bezpośrednio do sprzedającego.
+
 ## Danina od bezczynnej gotówki — dług projektowy
 
 Właściciel **nie akceptuje** jej jako mechaniki docelowej. Działa tymczasowo, bo bez niej kariera zamiera.
 Parametry: `balance.circulation` (próg i stawka osobno dla gospodarstw, funduszu, inwestorów i spółek).
 Inwestora (gracza i rywali) dotyczy 5% tygodniowo od gotówki ponad 1 mln $; pobrania widać w raporcie tygodnia,
 w Finansach i w Bilansie. W laboratorium można ją wyłączyć: `--configs 'x={"levy":false}'`.
-Zastąpić naturalnym obiegiem kapitału (CAP-01 / finanse) przed ostatecznym balansem finansowania.
+Zastąpić naturalnym obiegiem kapitału przed ostatecznym balansem finansowania (decyzja: ECO-13).
 
 ## Scenariusz referencyjny „Kryzys energetyczny” (stare kariery i testy)
 

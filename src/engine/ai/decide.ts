@@ -27,6 +27,7 @@ import {
 } from '../types';
 import type { PublicView } from '../view';
 import { beliefs, signalBeliefs, type Belief } from './beliefs';
+import { planMarket } from '../capital/investor';
 import { chanceWithin, failureHazard } from '../domino/hazard';
 import { expectedRepairBill } from '../domino/outlook';
 import { PERSONALITIES, type AiInvestorId, type Personality } from './personalities';
@@ -208,6 +209,11 @@ export function decide(
     if (policy.order.type === 'policy' && policy.order.outputLimitPct !== view.firms[policy.order.firmId].policy.outputLimitPct) {
       next.lastBuy[`limit:${policy.order.firmId}`] = view.turn;
     }
+  }
+
+  if (balance.exchange) {
+    const planned = planMarket(view, investorId, assessment, previous, next, decisions);
+    return { decisions: planned, memory: next };
   }
 
   // Sales first: they fund purchases of the same week.

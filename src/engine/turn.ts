@@ -13,7 +13,11 @@
  *  8. New quotes, valuations, control, reports, news, ranking.
  *  9. Invariant checks. Any failure aborts the whole week.
  */
-import { decide } from './ai/decide';
+import { assess, decide } from './ai/decide';
+import { PERSONALITIES, type AiInvestorId } from './ai/personalities';
+import { valuationOutlooks } from './capital/outlook';
+import { answerOffer } from './capital/investor';
+import { openMarket, settleMarket, type Settlement } from './capital/settle';
 import { accumulate, emptyTotals } from './analysis';
 import { depreciationOf, firmLevy, levyOn } from './circulation';
 import { CAREER_HISTORY_WEEKS, compact } from './retention';
@@ -24,12 +28,13 @@ import { bookEquity, firmResult, inventoryValue } from './companies';
 import { finalDemand } from './demand';
 import { cashReserve, dividendPerShare, upkeepBudget } from './dividends';
 import { activeEvents, scriptedNews, usableCapacity } from './events';
-import { settleTrades } from './exchange';
+import { settleTrades, type Fill } from './exchange';
 import {
   arrearsNews,
   cancelledNews,
   controlNews,
   explainShortages,
+  INVESTOR_NAMES,
   isShortage,
   marketNews,
   policyNews,
@@ -66,6 +71,7 @@ import { wealthSnapshot } from './scoring';
 import { buildSnapshot } from './snapshot';
 import {
   INVESTOR_IDS,
+  isTrade,
   SECTOR_IDS,
   SYSTEM_ACCOUNT_IDS,
   type AccountId,
@@ -84,10 +90,10 @@ import {
   type SectorReport,
   type Valuation,
 } from './types';
-import { valueFirm } from './valuation';
+import { sustainableEbitda, valueFirm } from './valuation';
 import { publicView } from './view';
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /** The valuation window and the AI need a few past weeks. */
 export const MIN_HISTORY_WEEKS = 8;
@@ -229,6 +235,9 @@ export function createGame(options: GameOptions): GameState {
     state.world = world;
     state.news.push(cycleNews(0, world.cycle.phase), ...openingSignals(balance, state.seed, world, firms));
   }
+  if (balance.exchange) {
+    state.market = openMarket(Object.fromEntries(FIRMS.map((f) => [f.id, valuations[f.id].price])));
+  }
   state.wealthHistory = [wealthSnapshot(state, 0)];
   checkInvariants(state);
   return state;
@@ -304,14 +313,45 @@ export function resolveTurn(
     }
   };
   if (!strict) applyPolicies();
-  const fills = settleTrades(draft, intents);
+  let fills: Fill[];
+  let settlement: Settlement | undefined;
+  if (balance.exchange) {
+    const judged = new Map<InvestorId, ReturnType<typeof assess>>();
+    // Recipients judge offers from the same opening view as every decision.
+    settlement = settleMarket(
+      draft,
+      intents,
+      (offer) => {
+        let assessment = judged.get(offer.to);
+        if (!assessment) judged.set(offer.to, (assessment = assess(view, PERSONALITIES[offer.to as AiInvestorId])));
+        return answerOffer(view, offer, assessment);
+      },
+      INVESTOR_NAMES,
+    );
+    fills = settlement.trades.flatMap((t) =>
+      ([['buy', t.buyer], ['sell', t.seller]] as const).flatMap(([type, who]) =>
+        (INVESTOR_IDS as readonly string[]).includes(who)
+          ? [{ investorId: who as InvestorId, order: { type, firmId: t.firmId, shares: t.shares }, shares: t.shares, amount: t.amount }]
+          : [],
+      ),
+    );
+  } else {
+    fills = settleTrades(draft, intents);
+  }
   if (strict) applyPolicies();
   const volume: Record<FirmId, number> = Object.fromEntries(FIRMS.map((f) => [f.id, 0]));
-  for (const fill of fills) volume[fill.order.firmId] += fill.shares;
+  if (settlement) for (const trade of settlement.trades) volume[trade.firmId] += trade.shares;
+  else for (const fill of fills) volume[fill.order.firmId] += fill.shares;
   draft.volumeHistory.push(volume);
   for (const intent of intents) {
     const record: DecisionRecord = { turn, ...intent };
-    if (intent.order.type !== 'policy') {
+    const outcome = settlement?.outcomes.get(intent);
+    if (outcome) {
+      record.status = outcome.status;
+      record.note = outcome.note;
+      record.filledShares = outcome.shares;
+      record.amount = outcome.amount;
+    } else if (isTrade(intent.order)) {
       const fill = fills.find((f) => f.investorId === intent.investorId && f.order === intent.order);
       record.filledShares = fill?.shares ?? 0;
       record.amount = fill?.amount ?? 0;
@@ -448,7 +488,13 @@ export function resolveTurn(
     conditionChanges.push({ firmId: firm.id, before: firm.condition, after: upkeep.condition });
     firm.condition = upkeep.condition;
     const ebitda = result.ebitda - upkeep.spend;
-    firm.ebitdaHistory.push(result.ebitda - upkeep.required);
+    // The forward model records what a disrupted week would normally have earned.
+    const struck = effects?.capacity[firm.id] !== undefined;
+    firm.ebitdaHistory.push(
+      balance.valuation.forward && struck
+        ? sustainableEbitda(balance, firm.ebitdaHistory)
+        : result.ebitda - upkeep.required,
+    );
 
     let dividends = 0;
     if (scenario.dividendsEnabled) {
@@ -578,8 +624,17 @@ export function resolveTurn(
 
   const controlChanges: Parameters<typeof controlNews>[1] = [];
   const valuations: Record<FirmId, Valuation> = {};
+  const outlooks = balance.valuation.forward
+    ? valuationOutlooks(balance, publicView({ ...draft, turn: turn + 1 }))
+    : undefined;
   for (const firm of list) {
-    valuations[firm.id] = valueFirm(balance, firm, draft.accounts[firm.id]);
+    valuations[firm.id] = valueFirm(balance, firm, draft.accounts[firm.id], outlooks?.[firm.id]);
+    // Ex-dividend: the reference drops by the payment; the quote and past trades stay.
+    if (draft.market) {
+      draft.market.quote[firm.id].dividends += Math.round(
+        firm.reports[firm.reports.length - 1].dividends / balance.market.sharesPerFirm,
+      );
+    }
     const controller = controllerOf(draft.shares[firm.id], balance.market.controlThreshold);
     if (controller !== firm.controller) {
       controlChanges.push({ firmId: firm.id, from: firm.controller, to: controller });
@@ -589,6 +644,7 @@ export function resolveTurn(
   }
   draft.valuationHistory.push(valuations);
   draft.news.push(
+    ...(settlement?.news ?? []),
     ...scriptedNews(scenario, turn + 1),
     ...controlNews(turn, controlChanges),
     ...policyNews(balance, turn, intents.filter((i) => !cancelled.has(i))),
@@ -617,7 +673,7 @@ export function resolveTurn(
       held: Object.fromEntries(FIRMS.map((f) => [f.id, draft.shares[f.id][id] ?? 0])),
       trades: fills
         .filter((f) => f.investorId === id && f.shares > 0)
-        .map((f) => ({ firmId: f.order.firmId, side: f.order.type, shares: f.shares, amount: f.amount })),
+        .map((f) => ({ firmId: f.order.firmId, side: f.order.type as 'buy' | 'sell', shares: f.shares, amount: f.amount })),
       dividends: paidNow.filter((t) => t.to === id).map((t) => ({ firmId: t.firmId!, amount: t.amount })),
       levy: investorLevy[id] ?? 0,
     });

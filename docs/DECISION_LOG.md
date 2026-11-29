@@ -168,3 +168,22 @@ akceptowana jako mechanika docelowa — dług projektowy.
 
 Otwarte: D-14 częstość zdarzeń; D-15 dławienie produkcji przez monopolistę; D-16 następca daniny;
 D-17 wartość sygnałów; D-09, D-10, D-13 (MKT-01). Szczegóły: `DOM_01_REPORT.md`.
+
+---
+
+# MKT-01 (0.1.3)
+
+Rozstrzygnięte: D-09 i D-10 (brak automatycznego dyskonta za wielkość pakietu), D-13 (handel między
+inwestorami). Nie ograniczamy strategii monopolisty (decyzja właściciela); danina bez zmian do ECO-13.
+
+| # | Decyzja |
+|---|---|
+| K-01 | Aukcja jednolitej ceny raz w tygodniu; kupna pokryte gotówką z otwarcia. |
+| K-02 | Ranking = majątek netto po wycenie fundamentalnej; płynność osobno. |
+| K-03 | Fundusz: ograniczony animator (3 poziomy, rezerwa 500 tys. $), bez nowych pieniędzy. |
+| K-04 | Próg majątkowy wyceny 30% (było 55%); tygodnie awarii poza historią zysków. |
+| K-05 | Jedno zlecenie giełdowe na spółkę na tydzień; zarząd poza limitem. |
+| K-06 | Konfiguracja `mkt01`, zapis w schemacie 4; starsze kariery na dawnych zasadach. |
+
+Otwarte: D-18 płynność w długiej karierze, D-19 podaż funduszu, D-20 dyskonto płynności w rankingu,
+D-21 trudność przejęć. Szczegóły: `MKT_01_REPORT.md`.

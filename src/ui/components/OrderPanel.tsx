@@ -1,4 +1,5 @@
 import { checkOrders } from '../../engine/orders';
+import { isTrade } from '../../engine/types';
 import { useUi } from '../context';
 import { money, orderLabel } from '../format';
 
@@ -20,7 +21,8 @@ export function OrderPanel(props: { onRemove: (index: number) => void; onEnd: ()
     <aside className="orders" data-testid="order-panel">
       <h2>Zlecenia · tydzień {game.turn}</h2>
       <ol>
-        {Array.from({ length: rules.rules.actionsPerTurn }, (_, i) => {
+        {rules.exchange && pending.length === 0 && <li className="empty">Brak zleceń na ten tydzień</li>}
+        {Array.from({ length: rules.exchange ? pending.length : rules.rules.actionsPerTurn }, (_, i) => {
           const order = pending[i];
           if (!order) return <li key={i} className="empty">Wolne działanie</li>;
           const preview = check.previews.find((p) => p.order === order);
@@ -28,7 +30,7 @@ export function OrderPanel(props: { onRemove: (index: number) => void; onEnd: ()
             <li key={i}>
               <button type="button" className="link" onClick={() => openFirm(order.firmId)}>{orderLabel(order)}</button>
               <span className="num">
-                {order.type === 'policy' || !preview ? '' : `${order.type === 'buy' ? '−' : '+'}${money(preview.amount)}`}
+                {!isTrade(order) || !preview ? '' : `${order.type === 'buy' ? '−' : '+'}${money(preview.amount)}`}
               </span>
               <button type="button" className="remove" aria-label={`Usuń zlecenie: ${orderLabel(order)}`} onClick={() => props.onRemove(i)}>×</button>
             </li>
@@ -38,7 +40,7 @@ export function OrderPanel(props: { onRemove: (index: number) => void; onEnd: ()
       <dl>
         <dt>Gotówka teraz</dt>
         <dd>{money(game.accounts.player)}</dd>
-        <dt>Po rozliczeniu zleceń</dt>
+        <dt>{rules.exchange ? 'Wolna po rezerwacjach' : 'Po rozliczeniu zleceń'}</dt>
         <dd data-testid="cash-after">{money(check.cashAfter)}</dd>
       </dl>
       {!check.ok && <ul className="errors" role="alert">{check.errors.map((e) => <li key={e}>{e}</li>)}</ul>}

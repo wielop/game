@@ -34,6 +34,13 @@ Każda decyzja ma uzasadnienie złożone z liczb, które ją wywołały; widać 
 
 Rywale nie znają `state.world`, seeda ani przyszłych zdarzeń. Architektura oceny nie została przebudowana.
 
+## Rynek kapitałowy (MKT-01)
+
+Decyzje zarządu jak dotąd; handel w `engine/capital/investor.ts`: zlecenia z limitem, odpowiedzi na oferty,
+najwyżej jedna własna oferta pakietowa tygodniowo. Opis ocen: `MARKET_DESIGN.md`. Rywale nie widzą zleceń gracza
+z bieżącego tygodnia; oferty skierowane do nich oceniają po złożeniu, z tego samego widoku otwarcia. Ograniczenie:
+oferta przyjęta w ocenie może przepaść, bo gotówkę rezerwują własne zlecenia rywala.
+
 ## Kalibracja do balansu
 
 Progi zwrotu są skalowane przez `balance.ai.returnScale / 0,2`, a horyzont wydłużany o `extraHorizon`

@@ -29,6 +29,7 @@ export type PublicView = Readonly<
     | 'news'
     | 'decisions'
     | 'wealthHistory'
+    | 'market'
   > & {
     rules: PublicRules;
     investors: InvestorId[];
@@ -62,6 +63,7 @@ export function publicView(state: GameState): PublicView {
       dividendsEnabled: scenario.dividendsEnabled,
     },
     investors: scenario.investors,
+    ...(state.market ? { market: state.market } : {}),
     ...(state.world
       ? {
           events: publicEvents(getBalance(state.balanceVersion), state.world, state.turn),

@@ -7,8 +7,31 @@ import { createGame, resolveTurn } from '../engine/turn';
 import type { Order } from '../engine/types';
 
 export const SAVE_KEY = 'capital-wars.save.v1';
-/** A career from an earlier version, put aside when a new one is started. */
+/** Careers from earlier versions, put aside when a new one is started: one slot per balance. */
 export const KEPT_KEY = 'capital-wars.save.kept';
+const KEPT_KEYS = [KEPT_KEY, ...['0.1.0', 'bal01', 'dom01'].map((version) => `${KEPT_KEY}.${version}`)];
+
+export interface KeptSave {
+  key: string;
+  data: SaveData;
+}
+
+const readKept = (): KeptSave[] =>
+  KEPT_KEYS.flatMap((key) => {
+    const data = readSave(key).data;
+    return data ? [{ key, data }] : [];
+  });
+
+/** The slot a save of an earlier version can be moved to without replacing anything. */
+export const freeSlot = (data: SaveData): string | undefined => {
+  if (data.state.market) return undefined;
+  const key = `${KEPT_KEY}.${data.state.balanceVersion}`;
+  try {
+    return localStorage.getItem(key) ? undefined : key;
+  } catch {
+    return undefined;
+  }
+};
 
 export interface SavedGame {
   data?: SaveData;
@@ -24,9 +47,15 @@ function readSave(key: string = SAVE_KEY): SavedGame {
   }
 }
 
-/** Trading and managing a firm are separate slots; a new order replaces its slot. */
-export const sameSlot = (a: Order, b: Order): boolean =>
-  a.firmId === b.firmId && (a.type === 'policy') === (b.type === 'policy');
+/** One slot per firm for trading, managing, each counterparty and each answer; a new order replaces its slot. */
+const slotOf = (o: Order): string =>
+  o.type === 'offer'
+    ? `offer:${o.firmId}:${o.counterparty}`
+    : o.type === 'reply'
+      ? `reply:${o.offerId}`
+      : `${o.type === 'policy' ? 'policy' : 'trade'}:${o.firmId}`;
+
+export const sameSlot = (a: Order, b: Order): boolean => slotOf(a) === slotOf(b);
 
 export const withOrder = (pending: Order[], order: Order): Order[] => {
   const at = pending.findIndex((o) => sameSlot(o, order));
@@ -41,7 +70,7 @@ export function useGame() {
   const resolving = useRef(0);
   /** The storage slot of the career being played. */
   const slot = useRef(SAVE_KEY);
-  const [kept, setKept] = useState<SavedGame>(() => readSave(KEPT_KEY));
+  const [kept, setKept] = useState<KeptSave[]>(readKept);
 
   useEffect(() => {
     if (!session) return;
@@ -60,9 +89,10 @@ export function useGame() {
     // A career of an older version is never overwritten: it moves to its own slot.
     try {
       const text = localStorage.getItem(SAVE_KEY);
-      if (text && !localStorage.getItem(KEPT_KEY) && !deserializeSave(text).state.world) {
-        localStorage.setItem(KEPT_KEY, text);
-        setKept(readSave(KEPT_KEY));
+      const slotFor = text ? freeSlot(deserializeSave(text)) : undefined;
+      if (text && slotFor) {
+        localStorage.setItem(slotFor, text);
+        setKept(readKept());
       }
     } catch {
       /* A damaged save cannot be kept; the start screen has already said so. */
@@ -82,7 +112,7 @@ export function useGame() {
 
   const leave = useCallback(() => {
     setSaved(readSave());
-    setKept(readSave(KEPT_KEY));
+    setKept(readKept());
     setSession(null);
   }, []);
 

@@ -1,11 +1,12 @@
 /** Measurements taken from finished headless games. */
+import { FIRMS, INVESTOR_IDS, SECTOR_IDS } from '../../tests/classic';
 import { investorAttribution, marketAttribution } from '../../src/engine/analysis';
 import { getBalance } from '../../src/engine/config/versions';
-import { FIRMS } from '../../src/engine/config/world';
+
 import { buyCost } from '../../src/engine/exchange';
 import { FULL_CONDITION } from '../../src/engine/maintenance';
 import { ranking } from '../../src/engine/scoring';
-import { INVESTOR_IDS, SECTOR_IDS, type GameState, type InvestorId } from '../../src/engine/types';
+import { type GameState, type InvestorId } from '../../src/engine/types';
 
 export const mean = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0);
 export const quantile = (v: number[], q: number) =>

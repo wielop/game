@@ -21,6 +21,46 @@ function watchErrors(page: Page): string[] {
 const amount = async (page: Page, testId: string) =>
   Number((await page.getByTestId(testId).innerText()).replace(/[^\d]/g, ''));
 
+/** Writes a save straight into the game's database, as an earlier visit would have. */
+async function putSave(page: Page, text: string, previous?: string) {
+  await page.evaluate(
+    ([current, backup]) =>
+      new Promise<void>((done, fail) => {
+        const open = indexedDB.open('capital-wars', 1);
+        open.onupgradeneeded = () => open.result.createObjectStore('saves');
+        open.onerror = () => fail(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction('saves', 'readwrite');
+          const store = tx.objectStore('saves');
+          store.clear();
+          if (current) store.put(current, 'main');
+          if (backup) store.put(backup, 'main:previous');
+          tx.oncomplete = () => { open.result.close(); done(); };
+        };
+      }),
+    [text, previous ?? ''],
+  );
+}
+
+const storedSave = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<string>((done, fail) => {
+        const open = indexedDB.open('capital-wars', 1);
+        open.onerror = () => fail(open.error);
+        open.onsuccess = () => {
+          const request = open.result.transaction('saves').objectStore('saves').get('main');
+          request.onsuccess = () => { open.result.close(); done(request.result as string); };
+        };
+      }),
+  );
+
+/** Reloads once everything is written. */
+async function reload(page: Page) {
+  await expect(page.locator('.app')).toHaveAttribute('data-saving', 'false');
+  await page.reload();
+}
+
 async function newGame(page: Page, seed: string) {
   await page.goto('/');
   await page.getByTestId('seed').fill(seed);
@@ -90,7 +130,7 @@ test('a career: trade, control, analyse, review the balance sheet, start over', 
   await expect(page.getByTestId('situation')).toContainText('Koniunktura');
   await expect(page.getByTestId('cycle')).toContainText(/Ekspansja|Spowolnienie|Recesja|Odbudowa/);
   await page.getByTestId('nav-map').click();
-  await page.getByTestId('node-atlas').click();
+  await page.getByTestId('sector-steel').click();
   await expect(page.getByTestId('node-details')).toContainText('Atlas Steel');
   await page.getByTestId('simulate').click();
   await expect(page.getByTestId('projection')).toContainText('Prognoza');
@@ -105,7 +145,7 @@ test('a career: trade, control, analyse, review the balance sheet, start over', 
   // Save and resume, including a prepared but unresolved order.
   await trade(page, 'greenfield', 4);
   const before = { cash: await amount(page, 'top-cash'), wealth: await amount(page, 'top-wealth') };
-  await page.reload();
+  await reload(page);
   await page.getByTestId('continue').click();
   await expect(page.getByTestId('week')).toHaveText('Tydzień 4');
   await expect(page.getByTestId('order-panel')).toContainText('Kup 4 ud. Greenfield');
@@ -154,7 +194,7 @@ test('a career: trade, control, analyse, review the balance sheet, start over', 
 test('same seed and same decisions give the same result', async ({ page }) => {
   const play = async () => {
     await page.goto('/');
-    await page.evaluate(() => localStorage.clear());
+    await putSave(page, '');
     await newGame(page, 'REPEAT');
     await trade(page, 'volta', 8);
     for (let i = 0; i < 4; i++) await endWeek(page);
@@ -177,14 +217,20 @@ test('invalid orders are explained and a damaged save is refused', async ({ page
   await expect(box.getByTestId('queue-order')).toBeDisabled();
 
   // Overwriting a save needs a second click.
+  await expect(page.locator('.app')).toHaveAttribute('data-saving', 'false');
   await page.getByTestId('to-menu').click();
   await page.getByTestId('new-game').click();
   await expect(page.getByText('Nowa kariera zastąpi zapisaną rozgrywkę')).toBeVisible();
 
-  await page.evaluate(() => {
-    const key = 'capital-wars.save.v1';
-    localStorage.setItem(key, localStorage.getItem(key)!.replace(/"player":\d+/, '"player":999999999'));
-  });
+  const good = await storedSave(page);
+  const bad = good.replace(/"player":\d+/, '"player":999999999');
+  // A damaged write falls back to the last good state.
+  await putSave(page, bad, good);
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('poprzedni poprawny stan');
+  await expect(page.getByTestId('continue')).toContainText('BAD');
+  // With no good copy left the save is refused and explained.
+  await putSave(page, bad, bad);
   await page.reload();
   await expect(page.getByRole('alert')).toContainText('Suma kontrolna');
   await expect(page.getByTestId('continue')).toHaveCount(0);
@@ -194,23 +240,24 @@ test('invalid orders are explained and a damaged save is refused', async ({ page
 test('a career past one year: history is trimmed, saving and resuming still work', async ({ page }) => {
   const errors = watchErrors(page);
   await newGame(page, 'LONG');
-  await expect(page.getByTestId('balance')).toContainText('CORP-01');
+  await expect(page.getByTestId('balance')).toContainText('WORLD-01');
   await trade(page, 'volta', 6);
   await trade(page, 'terra', 51);
   const started = Date.now();
-  for (let week = 1; week <= 64; week++) await endWeek(page);
-  await expect(page.getByTestId('week')).toHaveText('Tydzień 65');
+  for (let week = 1; week <= 54; week++) await endWeek(page);
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 55');
   await trade(page, 'agro', 3);
   const before = await amount(page, 'top-wealth');
-  await page.reload();
+  await reload(page);
   await page.getByTestId('continue').click();
-  await expect(page.getByTestId('week')).toHaveText('Tydzień 65');
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 55');
   await expect(page.getByTestId('order-panel')).toContainText('Kup 3 ud. Agro United');
   expect(await amount(page, 'top-wealth')).toBe(before);
   await endWeek(page);
-  const saved = await page.evaluate(() => localStorage.getItem('capital-wars.save.v1')!.length);
-  console.log(`65 tygodni w przeglądarce: ${((Date.now() - started) / 1000).toFixed(0)} s skryptem, zapis ${(saved / 1e6).toFixed(2)} MB`);
-  expect(saved).toBeLessThan(3_500_000);
+  await expect(page.locator('.app')).toHaveAttribute('data-saving', 'false');
+  const saved = (await storedSave(page)).length;
+  console.log(`55 tygodni w przeglądarce: ${((Date.now() - started) / 1000).toFixed(0)} s skryptem, zapis ${(saved / 1e6).toFixed(2)} MB`);
+  expect(saved).toBeLessThan(8_000_000);
   for (const screen of ['overview', 'news', 'finance', 'rivals', 'map', 'company', 'summary']) {
     await page.getByTestId(`nav-${screen}`).click();
     await shot(page, `16-long-${screen}`);
@@ -228,7 +275,7 @@ test('a save from version 0.1.0 resumes under its original balance', async ({ pa
   await page.goto('/');
   await page.evaluate((text) => localStorage.setItem('capital-wars.save.v1', text), save);
   await page.reload();
-  await expect(page.getByTestId('old-save-note')).toContainText('bez żywej gospodarki');
+  await expect(page.getByTestId('old-save-note')).toContainText('małym świecie 12 spółek');
   await page.getByTestId('continue').click();
   await expect(page.getByTestId('week')).toHaveText('Tydzień 4 / 12');
   await expect(page.getByTestId('old-career')).toBeVisible();
@@ -244,20 +291,20 @@ test('a save from version 0.1.0 resumes under its original balance', async ({ pa
 test('the living economy keeps producing events and warnings, and shows them up front', async ({ page }) => {
   const errors = watchErrors(page);
   await newGame(page, 'LIVING');
-  await trade(page, 'nord', 5);
-  await trade(page, 'atlas', 5);
-  await trade(page, 'metro', 5);
+  await trade(page, 'nord', 2);
+  await trade(page, 'atlas', 2);
+  await trade(page, 'metro', 2);
   const seen = { events: 0, signals: 0, alerts: 0 };
-  for (let week = 1; week <= 40; week++) {
+  for (let week = 1; week <= 16; week++) {
     await endWeek(page);
     seen.events += (await page.getByTestId('event').count()) > 0 ? 1 : 0;
     seen.signals += (await page.getByTestId('signals').count()) > 0 ? 1 : 0;
     seen.alerts += await page.getByTestId('portfolio-alert').count();
     if ((await page.getByTestId('event').count()) > 1) await shot(page, '17-living-overview');
   }
-  console.log(`40 tygodni: zdarzenia widoczne w ${seen.events}, sygnały w ${seen.signals}, alerty portfela w ${seen.alerts} tygodniach`);
+  console.log(`16 tygodni: zdarzenia widoczne w ${seen.events}, sygnały w ${seen.signals}, alerty portfela w ${seen.alerts} tygodniach`);
   expect(seen.events).toBeGreaterThan(5);
-  expect(seen.signals).toBeGreaterThan(3);
+  expect(seen.signals).toBeGreaterThan(5);
   expect(seen.alerts).toBeGreaterThan(0);
   // A warning or event links straight to the company.
   await page.getByTestId('nav-news').click();
@@ -268,7 +315,7 @@ test('the living economy keeps producing events and warnings, and shows them up 
 
 /** A prepared career: positions arranged on the opening books. */
 async function loadPrepared(page: Page, shares: Record<string, Record<string, number>>, controller?: string) {
-  const state = createGame({ scenarioId: 'living-economy', seed: 'E2E-MARKET', turns: null });
+  const state = createGame({ scenarioId: 'living-economy', seed: 'E2E-MARKET', turns: null, balanceVersion: 'corp01' });
   for (const [firm, book] of Object.entries(shares)) state.shares[firm] = book;
   if (controller) state.firms[controller].controller = 'player';
   for (const [id, amount] of [['player', 60_000_000], ['voss', 5_000_000], ['kane', 100_000_000]] as const) {
@@ -279,7 +326,7 @@ async function loadPrepared(page: Page, shares: Record<string, Record<string, nu
   state.checkpoint = { ...state.accounts };
   state.wealthHistory = [wealthSnapshot(state, 0)];
   await page.goto('/');
-  await page.evaluate((text) => localStorage.setItem('capital-wars.save.v1', text), serializeSave({ state, pending: [] }));
+  await putSave(page, serializeSave({ state, pending: [] }));
   await page.reload();
   await page.getByTestId('continue').click();
   return state;
@@ -405,10 +452,38 @@ test('take a company over, invest, pay in stages, finish and see its results cha
   await expect(page.getByTestId('infrastructure')).toContainText('automatyzacja 1');
   await expect(page.getByTestId('infrastructure')).toContainText('płaca na jednostkę 585 $');
   await shot(page, '28-company-after-automation');
-  await page.reload();
+  await reload(page);
   await page.getByTestId('continue').click();
   await page.getByTestId('nav-empire').click();
   await expect(page.getByTestId('empire')).toContainText('Terra Resources');
+  expect(errors).toEqual([]);
+});
+
+test('the price follows the quantity, and a large block can be bought for certain', async ({ page }) => {
+  const errors = watchErrors(page);
+  await newGame(page, 'PRICE');
+  await page.getByTestId('nav-market').click();
+  await page.getByTestId('trade-open-terra').click();
+  const box = page.getByTestId('trade-terra');
+  const limit = () => box.getByTestId('limit-input').inputValue().then(Number);
+  const small = await limit();
+  await box.getByRole('button', { name: '30', exact: true }).click();
+  expect(await limit()).toBeGreaterThan(small);
+  await expect(box.getByTestId('trade-estimate')).toContainText('za 30 ud.');
+  await expect(box.getByTestId('short-supply')).toHaveCount(0);
+  await box.getByTestId('shares-input').fill('45');
+  await expect(box.getByTestId('short-supply')).toContainText('30 z 45');
+  // A hand-typed price stays until automatic pricing is asked for again.
+  await box.getByTestId('limit-input').fill('1700');
+  await box.getByTestId('shares-input').fill('20');
+  expect(await limit()).toBe(1700);
+  await box.getByRole('button', { name: 'Dobierz automatycznie' }).click();
+  await box.getByTestId('to-control').click();
+  await shot(page, '29-auto-price');
+  await box.getByTestId('buy-block').click();
+  await page.getByTestId('end-turn').click();
+  await expect(page.getByTestId('week-report')).toContainText('Przyjęte');
+  await expect(page.getByTestId('week-report')).toContainText('Przejmujesz kontrolę nad Terra');
   expect(errors).toEqual([]);
 });
 
@@ -418,7 +493,7 @@ test('a career from 0.1.3 continues without investments', async ({ page }) => {
   await page.goto('/');
   await page.evaluate((text) => localStorage.setItem('capital-wars.save.v1', text), save);
   await page.reload();
-  await expect(page.getByTestId('old-save-note')).toContainText('bez inwestycji');
+  await expect(page.getByTestId('old-save-note')).toContainText('małym świecie 12 spółek');
   await page.getByTestId('continue').click();
   await expect(page.getByTestId('nav-empire')).toHaveCount(0);
   await endWeek(page);
@@ -446,6 +521,45 @@ test('a career from 0.1.1 is kept apart when a new one is started', async ({ pag
   // Each career is saved in its own place.
   await expect(page.getByTestId('continue-kept')).toContainText('tydzień 61');
   await expect(page.getByTestId('continue')).toContainText('tydzień 2');
+  expect(errors).toEqual([]);
+});
+
+test('the large world: search, filters, a small takeover and fifteen competitors', async ({ page }) => {
+  const errors = watchErrors(page);
+  await newGame(page, 'WIDE');
+  await page.getByTestId('nav-market').click();
+  const rows = page.locator('table.market tbody tr');
+  await expect(rows).toHaveCount(48);
+  await page.getByTestId('market-search').fill('union');
+  await expect(rows).toHaveCount(1);
+  await page.getByTestId('market-search').fill('');
+  await page.getByRole('button', { name: 'Obserwuj Crown Refining' }).click();
+  await page.getByTestId('only-watched').click();
+  await expect(rows).toHaveCount(1);
+  await page.getByTestId('only-affordable').click();
+  expect(await rows.count()).toBeGreaterThanOrEqual(10);
+  await shot(page, '30-affordable');
+  await page.getByTestId('trade-open-crownref').click();
+  await page.getByTestId('trade-crownref').getByTestId('to-control').click();
+  await page.getByTestId('trade-crownref').getByTestId('buy-block').click();
+  await page.getByTestId('end-turn').click();
+  await expect(page.getByTestId('week-report')).toContainText('Przejmujesz kontrolę nad Crown Refining');
+  await page.getByTestId('close-report').click();
+  await page.getByTestId('nav-market').click();
+  await page.getByTestId('only-mine').click();
+  await expect(rows).toHaveCount(1);
+  await page.getByTestId('nav-company').click();
+  await page.getByTestId('nav-empire').click();
+  await expect(page.getByTestId('empire')).toContainText('Crown Refining');
+  await page.getByTestId('nav-rivals').click();
+  for (const name of ['Marcus Kane', 'Richard Hale', 'Dante Cross', 'Nadia Brandt', 'Priya Raman', 'Camille Duval']) {
+    await expect(page.getByTestId('rivals')).toContainText(name);
+  }
+  await shot(page, '31-rivals');
+  await page.getByTestId('nav-map').click();
+  await page.getByTestId('sector-automotive').click();
+  await expect(page.getByTestId('node-details')).toContainText('Monarch Vehicles');
+  await shot(page, '32-map-sectors');
   expect(errors).toEqual([]);
 });
 

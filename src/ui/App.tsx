@@ -1,7 +1,8 @@
 import { useState } from 'react';
+import { worldOf } from '../engine/config/world';
 import { getBalance } from '../engine/config/versions';
 import { investorWealth, ranking, scoreOf } from '../engine/scoring';
-import { INVESTOR_IDS, SECTOR_IDS } from '../engine/types';
+
 import { Delta, Stat } from './components/common';
 import { OrderPanel } from './components/OrderPanel';
 import { WeekReport } from './components/WeekReport';
@@ -46,21 +47,22 @@ const HELP: Record<ScreenId, string> = {
 export function App() {
   const api = useGame();
   const [screen, setScreen] = useState<ScreenId>('overview');
-  const [selectedFirm, setSelectedFirm] = useState('nord');
+  const [selectedFirm, setSelectedFirm] = useState('');
   const [report, setReport] = useState(false);
   const [help, setHelp] = useState(false);
 
   if (!api.session) {
+    if (api.busy) return <main className="start"><p className="busy-card" role="status">{api.busy}</p></main>;
     return (
       <StartScreen
         api={{
           ...api,
           start: (seed) => { setScreen('overview'); setReport(false); api.start(seed); },
-          resume: (key) => {
+          resume: async (key) => {
             const data = api.kept.find((k) => k.key === key)?.data ?? api.saved.data;
             setScreen(data?.state.status === 'finished' ? 'summary' : 'overview');
             setReport(false);
-            api.resume(key);
+            await api.resume(key);
           },
         }}
       />
@@ -69,15 +71,17 @@ export function App() {
 
   const { state: game, pending } = api.session;
   const rules = getBalance(game.balanceVersion);
+  const world = worldOf(rules);
   const wealth = investorWealth(game, 'player');
-  const place = ranking(game.wealthHistory.at(-1)!, [...INVESTOR_IDS]).find((r) => r.investorId === 'player')!.place;
+  const place = ranking(game.wealthHistory.at(-1)!, [...world.investorIds]).find((r) => r.investorId === 'player')!.place;
   const open = (id: ScreenId) => { setScreen(id); window.scrollTo(0, 0); };
   const openFirm = (id: string) => { setSelectedFirm(id); open('company'); };
   const shown = screen;
+  const selected = world.firmIds.includes(selectedFirm) ? selectedFirm : world.firmIds[0];
 
   return (
-    <UiContext.Provider value={{ game, rules, pending, queue: api.queue, open, openFirm, selectedFirm }}>
-      <div className="app" inert={report}>
+    <UiContext.Provider value={{ game, rules, world, pending, queue: api.queue, open, openFirm, selectedFirm: selected }}>
+      <div className="app" inert={report || api.busy !== null} data-saving={api.saving}>
         <header className="top">
           <div className="brand">
             <button type="button" onClick={api.leave} title="Zapisz i wróć do menu">Capital Wars</button>
@@ -98,13 +102,13 @@ export function App() {
               </>
             )}
             <Stat label="Płynność" value={percent(wealth.cash / Math.max(1, scoreOf(wealth)))} hint="Udział gotówki w majątku" />
-            <Stat label="Ranking" value={`${place} / ${INVESTOR_IDS.length}`} />
+            <Stat label="Ranking" value={`${place} / ${world.investorIds.length}`} />
             {!rules.exchange && <Stat label="Działania" value={game.status === 'finished' ? '—' : `${rules.rules.actionsPerTurn - pending.length} / ${rules.rules.actionsPerTurn}`} hint="Pozostałe w tym tygodniu" />}
           </div>
           <button type="button" className="help-toggle" aria-expanded={help} aria-label="Pomoc do ekranu" onClick={() => setHelp(!help)}>?</button>
         </header>
         <div className="ticker" aria-label="Ceny towarów">
-          {SECTOR_IDS.map((s) => (
+          {world.sectorIds.map((s) => (
             <span key={s}>
               <i style={{ background: SECTOR_COLORS[s] }} />
               {sectorName(s)} <b>{money(game.prices[s])}</b>
@@ -136,10 +140,15 @@ export function App() {
             {shown === 'summary' && <GameSummary onNewGame={(seed) => { api.start(seed); open('overview'); }} />}
           </main>
           {shown !== 'summary' && (
-            <OrderPanel onRemove={api.unqueue} error={api.engineError} onEnd={() => { if (api.endTurn()) setReport(true); }} />
+            <OrderPanel onRemove={api.unqueue} error={api.engineError} onEnd={() => api.endTurn(() => setReport(true))} />
           )}
         </div>
       </div>
+      {api.busy && (
+        <div className="overlay busy" role="status" data-testid="busy">
+          <p className="busy-card">{api.busy}</p>
+        </div>
+      )}
       {report && (
         <WeekReport onClose={() => { setReport(false); open(game.status === 'finished' ? 'summary' : 'overview'); }} />
       )}

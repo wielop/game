@@ -1,9 +1,9 @@
 /** M0 gate: physical economy of the reference scenario versus stress_test.py. */
+import { SECTOR_IDS } from '../tests/classic';
 import { readFileSync } from 'node:fs';
 import { toUnits } from '../src/engine/resources';
 import { totalMoney } from '../src/engine/ledger';
 import { runScenario } from '../src/engine/turn';
-import { SECTOR_IDS } from '../src/engine/types';
 
 const csv = readFileSync(new URL('../tests/fixtures/reference_stress_test.csv', import.meta.url), 'utf8')
   .trim()

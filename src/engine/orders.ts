@@ -4,10 +4,9 @@
  */
 import { getBalance } from './config/versions';
 import { openProject, PROJECT_TYPES, quoteProject } from './corp/projects';
-import { FIRMS, firmConfig } from './config/world';
+import { firmConfig, worldOf } from './config/world';
 import { buyCost, sellProceeds } from './exchange';
 import {
-  INVESTOR_IDS,
   type MarketState,
   MAINTENANCE_LEVELS,
   OUTPUT_LIMITS,
@@ -155,7 +154,7 @@ function checkMarketOrders(context: OrderContext, investorId: InvestorId, orders
   };
 
   for (const order of orders) {
-    const name = FIRMS.find((f) => f.id === order.firmId)?.name;
+    const name = worldOf(balance).firms.find((f) => f.id === order.firmId)?.name;
     if (!name) {
       errors.push('Nieznana spółka.');
       continue;
@@ -183,7 +182,7 @@ function checkMarketOrders(context: OrderContext, investorId: InvestorId, orders
       if (order.counterparty === investorId) errors.push(`${name}: nie można handlować z samym sobą.`);
       else if (
         !(order.counterparty === 'marketFund' && balance.corp) &&
-        !(INVESTOR_IDS as readonly string[]).includes(order.counterparty)
+        !(worldOf(balance).investorIds as readonly string[]).includes(order.counterparty)
       ) {
         errors.push(`${name}: nieznany kontrahent.`);
       }
@@ -230,7 +229,7 @@ export function checkOrders(context: OrderContext, investorId: InvestorId, order
   }
   const seen = new Set<string>();
   for (const order of orders) {
-    const name = FIRMS.find((f) => f.id === order.firmId)?.name;
+    const name = worldOf(balance).firms.find((f) => f.id === order.firmId)?.name;
     if (!name) {
       errors.push('Nieznana spółka.');
       continue;

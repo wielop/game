@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react';
-import { FIRMS } from '../../engine/config/world';
+
 import { holding } from '../../engine/exchange';
-import { SECTOR_IDS, type SectorId } from '../../engine/types';
+import { type SectorId } from '../../engine/types';
 import { Sparkline } from '../components/Charts';
 import { Delta, FirmLink, Panel, SectorTag } from '../components/common';
 import { TradeBox } from '../components/TradeBox';
@@ -11,13 +11,13 @@ import { money, percent, SECTOR_COLORS, sectorName } from '../format';
 type SortKey = 'sector' | 'price' | 'change' | 'yield' | 'dividend' | 'free' | 'mine';
 
 export function Market() {
-  const { game, rules, pending } = useUi();
+  const { game, rules, pending, world } = useUi();
   const [filter, setFilter] = useState<SectorId | 'all'>('all');
   const [sort, setSort] = useState<{ key: SortKey; down: boolean }>({ key: 'sector', down: false });
   const [trading, setTrading] = useState<string | null>(null);
   const quotes = game.valuationHistory[game.valuationHistory.length - 1];
 
-  const rows = FIRMS
+  const rows = world.firms
     .map((firm, index) => {
       const price = quotes[firm.id].price;
       const previous = game.valuationHistory.at(-2)?.[firm.id].price ?? price;
@@ -56,7 +56,7 @@ export function Market() {
       <Panel title="Rynek udziałów" testId="market">
         <div className="chips" role="group" aria-label="Filtr sektorów">
           <button type="button" className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>Wszystkie</button>
-          {SECTOR_IDS.map((s) => (
+          {world.sectorIds.map((s) => (
             <button type="button" key={s} className={filter === s ? 'on' : ''} onClick={() => setFilter(s)}>
               <i style={{ background: SECTOR_COLORS[s] }} />{sectorName(s)}
             </button>

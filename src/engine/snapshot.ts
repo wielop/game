@@ -1,11 +1,11 @@
 /** Builds the input of the physical solver from game-like data. */
 import type { Balance } from './config/balance';
+import { worldOf } from './config/world';
 import { profile } from './corp/profile';
 import type { FinalDemand } from './demand';
 import type { MarketSnapshot } from './production';
 import { toQty, valueOf } from './resources';
 import {
-  SECTOR_IDS,
   type AccountId,
   type BySector,
   type Cents,
@@ -39,7 +39,7 @@ export function buildSnapshot(input: {
     firms: input.firms.map((firm) => {
       const stock: Partial<BySector<Qty>> = {};
       let storageDue = 0;
-      for (const s of SECTOR_IDS) {
+      for (const s of worldOf(balance).sectorIds) {
         const held = firm.inventory[s];
         if (!held || !input.storageEnabled) continue;
         stock[s] = held.qty;

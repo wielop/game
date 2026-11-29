@@ -2,20 +2,20 @@ import { useState } from 'react';
 import { INVESTOR_NAMES } from '../../engine/intelligence';
 import { ranking, scoreOf } from '../../engine/scoring';
 import { competitorImpact, positionResults, tradeReviews } from '../../engine/summary';
-import { INVESTOR_IDS } from '../../engine/types';
+
 import { LineChart } from '../components/Charts';
-import { Delta, FirmLink, Panel } from '../components/common';
+import { Delta, FirmLink, Panel, raceIds } from '../components/common';
 import { WealthSources } from '../components/WealthSources';
 import { useUi } from '../context';
 import { compact, INVESTOR_COLORS, investorName, money, orderLabel, signedMoney } from '../format';
 import { randomSeed } from './StartScreen';
 
 export function GameSummary({ onNewGame }: { onNewGame: (seed: string) => void }) {
-  const { game, rules } = useUi();
+  const { game, rules, world } = useUi();
   const [seed, setSeed] = useState(randomSeed);
   const [confirmNew, setConfirmNew] = useState(false);
   const running = game.status === 'playing';
-  const table = ranking(game.wealthHistory.at(-1)!, [...INVESTOR_IDS]);
+  const table = ranking(game.wealthHistory.at(-1)!, [...world.investorIds]);
   const me = table.find((r) => r.investorId === 'player')!;
   const positions = positionResults(game, 'player');
   const best = positions.filter((p) => p.profit > 0).slice(0, 3);
@@ -30,7 +30,7 @@ export function GameSummary({ onNewGame }: { onNewGame: (seed: string) => void }
     <div className="screen" data-testid="summary">
       <section className="result">
         <p className="eyebrow">{running ? `Bilans po ${game.turn - 1} tygodniach` : 'Koniec rozgrywki'} · seed {game.seed}</p>
-        <h1>{me.place === 1 ? (running ? 'Prowadzisz' : 'Zwycięstwo') : `Miejsce ${me.place} z ${INVESTOR_IDS.length}`}</h1>
+        <h1>{me.place === 1 ? (running ? 'Prowadzisz' : 'Zwycięstwo') : `Miejsce ${me.place} z ${world.investorIds.length}`}</h1>
         <p>
           {game.market ? 'Twój majątek netto (szacunek)' : 'Twój majątek realizowalny'}: <strong data-testid="final-wealth">{money(scoreOf(me))}</strong>{' '}
           <Delta value={scoreOf(me) / rules.accounts.investor - 1} />
@@ -67,7 +67,7 @@ export function GameSummary({ onNewGame }: { onNewGame: (seed: string) => void }
       <WealthSources />
       <Panel title="Przebieg wyścigu">
         <LineChart title="Majątek realizowalny" labels={game.wealthHistory.map((w) => (w.week === 0 ? 'start' : `t${w.week}`))} format={compact}
-          series={INVESTOR_IDS.map((id) => ({ id, name: investorName(id), color: INVESTOR_COLORS[id], values: game.wealthHistory.map((w) => scoreOf(w.values[id])) }))} />
+          series={raceIds(table).map((id) => ({ id, name: investorName(id), color: INVESTOR_COLORS[id], values: game.wealthHistory.map((w) => scoreOf(w.values[id])) }))} />
       </Panel>
       <Panel title={game.historyWeeks ? 'Najważniejsze decyzje z ostatniego roku' : 'Najważniejsze decyzje'}>
         {reviews.length === 0 ? <p className="muted">Nie zawarto żadnej transakcji. Gotówka nie zarabia — następnym razem zaryzykuj.</p> : (

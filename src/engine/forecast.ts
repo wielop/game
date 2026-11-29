@@ -3,8 +3,9 @@
  * analysis tool. It runs the real economic rules forward under an ASSUMED
  * capacity shock, without demand noise and without anyone's future orders.
  */
+import { worldOf } from './config/world';
 import { getBalance } from './config/versions';
-import { FIRMS } from './config/world';
+
 import { firmResult } from './companies';
 import { finalDemand } from './demand';
 import { observedConditions } from './domino/outlook';
@@ -16,7 +17,6 @@ import { solveProduction, workingCapital, type SectorFlow } from './production';
 import { toQty } from './resources';
 import { buildSnapshot } from './snapshot';
 import {
-  SECTOR_IDS,
   type BySector,
   type Cents,
   type FirmId,
@@ -75,18 +75,41 @@ export interface ForecastOptions {
   demandScale?: number;
 }
 
-function scaled(factors: Partial<Record<string, number>>, scale = 1): Partial<Record<string, number>> {
+function scaled(
+  factors: Partial<Record<string, number>>,
+  sectors: string[],
+  scale = 1,
+): Partial<Record<string, number>> {
   if (scale === 1) return factors;
   const result = { ...factors };
   for (const buyer of ['households', 'external']) {
-    for (const sector of SECTOR_IDS) result[`${buyer}:${sector}`] = (result[`${buyer}:${sector}`] ?? 1) * scale;
+    for (const sector of sectors) result[`${buyer}:${sector}`] = (result[`${buyer}:${sector}`] ?? 1) * scale;
   }
   return result;
 }
 
+/**
+ * One view and one set of assumptions give one result, however many investors
+ * ask: results are kept for as long as the view lives. Callers must not modify
+ * what they receive. The key holds only what changes the projection.
+ */
+const shared = new WeakMap<PublicView, Map<string, Forecast>>();
+
+const physical = (shocks: ShockAssumption[] = []) =>
+  shocks.map((s) => [s.firmId, s.firms, s.capacityLoss, s.demand, s.wageFactor, s.startIn, s.duration]);
+
 export function forecast(view: PublicView, options: ForecastOptions): Forecast {
+  const key = JSON.stringify([options.horizon, physical(options.shocks), options.policies, options.conditions, options.demandScale]);
+  let known = shared.get(view);
+  if (!known) shared.set(view, (known = new Map()));
+  let result = known.get(key);
+  if (!result) known.set(key, (result = project(view, options)));
+  return result;
+}
+
+function project(view: PublicView, options: ForecastOptions): Forecast {
   const balance = getBalance(view.balanceVersion);
-  const firms: FirmState[] = FIRMS.map(({ id }) => {
+  const firms: FirmState[] = worldOf(balance).firms.map(({ id }) => {
     const firm = view.firms[id];
     return {
       ...firm,
@@ -111,7 +134,7 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
   const concerns = (shock: ShockAssumption, id: FirmId) => shock.firmId === id || shock.firms?.includes(id) === true;
   const last = view.sectorReports[view.sectorReports.length - 1];
   let expected: Partial<BySector<Qty>> | undefined = last
-    ? (Object.fromEntries(SECTOR_IDS.map((s) => [s, last[s].desired])) as BySector<Qty>)
+    ? (Object.fromEntries(worldOf(balance).sectorIds.map((s) => [s, last[s].desired])) as BySector<Qty>)
     : undefined;
 
   for (let week = 0; week < options.horizon; week++) {
@@ -149,7 +172,7 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
           prices,
           { elasticityEnabled: view.rules.elasticityEnabled, demandNoise: 0 },
           undefined,
-          scaled(demandFactors, options.demandScale),
+          scaled(demandFactors, worldOf(balance).sectorIds, options.demandScale),
         ),
         wageFactor,
         storageEnabled: view.rules.storageEnabled,
@@ -218,7 +241,7 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
     }
     const next = {} as BySector<Cents>;
     const report = {} as Forecast['sectors'][number];
-    for (const s of SECTOR_IDS) {
+    for (const s of worldOf(balance).sectorIds) {
       const flow = solution.sectors[s];
       const relieved = flow.imported
         ? { desired: flow.desired, delivered: flow.delivered + flow.imported, offered: flow.offered + flow.imported }
@@ -228,7 +251,7 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
     }
     sectors.push(report);
     prices = next;
-    expected = Object.fromEntries(SECTOR_IDS.map((s) => [s, solution.sectors[s].desired])) as BySector<Qty>;
+    expected = Object.fromEntries(worldOf(balance).sectorIds.map((s) => [s, solution.sectors[s].desired])) as BySector<Qty>;
   }
 
   const current = view.valuationHistory[view.valuationHistory.length - 1];

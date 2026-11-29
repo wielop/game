@@ -2,7 +2,7 @@
  * DOM-01: parameters of the living economy. Events change capacity, labour cost
  * and end demand only; prices and valuations follow from the economy itself.
  */
-import type { CyclePhase, SectorId, ShockType } from '../types';
+import type { CyclePhase, SectorId } from '../types';
 
 export type DemandKey = `households:${SectorId}` | `external:${SectorId}`;
 
@@ -76,6 +76,10 @@ export interface CycleRule {
   /** Weekly random walk of the demand index. */
   jitter: number;
   minWeeks: Record<CyclePhase, number>;
+  /** Demand moved by the cycle; absent = the classic five. */
+  keys?: string[];
+  /** How strongly each of them follows the cycle (1 = fully). */
+  sensitivity?: Record<string, number>;
   /** Weekly chance to leave a phase once its minimum length has passed. */
   leave: Record<CyclePhase, number>;
   next: Record<CyclePhase, Partial<Record<CyclePhase, number>>>;
@@ -102,7 +106,7 @@ export interface DynamicsConfig {
   demandBounds: [number, number];
   signalWindow: number;
   levels: SignalLevel[];
-  shocks: Record<Exclude<ShockType, 'failure'>, ShockRule>;
+  shocks: Record<string, ShockRule>;
   failure: FailureRule;
   cycle: CycleRule;
 }

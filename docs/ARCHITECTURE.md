@@ -35,9 +35,16 @@ tests/        unit, integration, e2e, fixtures
 ## Wersje balansu
 
 Silnik nie ma globalnych parametrów: funkcje dostają `Balance`, a stan gry pamięta `balanceVersion`.
-Laboratorium rejestruje własne konfiguracje w locie. Aktualny schemat zapisu to 5 (`state.market` i `FirmState.corp` tylko w nowszych karierach). Zapisy z 0.1.0 i 0.1.1 są
+Laboratorium rejestruje własne konfiguracje w locie. Aktualny schemat zapisu to 6 (`state.market`, `FirmState.corp`, `state.households` i trend popytu tylko w nowszych karierach). Zapisy z 0.1.0 i 0.1.1 są
 migrowane i grają dalej na swoich konfiguracjach, bez `state.world`; testy dowodzą, że przebieg jest identyczny
 co do centa. Nieopublikowane stany pośrednie 0.1.2 nie są wspierane.
+
+Świat (spółki, sektory, inwestorzy) opisuje `config/world.ts` + `world48.ts`; patrz `WORLD_DESIGN.md`.
+
+## Zapisy w przeglądarce
+
+`ui/storage.ts`: IndexedDB `capital-wars/saves`; każdy zapis w tej samej transakcji zachowuje poprzedni dobry stan
+(`slot:previous`), zapisy idą po kolei. Zapisy z `localStorage` (0.1.0–0.1.4) są kopiowane raz i pozostają na miejscu.
 
 ## Silnik i informacja
 
@@ -59,8 +66,8 @@ modyfikowany. UI trzyma `{ state, pending }`, waliduje zlecenia tą samą funkcj
 
 ## Granice i długi techniczne
 
-- Kariera ma stały rozmiar: 52 tygodnie szczegółów, ok. 1,6 MB zapisu i 35–50 ms na turę przez co najmniej
-  1560 tygodni. `resolveTurn` nadal klonuje stan przez JSON.
-- Co jest poza oknem historii, przepada (poza saldami i wynikami życiowymi). Archiwum wymagałoby IndexedDB.
+- Okna historii: 52 tygodnie raportów, w dużym świecie 6 tygodni księgi i 26 tygodni decyzji. Zapis ok. 4,5 MB,
+  tura ok. 0,2 s (`PERFORMANCE_REPORT.md`). `resolveTurn` nadal klonuje stan przez JSON.
+- Co jest poza oknem historii, przepada (poza saldami i wynikami życiowymi).
 - Teksty wiadomości i uzasadnień powstają w silniku po polsku; przed lokalizacją trzeba je zamienić na klucze z parametrami.
 - M2 doda `credit`, `contracts`, `bankruptcy`; zaległości (`arrears`) są zalążkiem zobowiązań.

@@ -9,12 +9,11 @@
 export type Cents = number;
 export type Qty = number;
 
-export const SECTOR_IDS = ['energy', 'ore', 'logistics', 'steel', 'food', 'construction'] as const;
-export type SectorId = (typeof SECTOR_IDS)[number];
+/** Sectors and investors are defined by the world of the game (config/world.ts). */
+export type SectorId = string;
 export type BySector<T> = Record<SectorId, T>;
 
-export const INVESTOR_IDS = ['player', 'kane', 'voss', 'crowe'] as const;
-export type InvestorId = (typeof INVESTOR_IDS)[number];
+export type InvestorId = string;
 
 export type FirmId = string;
 export type AccountId = string;
@@ -278,20 +277,8 @@ export interface NewsItem {
   cycle?: CyclePhase;
 }
 
-export type ShockType =
-  | 'failure'
-  | 'energy-constraint'
-  | 'mine-problem'
-  | 'logistics-disruption'
-  | 'bad-harvest'
-  | 'good-harvest'
-  | 'construction-boom'
-  | 'construction-bust'
-  | 'steel-export-boom'
-  | 'steel-export-bust'
-  | 'consumption-boom'
-  | 'consumption-slump'
-  | 'systemic-crisis';
+/** 'failure' or a key of the balance's event catalogue. */
+export type ShockType = string;
 
 export type CyclePhase = 'expansion' | 'slowdown' | 'recession' | 'recovery';
 
@@ -367,6 +354,8 @@ export interface WorldState {
   lastEnd: Record<string, number>;
   quietUntil: number;
   lastSystemic: number;
+  /** WORLD-01: export orders relative to the base, drifting with the cycle. */
+  trend?: number;
   /** Output of the opening week, the yardstick of the cycle model. */
   baseline: { ebitda: Cents; householdCash: Cents };
 }
@@ -570,6 +559,8 @@ export interface GameState {
   aiMemory: Partial<Record<InvestorId, AiMemory>>;
   /** Capital market state; absent in games on earlier balances. */
   market?: MarketState;
+  /** WORLD-01: smoothed weekly wage income of households and their opening budget. */
+  households?: { income: Cents; baseline: Cents };
   /** Hidden state of the living economy; absent in games without dynamic events. */
   world?: WorldState;
 }

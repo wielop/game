@@ -1,0 +1,42 @@
+# Wydajność — WORLD-01 (0.1.5)
+
+`npx tsx scripts/lab/perf.ts <12|24|48|100|200> [tygodnie]`, Node 22, jeden wątek, WSL2, seed `perf`, bez zleceń
+gracza. Jeden przebieg na rozmiar — liczby orientacyjne (±20%).
+
+| Spółki | Inwestorzy | Tygodnie | Tura średnio | Mediana | p95 | Sterta | Zapis | Zapisywanie* | Wczytanie* |
+|---|---|---|---|---|---|---|---|---|---|
+| 12 (`corp01`) | 4 | 52 | 31 ms | 26 ms | 50 ms | 58 MB | 1,7 MB | 82 ms | 76 ms |
+| 24 (syntetyczny) | 16 | 52 | 49 ms | 48 ms | 61 ms | 57 MB | 2,1 MB | 93 ms | 93 ms |
+| **48 (`world01`)** | 16 | 52 | 184 ms | **196 ms** | 253 ms | 69 MB | 4,5 MB | 189 ms | 206 ms |
+| 100 (syntetyczny) | 16 | 26 | 435 ms | 433 ms | 553 ms | 76 MB | 6,3 MB | 267 ms | 287 ms |
+| 200 (syntetyczny) | 16 | 26 | 2238 ms | 2193 ms | 2875 ms | 134 MB | 15,5 MB | 623 ms | 697 ms |
+
+\* serializacja i weryfikacja w silniku, bez zapisu do IndexedDB. Światy 24/100/200 to testy techniczne (te same
+spółki, przeskalowane lub powielone), nie światy do gry.
+
+**Cel (mediana < 500 ms przy 48 spółkach) spełniony.** W przeglądarce tydzień trwa dłużej niż w Node (rząd 0,3–0,6 s
+z zapisem i rysowaniem); podczas liczenia gra pokazuje komunikat „Rozliczam tydzień…”.
+
+## Najdroższe funkcje (48 spółek, 40 tygodni, czas własny)
+
+| Funkcja | Udział |
+|---|---|
+| zlecenia i negocjacje AI (`capital/investor.ts`) | 12,7% |
+| `profile` (`corp/profile.ts`) | 12,1% |
+| rozliczenie tygodnia (`turn.ts`) | 11,8% |
+| odśmiecanie pamięci | 6,3% |
+| `holding` (`exchange.ts`) | 6,1% |
+| niezmienniki liczbowe | 5,6% |
+| prognoza (`forecast.ts` + solver produkcji) | ok. 12% |
+
+## Co przyspieszyło
+
+Jedna współdzielona prognoza na tydzień i zestaw wstrząsów, wspólny horyzont, przegląd jednej kontrolowanej spółki
+na tydzień, krótsza księga i historia decyzji.
+
+## Granice
+
+- Powyżej ok. 100 spółek koszt rośnie szybciej niż liniowo; 200 spółek to ponad 2 s na turę.
+- Następne kroki (WORLD-02): zapamiętywanie `profile` w obrębie tury, zastąpienie klonowania przez JSON,
+  Web Worker, rywale decydujący o podzbiorze obserwowanych spółek.
+- Pamięć mierzona próbkami sterty po turze, bez szczytów wewnątrz tury.

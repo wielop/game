@@ -2,13 +2,14 @@
  * Upgrades saves written by older versions. A migrated game keeps the balance it
  * was started with; only the shape of the data changes.
  */
+import { worldOf } from './config/world';
 import { scenarioConfig } from './config/scenarios';
 import { accumulate, emptyTotals } from './analysis';
 import { getBalance } from './config/versions';
-import { FIRMS } from './config/world';
+
 import { FULL_CONDITION, replacementValue } from './maintenance';
 import type { SaveData } from './serialization';
-import { INVESTOR_IDS, type GameState, type Order, type Valuation } from './types';
+import { type GameState, type Order, type Valuation } from './types';
 
 const withUpkeep = (order: Order): Order =>
   order.type === 'policy' ? { ...order, maintenance: order.maintenance ?? 'standard' } : order;
@@ -20,7 +21,7 @@ function fromSchema1(data: SaveData): SaveData {
   const balance = getBalance(state.balanceVersion);
   const { ebitdaMultiple, ppeFloor, inventoryHaircut } = balance.valuation;
 
-  for (const { id } of FIRMS) {
+  for (const { id } of worldOf(balance).firms) {
     const firm = state.firms[id];
     firm.condition = FULL_CONDITION;
     firm.policy = { ...firm.policy, maintenance: 'standard' };
@@ -58,13 +59,13 @@ function fromSchema1(data: SaveData): SaveData {
 
 /** Lifetime totals from the complete history that old saves still carry. */
 function rebuildTotals(state: GameState): GameState['totals'] {
-  const { market } = getBalance(state.balanceVersion);
-  const totals = Object.fromEntries(INVESTOR_IDS.map((id) => [id, emptyTotals()])) as GameState['totals'];
-  const held = Object.fromEntries(
-    INVESTOR_IDS.map((id) => [id, {} as Record<string, number>]),
-  ) as Record<(typeof INVESTOR_IDS)[number], Record<string, number>>;
+  const balance = getBalance(state.balanceVersion);
+  const { market } = balance;
+  const investors = worldOf(balance).investorIds;
+  const totals = Object.fromEntries(investors.map((id) => [id, emptyTotals()])) as GameState['totals'];
+  const held = Object.fromEntries(investors.map((id) => [id, {} as Record<string, number>]));
   for (let week = 1; week < state.valuationHistory.length; week++) {
-    for (const id of INVESTOR_IDS) {
+    for (const id of investors) {
       const trades = state.decisions.flatMap((d) =>
         d.turn === week && d.investorId === id && d.order.type !== 'policy' && d.filledShares
           ? [{ firmId: d.order.firmId, side: d.order.type as 'buy' | 'sell', shares: d.filledShares, amount: d.amount! }]
@@ -112,11 +113,26 @@ function fromSchema4(data: SaveData): SaveData {
   return copy;
 }
 
+/**
+ * Schema 5 (game 0.1.4) -> 6: optional household incomes and export trend. Only
+ * unreleased builds wrote the large world with schema 5; their cast of
+ * competitors differs, so such a career cannot be continued.
+ */
+function fromSchema5(data: SaveData): SaveData {
+  if (data.state.balanceVersion === 'world01') {
+    throw new RangeError('Ten zapis powstał w roboczej wersji gry z inną liczbą rywali i nie można go kontynuować.');
+  }
+  const copy = JSON.parse(JSON.stringify(data)) as SaveData;
+  copy.state.schemaVersion = 6;
+  return copy;
+}
+
 export function migrateSave(data: SaveData): SaveData {
   let current = data;
   if (current.state.schemaVersion === 1) current = fromSchema1(current);
   if (current.state.schemaVersion === 2) current = fromSchema2(current);
   if (current.state.schemaVersion === 3) current = fromSchema3(current);
   if (current.state.schemaVersion === 4) current = fromSchema4(current);
+  if (current.state.schemaVersion === 5) current = fromSchema5(current);
   return current;
 }

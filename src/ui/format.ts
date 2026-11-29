@@ -1,7 +1,7 @@
 import { CORP } from '../engine/config/corp';
 import { toUnits } from '../engine/resources';
 import type { InvestorId, NewsKind, Order, SectorId } from '../engine/types';
-import { FIRMS, SECTOR_NAMES } from '../engine/config/world';
+import { firmConfig, INVESTOR_COLORS, SECTOR_COLORS, SECTOR_NAMES } from '../engine/config/world';
 import { INVESTOR_NAMES } from '../engine/intelligence';
 
 const number = (digits: number) =>
@@ -19,31 +19,25 @@ export const signedMoney = (cents: number): string => `${Math.round(cents / 100)
 /** 12,3 tys. $ */
 export const compact = (cents: number): string => `${one.format(cents / 100_000)} tys. $`;
 export const units = (qty: number): string => one.format(toUnits(qty));
+/** Nominal capacity in whole or tenth units. */
+export const capacityUnits = (value: number): string => one.format(value).replace(/,0$/, '');
 export const percent = (value: number, digits = 0): string => `${number(digits).format(value * 100)}%`;
 export const signedPercent = (value: number, digits = 1): string =>
   `${value > 0.00001 ? '+' : ''}${percent(Math.abs(value) < 0.00001 ? 0 : value, digits)}`;
 
-export const SECTOR_COLORS: Record<SectorId, string> = {
-  energy: '#338ced',
-  ore: '#e76624',
-  logistics: '#00a888',
-  steel: '#d28e05',
-  food: '#e24d8b',
-  construction: '#0aac23',
-};
-
-export const INVESTOR_COLORS: Record<InvestorId, string> = {
-  player: '#338ced',
-  kane: '#e76624',
-  voss: '#00a888',
-  crowe: '#d28e05',
-};
+export { SECTOR_COLORS, INVESTOR_COLORS };
 
 export const investorName = (id: string): string =>
   INVESTOR_NAMES[id as InvestorId] ?? (id === 'marketFund' ? 'Fundusz rynku' : id);
 
 export const sectorName = (id: SectorId): string => SECTOR_NAMES[id];
-export const firmName = (id: string): string => FIRMS.find((f) => f.id === id)?.name ?? id;
+export const firmName = (id: string): string => {
+  try {
+    return firmConfig(id).name;
+  } catch {
+    return id;
+  }
+};
 
 export const NEWS_LABELS: Record<NewsKind, string> = {
   fact: 'Fakt',

@@ -3,9 +3,10 @@
  * progress. Every draw comes from its own stream keyed by seed, purpose, week and
  * target, so nothing a viewer does can shift the future.
  */
+import { worldOf } from '../config/world';
 import type { Balance } from '../config/balance';
 import type { DynamicsConfig, ShockRule } from '../config/dynamics';
-import { FIRMS } from '../config/world';
+
 import { replacementValue } from '../maintenance';
 import { rngFor, type Rng } from '../random';
 import { clamp } from '../resources';
@@ -62,6 +63,7 @@ export function createWorld(
     lastEnd: {},
     quietUntil: 0,
     lastSystemic: 0,
+    ...(balance.growth ? { trend: 1 } : {}),
     baseline,
   };
 }
@@ -118,9 +120,18 @@ export function weekEffects(balance: Balance, world: WorldState, week: number): 
   }
   // The business cycle moves external orders for heavy goods and household spending.
   const { index } = world.cycle;
-  for (const key of ['external:construction', 'external:steel', 'households:energy', 'households:logistics', 'households:food']) {
-    const base = key.startsWith('external') ? index.external : index.households;
+  const keys = dynamics.cycle.keys ?? ['external:construction', 'external:steel', 'households:energy', 'households:logistics', 'households:food'];
+  for (const key of keys) {
+    const level = key.startsWith('external') ? index.external : index.households;
+    const sensitivity = dynamics.cycle.sensitivity?.[key];
+    const base = sensitivity === undefined ? level : 1 + (level - 1) * sensitivity;
     effects.demand[key] = clamp(base * (effects.demand[key] ?? 1), ...dynamics.demandBounds);
+  }
+  if (balance.growth && world.trend !== undefined) {
+    for (const sector of Object.keys(balance.finalDemand.external)) {
+      const key = `external:${sector}`;
+      effects.demand[key] = clamp(world.trend * (effects.demand[key] ?? 1), ...dynamics.demandBounds);
+    }
   }
   return effects;
 }
@@ -237,8 +248,8 @@ interface Target {
   firmIds: FirmId[];
 }
 
-function targetsOf(rule: ShockRule): Target[] {
-  const ofSector = FIRMS.filter((f) => f.sector === rule.sector).map((f) => f.id);
+function targetsOf(balance: Balance, rule: ShockRule): Target[] {
+  const ofSector = worldOf(balance).firms.filter((f) => f.sector === rule.sector).map((f) => f.id);
   if (rule.scope === 'firm') return ofSector.map((id) => ({ key: id, firmIds: [id] }));
   if (rule.scope === 'sector') return [{ key: rule.sector!, firmIds: ofSector }];
   return [{ key: rule.demand!.join('+'), firmIds: [] }];
@@ -277,7 +288,7 @@ function schedule(
   const signalLevel = (rng: Rng) => pick(rng, dynamics.levels.map((_, i) => i), (i) => dynamics.levels[i].share);
 
   const failure = dynamics.failure;
-  for (const { id } of FIRMS) {
+  for (const { id } of worldOf(balance).firms) {
     const key = `failure:${id}`;
     if (busy.has(key) || cooling(key, failure.cooldown)) continue;
     const chance = failureHazard(balance, firms[id], week) * quiet;
@@ -314,7 +325,7 @@ function schedule(
   for (const [type, rule] of Object.entries(dynamics.shocks) as [Exclude<ShockType, 'failure'>, ShockRule][]) {
     const systemic = type === 'systemic-crisis';
     if (systemic && week - world.lastSystemic < dynamics.systemicSpacing) continue;
-    for (const target of targetsOf(rule)) {
+    for (const target of targetsOf(balance, rule)) {
       const key = `${type}:${target.key}`;
       if (busy.has(key) || cooling(key, rule.cooldown)) continue;
       if (!systemic && (running >= dynamics.maxConcurrent || rule.demand?.some((k) => demandBusy.has(k)))) continue;
@@ -395,6 +406,12 @@ export function closeWeek(
     return true;
   });
   stepCycle(balance, seed, world, week, measured);
+  const growth = balance.growth;
+  if (growth && world.trend !== undefined) {
+    const noise = growth.noise * (2 * rngFor(seed, 'trend', week)() - 1);
+    const next = world.trend + growth.drift[world.cycle.phase] + growth.reversion * (1 - world.trend) + noise;
+    world.trend = Math.round(clamp(next, ...growth.bounds) * 1e6) / 1e6;
+  }
   const publish = world.cycle.publish;
   if (publish && publish.week <= week + 1) {
     news.push(cycleNews(week, publish.phase));

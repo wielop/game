@@ -1,9 +1,9 @@
 /** News about investments and imports, each from something the engine actually did. */
 import type { Balance } from '../config/balance';
-import { FIRMS, firmConfig, SECTOR_NAMES } from '../config/world';
+import { firmConfig, SECTOR_NAMES, worldOf } from '../config/world';
 import { isShortage } from '../intelligence';
 import { toUnits } from '../resources';
-import { SECTOR_IDS, type BySector, type FirmState, type NewsItem, type SectorReport } from '../types';
+import { type BySector, type FirmState, type NewsItem, type SectorReport } from '../types';
 import { profile } from './profile';
 import type { Step } from './projects';
 
@@ -29,7 +29,7 @@ export function projectNews(balance: Balance, turn: number, firm: FirmState, ste
   let [title, body] = text[event];
   if (event === 'completed') {
     const plant = profile(balance, firm);
-    const share = plant.units / FIRMS.filter((f) => f.sector === plant.sector).reduce((a, f) => a + f.capacity, 0);
+    const share = plant.units / worldOf(balance).firms.filter((f) => f.sector === plant.sector).reduce((a, f) => a + f.capacity, 0);
     title = `${name}: ukończono — ${rule.name.toLowerCase()}`;
     body =
       rule.expansion !== undefined
@@ -57,8 +57,13 @@ export function projectNews(balance: Balance, turn: number, firm: FirmState, ste
   ];
 }
 
-export function importNews(turn: number, reports: BySector<SectorReport>, before?: BySector<SectorReport>): NewsItem[] {
-  return SECTOR_IDS.flatMap((s) => {
+export function importNews(
+  balance: Balance,
+  turn: number,
+  reports: BySector<SectorReport>,
+  before?: BySector<SectorReport>,
+): NewsItem[] {
+  return Object.keys(reports).flatMap((s) => {
     const now = reports[s];
     // News when imports begin, not every week they continue.
     if (!now.imported || (before?.[s].imported ?? 0) > 0) return [];
@@ -71,7 +76,7 @@ export function importNews(turn: number, reports: BySector<SectorReport>, before
         category: 'market' as const,
         title: `Rusza import: ${SECTOR_NAMES[s].toLowerCase()}`,
         body: `Odbiorcy sprowadzili ${number(toUnits(now.imported))} jedn. po ${money(now.importPrice!)} (krajowy kurs ${money(now.price)}). ${covered ? 'Import pokrył braki.' : 'Import nie pokrył wszystkich braków.'}`,
-        firmIds: FIRMS.filter((f) => f.sector === s).map((f) => f.id).slice(0, 4),
+        firmIds: worldOf(balance).firms.filter((f) => f.sector === s).map((f) => f.id).slice(0, 4),
         importance: 2 as const,
       },
     ];

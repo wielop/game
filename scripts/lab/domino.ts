@@ -6,15 +6,15 @@
  *   npx tsx scripts/lab/domino.ts --configs 'bal01,dom01,calm={"preset":"calm"}' \
  *        --weeks 156 --seeds 24 [--prefix tune] [--name report]
  */
+import { FIRMS, SECTOR_IDS } from '../../tests/classic';
 import { execFile } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { getBalance } from '../../src/engine/config/versions';
-import { FIRMS, firmConfig } from '../../src/engine/config/world';
 import { serializeSave } from '../../src/engine/serialization';
 import { createGame, resolveTurn } from '../../src/engine/turn';
-import { SECTOR_IDS, type GameState } from '../../src/engine/types';
+import { type GameState } from '../../src/engine/types';
 import { register } from './configs';
 import { mean, quantile } from './metrics';
 
@@ -100,7 +100,7 @@ function play(version: string, seed: string, weeks: number, dynamic: boolean): D
     const reports = FIRMS.map((f) => state.firms[f.id].reports.at(-1)!);
     output.push(reports.reduce((a, r) => a + r.output / 1e6, 0) / nominal);
     FIRMS.forEach((f, i) => {
-      starving[i] = reports[i].output / 1e6 < 0.2 * firmConfig(f.id).capacity ? starving[i] + 1 : 0;
+      starving[i] = reports[i].output / 1e6 < 0.2 * f.capacity ? starving[i] + 1 : 0;
     });
     const sectors = state.sectorReports.at(-1)!;
     demand.push(mean(SECTOR_IDS.flatMap((s) => Object.values(sectors[s].finalDemand ?? { external: 1 }))));

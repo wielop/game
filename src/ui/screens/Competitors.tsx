@@ -1,18 +1,19 @@
 import { useState } from 'react';
 import { PERSONALITIES, type AiInvestorId } from '../../engine/ai/personalities';
-import { FIRMS } from '../../engine/config/world';
+
 import { ranking, scoreOf } from '../../engine/scoring';
-import { INVESTOR_IDS } from '../../engine/types';
+
 import { LineChart } from '../components/Charts';
-import { Delta, FirmLink, Panel } from '../components/common';
+import { Delta, FirmLink, Panel, raceIds } from '../components/common';
 import { useUi } from '../context';
 import { compact, INVESTOR_COLORS, investorName, money } from '../format';
 
 export function Competitors() {
-  const { game, rules } = useUi();
+  const { game, rules, world } = useUi();
   const [all, setAll] = useState(false);
-  const table = ranking(game.wealthHistory.at(-1)!, [...INVESTOR_IDS]);
-  const rivals = (Object.keys(PERSONALITIES) as AiInvestorId[]);
+  const table = ranking(game.wealthHistory.at(-1)!, [...world.investorIds]);
+  // Leaders first: with many competitors only the strongest start unfolded.
+  const rivals = table.map((r) => r.investorId).filter((id) => id !== 'player') as AiInvestorId[];
 
   return (
     <div className="screen">
@@ -36,31 +37,41 @@ export function Competitors() {
         </div>
         {game.wealthHistory.length > 1 && (
           <LineChart
-            title={game.market ? 'Majątek netto (szacunek)' : 'Majątek realizowalny'}
+            title={`${game.market ? 'Majątek netto (szacunek)' : 'Majątek realizowalny'} — czołówka i Ty`}
             labels={game.wealthHistory.map((w) => (w.week === 0 ? 'start' : `t${w.week}`))}
             format={compact}
-            series={INVESTOR_IDS.map((id) => ({ id, name: investorName(id), color: INVESTOR_COLORS[id], values: game.wealthHistory.map((w) => scoreOf(w.values[id])) }))}
+            series={raceIds(table).map((id) => ({ id, name: investorName(id), color: INVESTOR_COLORS[id], values: game.wealthHistory.map((w) => scoreOf(w.values[id])) }))}
           />
         )}
       </Panel>
       <div className="rival-cards">
-        {rivals.map((id) => {
+        {rivals.map((id, index) => {
+          const place = table.find((r) => r.investorId === id)!.place;
           const p = PERSONALITIES[id];
-          const holdings = FIRMS.filter((f) => game.shares[f.id][id]).map((f) => ({ ...f, shares: game.shares[f.id][id] }));
-          const decisions = game.decisions.filter((d) => d.investorId === id && d.status !== 'unfilled' && (all || d.turn >= game.turn - 2)).reverse();
+          const holdings = world.firms
+            .filter((f) => game.shares[f.id][id])
+            .map((f) => ({ ...f, shares: game.shares[f.id][id] }))
+            .sort((a, b) => b.shares - a.shares);
+          const controlled = holdings.filter((h) => h.shares >= rules.market.controlThreshold);
+          const decisions = game.decisions.filter((d) => d.investorId === id && d.status !== 'unfilled' && (all || d.turn >= game.turn - 2)).reverse().slice(0, all ? 80 : 6);
           return (
-            <Panel key={id} title={p.name} aside={<span className="muted">{p.title}</span>}>
+            <details key={id} className="panel rival" open={index < 3}>
+              <summary>
+                <h2><i className="swatch" style={{ background: INVESTOR_COLORS[id] }} />{p.name}</h2>
+                <span className="muted">{p.title} · {place}. miejsce · kontroluje spółek: {controlled.length}</span>
+              </summary>
               <p>{p.description}</p>
               <p className="muted">Cel: {p.goal}</p>
-              <h3>Publiczny portfel</h3>
+              <p>Kontroluje: <b data-testid={`controlled-${id}`}>{controlled.length ? controlled.map((h) => h.name).join(', ') : 'żadnej spółki'}</b></p>
+              <h3>Publiczny portfel ({holdings.length} spółek)</h3>
               {holdings.length === 0 ? <p className="muted">Brak udziałów.</p> : (
-                <ul className="plain holdings">{holdings.map((h) => <li key={h.id}><FirmLink firmId={h.id} /> <b className={`num ${h.shares >= rules.market.controlThreshold ? 'gold' : ''}`}>{h.shares}{h.shares >= rules.market.controlThreshold ? ' ◆ kontrola' : ''}</b></li>)}</ul>
+                <ul className="plain holdings">{(all ? holdings : holdings.slice(0, 6)).map((h) => <li key={h.id}><FirmLink firmId={h.id} /> <b className={`num ${h.shares >= rules.market.controlThreshold ? 'gold' : ''}`}>{h.shares}{h.shares >= rules.market.controlThreshold ? ' ◆ kontrola' : ''}</b></li>)}</ul>
               )}
               <h3>Decyzje {all ? (game.historyWeeks ? 'z ostatniego roku' : 'od początku') : 'z dwóch ostatnich tygodni'}</h3>
               {decisions.length === 0 ? <p className="muted">Jeszcze nic.</p> : (
                 <ul className="plain decisions">{decisions.map((d, i) => <li key={i}><span className="muted">t{d.turn}</span> {d.reason}</li>)}</ul>
               )}
-            </Panel>
+            </details>
           );
         })}
       </div>

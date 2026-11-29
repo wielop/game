@@ -1,14 +1,29 @@
 /** Capital market (MKT-01): order ticket, public interest, history and block offers of one company. */
 import { useState } from 'react';
-import { fundQuotes } from '../../engine/capital/fund';
+import { fundBlockPrice, fundQuotes, type Quote } from '../../engine/capital/fund';
 import { holding } from '../../engine/exchange';
 import { checkOrders } from '../../engine/orders';
-import { INVESTOR_IDS, type InvestorId, type Order, type StandingOffer, type TradeOrder } from '../../engine/types';
+import { type InvestorId, type Order, type StandingOffer, type TradeOrder } from '../../engine/types';
 import { useUi } from '../context';
-import { firmName, investorName, money, percent, signedPercent } from '../format';
+import { firmName, investorName, money, signedPercent } from '../format';
 import { withOrder } from '../useGame';
 
 const dollars = (cents: number) => String(Math.round(cents / 100));
+
+/** Margin over the last price level needed, so a small move by rivals does not push the order out. */
+const BUFFER = 0.03;
+
+/** The worst price level of the fund that a quantity reaches. */
+function ladderReach(ladder: Quote[], shares: number): { price?: number; covered: number } {
+  let covered = 0;
+  let price: number | undefined;
+  for (const level of ladder) {
+    if (covered >= shares) break;
+    covered += Math.min(level.shares, shares - covered);
+    price = level.price;
+  }
+  return { price, covered };
+}
 
 function OrderTicket({ firmId }: { firmId: string }) {
   const { game, rules, pending, queue } = useUi();
@@ -17,67 +32,124 @@ function OrderTicket({ firmId }: { firmId: string }) {
   const owned = holding(game, firmId, 'player');
   const queued = pending.find((o) => o.firmId === firmId && (o.type === 'buy' || o.type === 'sell'));
   const trade = queued && (queued.type === 'buy' || queued.type === 'sell') ? queued : undefined;
-  const quick = (side: 'buy' | 'sell') => dollars(value * (1 + (side === 'buy' ? exchange.quickMargin : -exchange.quickMargin)));
-  const [side, setSide] = useState<'buy' | 'sell'>(trade?.type ?? 'buy');
-  const [shares, setShares] = useState(String(trade?.shares ?? 5));
-  const [limit, setLimit] = useState(trade?.limit ? dollars(trade.limit) : quick(trade?.type ?? 'buy'));
-  const [added, setAdded] = useState(false);
-
-  const order: TradeOrder = { type: side, firmId, shares: Number(shares), limit: Math.round(Number(limit) * 100) };
-  const check = checkOrders(game, 'player', withOrder(pending, order));
   const fund = fundQuotes(rules, game, firmId);
+  const [side, setSide] = useState<'buy' | 'sell'>(trade?.type ?? 'buy');
+  const [text, setText] = useState(String(trade?.shares ?? 5));
+  /** Empty = the price follows the quantity. */
+  const [own, setOwn] = useState(trade?.limit ? dollars(trade.limit) : '');
+  const [added, setAdded] = useState('');
+  const shares = Number(text) || 0;
+
+  /** A limit that is enough to trade the quantity with the fund, kept inside the allowed band. */
+  const suggest = (direction: 'buy' | 'sell', count: number): number => {
+    const buying = direction === 'buy';
+    const reach = ladderReach(buying ? fund.asks : fund.bids, count).price;
+    const wanted = reach
+      ? reach * (buying ? 1 + BUFFER : 1 - BUFFER)
+      : value * (buying ? 1 + exchange.quickMargin : 1 - exchange.quickMargin);
+    const [low, high] = exchange.limitBand;
+    const bounded = Math.min(high * value, Math.max(low * value, wanted));
+    return (buying ? Math.floor(Math.min(high * value, bounded + 99) / 100) : Math.ceil(bounded / 100)) * 100;
+  };
+  const limit = own === '' ? suggest(side, shares) : Math.round(Number(own) * 100);
+  const order: TradeOrder = { type: side, firmId, shares, limit };
+  const check = checkOrders(game, 'player', withOrder(pending, order));
   const ladder = side === 'buy' ? fund.asks : fund.bids;
-  const fromFund = ladder
-    .filter((q) => (side === 'buy' ? q.price <= order.limit! : q.price >= order.limit!))
-    .reduce((n, q) => n + q.shares, 0);
-  const change = (next: () => void) => { next(); setAdded(false); };
+  const reachable = ladder.filter((q) => (side === 'buy' ? q.price <= limit : q.price >= limit));
+  const estimate = ladderReach(reachable, shares);
+  const offered = ladder.reduce((n, q) => n + q.shares, 0);
+  const change = (next: () => void) => { next(); setAdded(''); };
+
+  /** The largest quantity the free cash (or the holding) allows at the suggested price. */
+  const largest = (): number => {
+    for (let n = side === 'buy' ? Math.max(1, offered) : owned; n > 0; n--) {
+      if (checkOrders(game, 'player', withOrder(pending, { type: side, firmId, shares: n, limit: suggest(side, n) })).ok) return n;
+    }
+    return 0;
+  };
+  const choose = (n: number) => change(() => { setText(String(n)); setOwn(''); });
+
+  // A negotiated block from the fund is certain, also beyond what the weekly auction offers.
+  const held = holding(game, firmId, 'marketFund');
+  const blockPrice = Math.ceil(fundBlockPrice(value, shares) / 100) * 100;
+  const block: Order = { type: 'offer', firmId, side: 'buy', counterparty: 'marketFund', shares, price: blockPrice };
+  const blockOpen = rules.corp !== undefined && side === 'buy' && shares > 0 && shares <= held;
+  const blockCheck = blockOpen ? checkOrders(game, 'player', withOrder(pending, block)) : undefined;
 
   return (
     <div className="trade" data-testid={`trade-${firmId}`}>
       <div className="segmented" role="group" aria-label="Rodzaj zlecenia">
-        <button type="button" className={side === 'buy' ? 'on' : ''} onClick={() => change(() => { setSide('buy'); setLimit(quick('buy')); })}>Kupno</button>
-        <button type="button" className={side === 'sell' ? 'on' : ''} disabled={owned === 0} onClick={() => change(() => { setSide('sell'); setLimit(quick('sell')); setShares(String(owned)); })}>Sprzedaż</button>
+        <button type="button" className={side === 'buy' ? 'on' : ''} onClick={() => change(() => { setSide('buy'); setOwn(''); })}>Kupno</button>
+        <button type="button" className={side === 'sell' ? 'on' : ''} disabled={owned === 0} onClick={() => change(() => { setSide('sell'); setOwn(''); setText(String(owned)); })}>Sprzedaż</button>
       </div>
       <label className="shares-input">
         Liczba udziałów
-        <input type="number" min={1} max={100} value={shares} onChange={(e) => change(() => setShares(e.target.value))} data-testid="shares-input" />
-      </label>
-      <label className="shares-input">
-        {side === 'buy' ? 'Najwyższa cena za udział ($)' : 'Najniższa cena za udział ($)'}
-        <input type="number" min={1} value={limit} onChange={(e) => change(() => setLimit(e.target.value))} data-testid="limit-input" />
+        <input type="number" min={1} max={100} value={text} onChange={(e) => change(() => setText(e.target.value))} data-testid="shares-input" />
       </label>
       <div className="quick">
-        <button type="button" onClick={() => change(() => setLimit(quick(side)))} title={`Wycena ${side === 'buy' ? '+' : '−'}${percent(exchange.quickMargin)}`}>Szybkie zlecenie</button>
-        <button type="button" onClick={() => change(() => setLimit(dollars(value)))}>Po wycenie</button>
+        {[5, 10, 20, 30].map((n) => (
+          <button type="button" key={n} className={shares === n ? 'on' : ''} disabled={side === 'sell' && n > owned} onClick={() => choose(n)}>{n}</button>
+        ))}
+        {side === 'buy' && rules.market.controlThreshold - owned > 0 && (
+          <button type="button" onClick={() => choose(rules.market.controlThreshold - owned)} data-testid="to-control">Do kontroli ({rules.market.controlThreshold - owned})</button>
+        )}
+        <button type="button" onClick={() => choose(largest())} data-testid="largest">Maks.</button>
       </div>
+      <label className="shares-input">
+        {side === 'buy' ? 'Najwyższa cena za udział ($)' : 'Najniższa cena za udział ($)'}
+        <input type="number" min={1} value={own === '' ? dollars(limit) : own} onChange={(e) => change(() => setOwn(e.target.value))} data-testid="limit-input" />
+        <span className="muted">
+          {own === '' ? 'Dobrana automatycznie do liczby udziałów.' : (
+            <>Wpisana ręcznie. <button type="button" className="link" onClick={() => change(() => setOwn(''))}>Dobierz automatycznie</button></>
+          )}
+        </span>
+      </label>
       <dl className="trade-preview">
-        <dt>Wycena fundamentalna</dt><dd>{money(value)}</dd>
-        <dt>{side === 'buy' ? 'Rezerwujesz najwyżej' : 'Otrzymasz co najmniej (jeśli się zrealizuje)'}</dt>
-        <dd data-testid="trade-amount">{money((order.shares || 0) * (order.limit || 0))}</dd>
-        <dt title="Oferta funduszu jest pewna na ten tydzień, ale inni mogą chcieć tych samych udziałów.">
-          Fundusz {side === 'buy' ? 'sprzedaje' : 'kupuje'} w tym limicie (szacunek)
+        <dt title="Na aukcji wszyscy płacą jedną cenę; zwykle jest to najdroższy poziom funduszu potrzebny do wypełnienia zleceń.">
+          {side === 'buy' ? 'Zapłacisz około' : 'Otrzymasz około'}
         </dt>
-        <dd>{Math.min(fromFund, order.shares || 0)} ud.</dd>
+        <dd data-testid="trade-estimate">{estimate.covered > 0 ? `${money(estimate.covered * estimate.price!)} za ${estimate.covered} ud.` : '—'}</dd>
+        <dt>{side === 'buy' ? 'Najwyżej (rezerwacja)' : 'Co najmniej, jeśli sprzedasz całość'}</dt>
+        <dd data-testid="trade-amount">{money(shares * limit)}</dd>
+        <dt>Wycena fundamentalna</dt><dd>{money(value)}</dd>
         <dt>Gotówka po rezerwacjach</dt><dd>{check.ok ? money(check.cashAfter) : '—'}</dd>
       </dl>
+      {shares > estimate.covered && (
+        <p className="gold" data-testid="short-supply">
+          Fundusz {side === 'buy' ? 'sprzeda' : 'kupi'} w tym tygodniu w tym limicie {estimate.covered} z {shares} ud.
+          Reszta zależy od innych inwestorów{blockOpen ? ' — albo weź cały pakiet od funduszu poniżej.' : '.'}
+        </p>
+      )}
       <p className="muted">
-        Masz {owned} ud. Rozliczenie to jedna aukcja na koniec tygodnia: płacisz cenę rozliczenia, nigdy gorszą niż limit.
-        Niewykonana reszta wygasa. Wpływy ze sprzedaży możesz wydać dopiero za tydzień.
+        Masz {owned} ud. Rozliczenie to jedna aukcja na koniec tygodnia; nigdy nie zapłacisz więcej niż limit. Jeśli rywale
+        zaoferują więcej, możesz dostać mniej udziałów. Wpływy ze sprzedaży wydasz dopiero za tydzień.
       </p>
       {!check.ok && <ul className="errors" role="alert">{check.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
-      <button type="button" className="primary" disabled={!check.ok} onClick={() => setAdded(queue(order).length === 0)} data-testid="queue-order">
+      <button type="button" className="primary" disabled={!check.ok} onClick={() => setAdded(queue(order).length === 0 ? `${side === 'buy' ? 'kupno' : 'sprzedaż'} ${shares} ud. ${firmName(firmId)}` : '')} data-testid="queue-order">
         {trade ? 'Zmień zlecenie' : 'Dodaj do zleceń'}
       </button>
-      {added && <p className="ok" role="status">Dodano: {side === 'buy' ? 'kupno' : 'sprzedaż'} {shares} ud. {firmName(firmId)}.</p>}
+      {blockOpen && (
+        <>
+          <button type="button" disabled={!blockCheck!.ok} onClick={() => setAdded(queue(block).length === 0 ? `pewny pakiet ${shares} ud. od funduszu` : '')} data-testid="buy-block">
+            Pewny zakup od funduszu: {shares} ud. po {money(blockPrice)} = {money(shares * blockPrice)}
+          </button>
+          <p className="muted">
+            Pakiet po cenie, której fundusz na pewno nie odrzuci ({signedPercent(blockPrice / Math.max(1, value) - 1, 0)} wobec
+            wyceny). Nie dodawaj jednocześnie zlecenia na te same udziały.
+            {!blockCheck!.ok ? ` ${blockCheck!.errors.join(' ')}` : ''}
+          </p>
+        </>
+      )}
+      {added && <p className="ok" role="status">Dodano: {added}.</p>}
     </div>
   );
 }
 
 function BlockOffer({ firmId }: { firmId: string }) {
-  const { game, rules, pending, queue } = useUi();
+  const { game, rules, pending, queue, world } = useUi();
   const value = game.valuationHistory.at(-1)![firmId].price;
   const rivals: (InvestorId | 'marketFund')[] = [
-    ...INVESTOR_IDS.filter((id) => id !== 'player'),
+    ...world.investorIds.filter((id) => id !== 'player'),
     ...(rules.corp ? (['marketFund'] as const) : []),
   ];
   const biggest = [...rivals].sort((a, b) => holding(game, firmId, b) - holding(game, firmId, a))[0];

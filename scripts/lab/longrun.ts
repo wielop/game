@@ -4,13 +4,14 @@
  *
  *   npx tsx scripts/lab/longrun.ts <config> <weeks to observe> [strategy] [seeds]
  */
+import { FIRMS, INVESTOR_IDS, SECTOR_IDS } from '../../tests/classic';
 import { getBalance } from '../../src/engine/config/versions';
-import { FIRMS } from '../../src/engine/config/world';
+
 import { isShortage } from '../../src/engine/intelligence';
 import { FULL_CONDITION } from '../../src/engine/maintenance';
 import { serializeSave } from '../../src/engine/serialization';
 import { createGame, resolveTurn } from '../../src/engine/turn';
-import { INVESTOR_IDS, SECTOR_IDS } from '../../src/engine/types';
+
 import { playerOrders } from '../strategies';
 import { register } from './configs';
 import { mean } from './metrics';

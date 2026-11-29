@@ -3,12 +3,12 @@
  * shortages and the weekly news. Nothing here looks into the future.
  */
 import { CLASSIC, type Balance } from './config/balance';
-import { FIRMS, firmConfig, PRODUCTION_ORDER, SECTOR_NAMES } from './config/world';
+import { firmConfig, INVESTOR_NAMES, SECTOR_GENITIVE, SECTOR_NAMES, worldOf } from './config/world';
+import { productionOrder } from './world/graph';
 import { FULL_CONDITION } from './maintenance';
 import type { CapacityEvent } from './config/scenarios';
 import type { Solution } from './production';
 import {
-  SECTOR_IDS,
   type BySector,
   type Cents,
   type FirmId,
@@ -20,21 +20,7 @@ import {
   type SectorReport,
 } from './types';
 
-export const SECTOR_GENITIVE: Record<SectorId, string> = {
-  energy: 'energii',
-  ore: 'rudy',
-  logistics: 'transportu',
-  steel: 'stali',
-  food: 'żywności',
-  construction: 'usług budowlanych',
-};
-
-export const INVESTOR_NAMES: Record<InvestorId, string> = {
-  player: 'Ty',
-  kane: 'Marcus Kane',
-  voss: 'Eleanor Voss',
-  crowe: 'Victor Crowe',
-};
+export { INVESTOR_NAMES, SECTOR_GENITIVE };
 
 /** Rounding noise below 0.001 unit is not a shortage (same in every balance). */
 export function isShortage(desired: number, delivered: number): boolean {
@@ -50,6 +36,7 @@ export const supplied = (flow: { delivered: number; imported?: number }): number
  * or a producer could not get an input whose shortage has its own cause.
  */
 export function explainShortages(
+  balance: Balance,
   solution: Solution,
   events: Pick<CapacityEvent, 'id' | 'name' | 'firmId'>[],
   firms: GameState['firms'],
@@ -58,12 +45,13 @@ export function explainShortages(
   demandCauses: Partial<Record<SectorId, { id: string; name: string }[]>> = {},
 ): Record<SectorId, { causes: string[]; chain: string[] }> {
   const result = {} as Record<SectorId, { causes: string[]; chain: string[] }>;
-  for (const sector of PRODUCTION_ORDER) {
+  const world = worldOf(balance);
+  for (const sector of productionOrder(balance)) {
     const flow = solution.sectors[sector];
     const causes = new Set<string>();
     let chain: string[] = [];
     if (isShortage(flow.desired, supplied(flow))) {
-      const producers = FIRMS.filter((f) => f.sector === sector);
+      const producers = world.firms.filter((f) => f.sector === sector);
       const direct = events.filter(
         (e) =>
           producers.some((p) => p.id === e.firmId) && solution.firms[e.firmId].limiting === 'capacity',
@@ -86,7 +74,7 @@ export function explainShortages(
       } else {
         const inputs = producers
           .map((p) => solution.firms[p.id].limiting)
-          .filter((l): l is SectorId => (SECTOR_IDS as readonly string[]).includes(l));
+          .filter((l): l is SectorId => world.sectorIds.includes(l));
         const upstream = inputs[0] ? result[inputs[0]] : undefined;
         const orders = demandCauses[sector] ?? [];
         if (orders.length > 0 && producers.some((p) => solution.firms[p.id].limiting === 'capacity')) {
@@ -113,6 +101,7 @@ export function explainShortages(
 const percent = (value: number): string => `${Math.round(value * 100)}%`;
 
 export function marketNews(
+  balance: Balance,
   turn: number,
   reports: BySector<SectorReport>,
   previousPrices: BySector<Cents>,
@@ -120,9 +109,10 @@ export function marketNews(
   before?: BySector<SectorReport>,
 ): NewsItem[] {
   const news: NewsItem[] = [];
-  const shortages = SECTOR_IDS.filter((s) => isShortage(reports[s].desired, supplied(reports[s])));
+  const sectors = worldOf(balance).sectorIds;
+  const shortages = sectors.filter((s) => isShortage(reports[s].desired, supplied(reports[s])));
   const story = (week: BySector<SectorReport>) =>
-    SECTOR_IDS.filter((s) => isShortage(week[s].desired, supplied(week[s])))
+    sectors.filter((s) => isShortage(week[s].desired, supplied(week[s])))
       .map((s) => `${s}:${week[s].chain[0]}`)
       .join('|');
   if (shortages.length > 0 && (!before || story(before) !== story(reports))) {
@@ -147,12 +137,12 @@ export function marketNews(
         `Źródło: ${[...roots.keys()].join('; ')}.`,
         `Najdłuższy łańcuch skutków: ${longest.join(' → ')}.`,
       ].join('\n'),
-      firmIds: FIRMS.filter((f) => shortages.includes(f.sector)).map((f) => f.id),
+      firmIds: worldOf(balance).firms.filter((f) => shortages.includes(f.sector)).map((f) => f.id),
       causeId: shortages.flatMap((s) => reports[s].causes)[0],
       importance: 2,
     });
   }
-  const moves = SECTOR_IDS.map((s) => ({ s, change: reports[s].nextPrice / previousPrices[s] - 1 })).filter(
+  const moves = sectors.map((s) => ({ s, change: reports[s].nextPrice / previousPrices[s] - 1 })).filter(
     (m) => Math.abs(m.change) >= 0.03,
   );
   if (moves.length > 0) {

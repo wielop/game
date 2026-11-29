@@ -24,12 +24,14 @@ import { depreciationOf, firmLevy, levyOn } from './circulation';
 import { CAREER_HISTORY_WEEKS, compact } from './retention';
 import { scenarioConfig, type ScenarioConfig } from './config/scenarios';
 import { DEFAULT_BALANCE_VERSION, getBalance } from './config/versions';
-import { FIRMS, firmConfig } from './config/world';
+import { firmConfig, worldOf } from './config/world';
 import { bookEquity, firmResult, inventoryValue } from './companies';
 import { finalDemand } from './demand';
 import { cashReserve, dividendPerShare, upkeepBudget } from './dividends';
 import { activeEvents, scriptedNews, usableCapacity } from './events';
 import { settleTrades, type Fill } from './exchange';
+import { incomeFactors, spendingBudget } from './households';
+import { validateWorld } from './world/graph';
 import { autonomousMandate, planBoard, recentFigures } from './corp/board';
 import { idleCapacityNews, importNews, projectNews } from './corp/news';
 import { profile } from './corp/profile';
@@ -87,9 +89,7 @@ import { solveProduction, workingCapital } from './production';
 import { wealthSnapshot } from './scoring';
 import { buildSnapshot } from './snapshot';
 import {
-  INVESTOR_IDS,
   isTrade,
-  SECTOR_IDS,
   SYSTEM_ACCOUNT_IDS,
   type AccountId,
   type AiMemory,
@@ -110,7 +110,7 @@ import {
 import { sustainableEbitda, valueFirm } from './valuation';
 import { publicView } from './view';
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /** The valuation window and the AI need a few past weeks. */
 export const MIN_HISTORY_WEEKS = 8;
@@ -168,22 +168,26 @@ export function createGame(options: GameOptions): GameState {
     throw new RangeError(`Balance ${balance.version} has no living economy`);
   }
   const accounts: Record<AccountId, Cents> = {};
-  for (const id of INVESTOR_IDS) {
+  for (const id of worldOf(balance).investorIds) {
     accounts[id] = scenario.investors.includes(id) ? balance.accounts.investor : 0;
   }
   for (const id of SYSTEM_ACCOUNT_IDS) accounts[id] = balance.accounts.system[id];
-  for (const firm of FIRMS) accounts[firm.id] = balance.sectors[firm.sector].openingCash;
+  for (const firm of worldOf(balance).firms) accounts[firm.id] = firm.cash ?? balance.sectors[firm.sector].openingCash;
+  const unknown = scenario.investors.filter((id) => !worldOf(balance).investorIds.includes(id));
+  if (unknown.length) throw new RangeError(`World of balance ${balance.version} has no investors ${unknown.join(', ')}`);
+  const problems = balance.worldId ? validateWorld(balance) : [];
+  if (problems.length) throw new RangeError(problems.join(' '));
 
   const prices = Object.fromEntries(
-    SECTOR_IDS.map((s) => [s, balance.sectors[s].basePrice]),
+    worldOf(balance).sectorIds.map((s) => [s, balance.sectors[s].basePrice]),
   ) as BySector<Cents>;
   const firms: Record<FirmId, FirmState> = {};
-  for (const { id } of FIRMS) {
+  for (const { id } of worldOf(balance).firms) {
     firms[id] = {
       id,
       ppe: replacementValue(balance, id),
       arrears: 0,
-      condition: FULL_CONDITION,
+      condition: Math.round(FULL_CONDITION * (worldOf(balance).firm(id).condition ?? 1)),
       bookEquityBase: accounts[id] + replacementValue(balance, id),
       inventory: {},
       policy: { ...DEFAULT_POLICY },
@@ -230,14 +234,14 @@ export function createGame(options: GameOptions): GameState {
     historyWeeks,
     historyStart: 0,
     checkpoint: { ...accounts },
-    totals: Object.fromEntries(INVESTOR_IDS.map((id) => [id, emptyTotals()])) as GameState['totals'],
+    totals: Object.fromEntries(worldOf(balance).investorIds.map((id) => [id, emptyTotals()])) as GameState['totals'],
     turn: 1,
     status: 'playing',
     openingAccounts: { ...accounts },
     accounts,
     ledger: [],
     firms,
-    shares: Object.fromEntries(FIRMS.map((f) => [f.id, { marketFund: balance.market.sharesPerFirm }])),
+    shares: Object.fromEntries(worldOf(balance).firms.map((f) => [f.id, { marketFund: balance.market.sharesPerFirm }])),
     prices,
     priceHistory: [prices],
     sectorReports: [],
@@ -253,8 +257,12 @@ export function createGame(options: GameOptions): GameState {
     state.world = world;
     state.news.push(cycleNews(0, world.cycle.phase), ...openingSignals(balance, state.seed, world, firms));
   }
+  if (balance.households) {
+    const wages = list.reduce((a, f) => a + baseline.firms[f.id].wages, 0);
+    state.households = { income: wages, baseline: spendingBudget(balance.households, wages, accounts.households) };
+  }
   if (balance.exchange) {
-    state.market = openMarket(Object.fromEntries(FIRMS.map((f) => [f.id, valuations[f.id].price])));
+    state.market = openMarket(Object.fromEntries(worldOf(balance).firms.map((f) => [f.id, valuations[f.id].price])));
   }
   state.wealthHistory = [wealthSnapshot(state, 0)];
   checkInvariants(state);
@@ -321,7 +329,7 @@ export function resolveTurn(
     for (const intent of intents) {
       const { order, investorId } = intent;
       if (order.type !== 'policy' && order.type !== 'project' && order.type !== 'project-control') continue;
-      if (strict && controllerOf(draft.shares[order.firmId], balance.market.controlThreshold) !== investorId) {
+      if (strict && controllerOf(draft.shares[order.firmId], balance.market.controlThreshold, worldOf(balance).investorIds) !== investorId) {
         cancelled.add(intent);
         continue;
       }
@@ -370,7 +378,7 @@ export function resolveTurn(
     );
     fills = settlement.trades.flatMap((t) =>
       ([['buy', t.buyer], ['sell', t.seller]] as const).flatMap(([type, who]) =>
-        (INVESTOR_IDS as readonly string[]).includes(who)
+        (worldOf(balance).investorIds as readonly string[]).includes(who)
           ? [{ investorId: who as InvestorId, order: { type, firmId: t.firmId, shares: t.shares }, shares: t.shares, amount: t.amount }]
           : [],
       ),
@@ -379,7 +387,7 @@ export function resolveTurn(
     fills = settleTrades(draft, intents);
   }
   if (strict) applyPolicies();
-  const volume: Record<FirmId, number> = Object.fromEntries(FIRMS.map((f) => [f.id, 0]));
+  const volume: Record<FirmId, number> = Object.fromEntries(worldOf(balance).firms.map((f) => [f.id, 0]));
   if (settlement) for (const trade of settlement.trades) volume[trade.firmId] += trade.shares;
   else for (const fill of fills) volume[fill.order.firmId] += fill.shares;
   draft.volumeHistory.push(volume);
@@ -401,7 +409,7 @@ export function resolveTurn(
   }
 
   // 5. Events, production and goods.
-  const list = FIRMS.map((f) => draft.firms[f.id]);
+  const list = worldOf(balance).firms.map((f) => draft.firms[f.id]);
   const world = draft.world;
   let effects: WeekEffects | undefined;
   if (world) {
@@ -441,7 +449,9 @@ export function resolveTurn(
   }
   const openingPrices = draft.prices;
   const previous = draft.sectorReports[draft.sectorReports.length - 1];
-  const demand = finalDemand(balance, openingPrices, scenario, { seed: draft.seed, turn }, effects?.demand);
+  const factors: Partial<Record<string, number>> = { ...effects?.demand };
+  for (const [key, factor] of Object.entries(incomeFactors(balance, draft))) factors[key] = (factors[key] ?? 1) * factor;
+  const demand = finalDemand(balance, openingPrices, scenario, { seed: draft.seed, turn }, factors);
   const solution = solveProduction(
     buildSnapshot({
       balance,
@@ -450,7 +460,7 @@ export function resolveTurn(
         ? Object.fromEntries(list.map((f) => [f.id, repairInstalment(world, f.id)]))
         : undefined,
       expected: previous
-        ? (Object.fromEntries(SECTOR_IDS.map((s) => [s, previous[s].desired])) as BySector<Qty>)
+        ? (Object.fromEntries(worldOf(balance).sectorIds.map((s) => [s, previous[s].desired])) as BySector<Qty>)
         : undefined,
       firms: list,
       accounts: draft.accounts,
@@ -655,19 +665,20 @@ export function resolveTurn(
   }
 
   // 8. Quotes, valuations, control, news, ranking.
-  const capacityCauses = FIRMS.flatMap((f) =>
+  const capacityCauses = worldOf(balance).firms.flatMap((f) =>
     (effects?.capacityCauses[f.id] ?? []).map((c) => ({ ...c, firmId: f.id })),
   );
   const demandCauses: Partial<Record<SectorId, { id: string; name: string }[]>> = {};
   // Observed end-buyer orders compared with ordinary orders at the same prices.
   const ordinary = world ? finalDemand(balance, openingPrices, scenario) : undefined;
-  for (const sector of SECTOR_IDS) {
+  for (const sector of worldOf(balance).sectorIds) {
     const raising = (['households', 'external'] as const).flatMap((buyer) =>
       (effects?.demand[`${buyer}:${sector}`] ?? 1) > 1.05 ? (effects!.demandCauses[`${buyer}:${sector}`] ?? []) : [],
     );
     if (raising.length > 0) demandCauses[sector] = raising;
   }
   const explanations = explainShortages(
+    balance,
     solution,
     [...activeEvents(scenario, turn), ...capacityCauses],
     draft.firms,
@@ -676,7 +687,7 @@ export function resolveTurn(
   );
   const prices = {} as BySector<Cents>;
   const sectorReports = {} as BySector<SectorReport>;
-  for (const sector of SECTOR_IDS) {
+  for (const sector of worldOf(balance).sectorIds) {
     const flow = solution.sectors[sector];
     prices[sector] = nextQuote(
       balance.pricing,
@@ -722,7 +733,7 @@ export function resolveTurn(
         firm.reports[firm.reports.length - 1].dividends / balance.market.sharesPerFirm,
       );
     }
-    const controller = controllerOf(draft.shares[firm.id], balance.market.controlThreshold);
+    const controller = controllerOf(draft.shares[firm.id], balance.market.controlThreshold, worldOf(balance).investorIds);
     if (controller !== firm.controller) {
       controlChanges.push({ firmId: firm.id, from: firm.controller, to: controller });
       firm.controller = controller;
@@ -737,12 +748,12 @@ export function resolveTurn(
     ...policyNews(balance, turn, intents.filter((i) => !cancelled.has(i))),
     ...cancelledNews(turn, intents.filter((i) => cancelled.has(i))),
     ...wearNews(balance, turn, conditionChanges),
-    ...marketNews(turn, sectorReports, openingPrices, world ? previous : undefined),
+    ...marketNews(balance, turn, sectorReports, openingPrices, world ? previous : undefined),
     ...arrearsNews(turn, draft.firms, inArrears),
     ...(balance.corp
       ? [
           ...steps.flatMap(({ firm, step }) => projectNews(balance, turn, firm, step)),
-          ...importNews(turn, sectorReports, previous),
+          ...importNews(balance, turn, sectorReports, previous),
           ...list.flatMap((firm) => idleCapacityNews(balance, turn, firm)),
         ]
       : []),
@@ -750,10 +761,17 @@ export function resolveTurn(
   if (world) {
     draft.news.push(
       ...closeWeek(balance, draft.seed, world, draft.firms, turn, {
-        shortages: SECTOR_IDS.filter((s) => isShortage(sectorReports[s].desired, supplied(sectorReports[s]))).length,
+        shortages: worldOf(balance).sectorIds.filter((s) => isShortage(sectorReports[s].desired, supplied(sectorReports[s]))).length,
         ebitda: list.reduce((a, f) => a + f.reports[f.reports.length - 1].ebitda, 0),
         householdCash: draft.accounts.households,
       }),
+    );
+  }
+  if (balance.households) {
+    // Income follows the wages actually paid, with some inertia.
+    const wages = list.reduce((a, f) => a + solution.firms[f.id].wages, 0);
+    draft.households!.income = Math.round(
+      draft.households!.income + balance.households.smoothing * (wages - draft.households!.income),
     );
   }
   draft.wealthHistory.push(wealthSnapshot(draft, turn));
@@ -764,7 +782,7 @@ export function resolveTurn(
     accumulate(balance.market, draft.totals[id], {
       before,
       after: valuations,
-      held: Object.fromEntries(FIRMS.map((f) => [f.id, draft.shares[f.id][id] ?? 0])),
+      held: Object.fromEntries(worldOf(balance).firms.map((f) => [f.id, draft.shares[f.id][id] ?? 0])),
       trades: fills
         .filter((f) => f.investorId === id && f.shares > 0)
         .map((f) => ({ firmId: f.order.firmId, side: f.order.type as 'buy' | 'sell', shares: f.shares, amount: f.amount })),

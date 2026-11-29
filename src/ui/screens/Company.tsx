@@ -1,10 +1,10 @@
-import { FIRMS, firmConfig } from '../../engine/config/world';
+import { firmConfig } from '../../engine/config/world';
 import { capacityFactor, FULL_CONDITION, restoreCost } from '../../engine/maintenance';
 import { profile } from '../../engine/corp/profile';
 import { chanceWithin, failureHazard, hazardInputs } from '../../engine/domino/hazard';
 import { buyCost, holding } from '../../engine/exchange';
 import { inventoryValue, bookEquity } from '../../engine/companies';
-import { SECTOR_IDS, type FirmReport } from '../../engine/types';
+import { type FirmReport } from '../../engine/types';
 import { LineChart } from '../components/Charts';
 import { Delta, FirmLink, Panel, SectorTag, Stat } from '../components/common';
 import { Investments } from '../components/Investments';
@@ -12,7 +12,7 @@ import { Management } from '../components/Management';
 import { MarketDesk, OfferInbox } from '../components/MarketDesk';
 import { TradeBox } from '../components/TradeBox';
 import { useUi } from '../context';
-import { compact, firmName, investorName, money, percent, SECTOR_COLORS, sectorName, signedMoney, units } from '../format';
+import { capacityUnits, compact, firmName, investorName, money, percent, SECTOR_COLORS, sectorName, signedMoney, units } from '../format';
 
 const LIMITS: Record<string, string> = {
   demand: 'popyt (produkuje tyle, ile zamówiono)',
@@ -59,7 +59,7 @@ function TechnicalRisk({ firmId }: { firmId: string }) {
 }
 
 export function Company() {
-  const { game, rules, selectedFirm: id, openFirm, open } = useUi();
+  const { game, rules, selectedFirm: id, openFirm, open, world } = useUi();
   const firm = game.firms[id];
   const identity = firmConfig(id);
   const plant = profile(rules, firm);
@@ -79,7 +79,7 @@ export function Company() {
   const outage = last && last.capacity < config.capacity * 1_000_000 * usable * 0.97;
   const worn = capacityFactor(rules, firm.condition) < FULL_CONDITION;
   const recipe = Object.entries(plant.recipe) as [keyof typeof rules.sectors, number][];
-  const dependents = SECTOR_IDS.filter((s) => config.sector in rules.sectors[s].recipe);
+  const dependents = world.sectorIds.filter((s) => config.sector in rules.sectors[s].recipe);
   const need = rules.market.controlThreshold - mine;
   const available = holding(game, id, 'marketFund');
 
@@ -88,7 +88,11 @@ export function Company() {
       <div className="firm-picker">
         <button type="button" onClick={() => open('market')}>← Rynek</button>
         <select value={id} onChange={(e) => openFirm(e.target.value)} aria-label="Wybierz spółkę">
-          {FIRMS.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+          {world.sectorIds.map((s) => (
+            <optgroup key={s} label={sectorName(s)}>
+              {world.firms.filter((f) => f.sector === s).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </optgroup>
+          ))}
         </select>
       </div>
       <Panel title={config.name} aside={<SectorTag sector={config.sector} />} testId="company">
@@ -97,13 +101,13 @@ export function Company() {
           <Stat label="Gotówka spółki" value={money(cash)} />
           <Stat label={game.market ? 'Trwały zysk oper. / tydz.' : 'Średni zysk oper. / tydz.'} value={money(quote.normalizedEbitda)} hint={game.market ? 'Szacunek: długa średnia bez skrajności i tygodni awarii, ostatnie tygodnie i koniunktura' : 'Średnia z ostatnich 4 tygodni'} />
           <Stat label="Zarząd" value={firm.controller ? investorName(firm.controller) : 'Autonomiczny'} />
-          <Stat label="Produkcja" value={last ? `${units(last.output)} / ${units(last.capacity)} jedn.` : `moce ${config.capacity} jedn.`} />
+          <Stat label="Produkcja" value={last ? `${units(last.output)} / ${units(last.capacity)} jedn.` : `moce ${capacityUnits(config.capacity)} jedn.`} />
           <Stat label="Ogranicza ją" value={last ? limitText(last) : '—'} />
           {rules.maintenance.enabled && (
             <Stat label="Stan techniczny" testId="condition" value={percent(firm.condition / FULL_CONDITION, 1)} hint={`Poniżej ${percent(rules.maintenance.fullPerformance)} spadają moce`} />
           )}
         </div>
-        {outage && <p className="alert alert-fact">W tygodniu {week} moce były niższe od normalnych: {units(last.capacity)} z {config.capacity} jednostek.</p>}
+        {outage && <p className="alert alert-fact">W tygodniu {week} moce były niższe od normalnych: {units(last.capacity)} z {capacityUnits(config.capacity)} jednostek.</p>}
         {worn && <p className="alert alert-warning">Zużyta infrastruktura obniża dostępne moce do {percent(capacityFactor(rules, firm.condition) / FULL_CONDITION)}.</p>}
         {(firm.repairDue ?? 0) > 0 && (
           <p className="alert alert-fact">
@@ -117,13 +121,40 @@ export function Company() {
       {rules.corp && (
         <Panel title="Infrastruktura i inwestycje" testId="infrastructure">
           <p className="muted">
-            Moce nominalne <b>{plant.units}</b> jedn. (bazowe {plant.baseUnits}) · płaca na jednostkę {money(plant.wage)} · koszty
+            Moce nominalne <b>{capacityUnits(plant.units)}</b> jedn. (bazowe {capacityUnits(plant.baseUnits)}) · płaca na jednostkę {money(plant.wage)} · koszty
             stałe {money(plant.fixedCost)} / tydz. · wartość infrastruktury {money(plant.replacement)} · automatyzacja{' '}
             {firm.corp!.automation}, efektywność {firm.corp!.efficiency}, magazyn {plant.storageWeeks} tyg. · łącznie zainwestowano {money(firm.corp!.capex)}.
           </p>
           <Investments key={id} firmId={id} />
         </Panel>
       )}
+
+      <Panel title={`Branża: ${sectorName(config.sector)}`} testId="peers">
+        <div className="scroll">
+          <table>
+            <thead><tr><th>Spółka</th><th>Charakter</th><th>Moce</th><th>Płaca / jedn.</th><th>Stan</th><th>Wycena całości</th><th>Rentowność</th><th>Kontrola</th></tr></thead>
+            <tbody>
+              {world.firms.filter((f) => f.sector === config.sector).map((f) => {
+                const peer = game.firms[f.id];
+                const peerPlant = profile(rules, peer);
+                const v = game.valuationHistory.at(-1)![f.id];
+                return (
+                  <tr key={f.id} className={f.id === id ? 'me' : ''}>
+                    <td>{f.id === id ? <b>{f.name}</b> : <FirmLink firmId={f.id} />}</td>
+                    <td className="muted">{f.profile ?? '—'}</td>
+                    <td className="num">{capacityUnits(peerPlant.units)}</td>
+                    <td className="num">{money(peerPlant.wage)}</td>
+                    <td className="num">{percent(peer.condition / FULL_CONDITION)}</td>
+                    <td className="num">{compact(v.equity)}</td>
+                    <td className="num">{v.equity > 0 ? percent(v.normalizedEbitda / v.equity, 1) : '—'}</td>
+                    <td>{peer.controller ? investorName(peer.controller) : <span className="muted">rozproszona</span>}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
 
       <div className="columns">
         <Panel title="Udziały i właściciele">
@@ -195,7 +226,7 @@ export function Company() {
           <dl className="sheet">
             <dt>Gotówka</dt><dd>{money(cash)}</dd>
             <dt>Zapasy (po koszcie)</dt><dd>{money(inventoryValue(firm.inventory))}</dd>
-            {SECTOR_IDS.filter((s) => firm.inventory[s]).map((s) => (
+            {world.sectorIds.filter((s) => firm.inventory[s]).map((s) => (
               <div key={s} className="sub"><dt>w tym {sectorName(s).toLowerCase()}: {units(firm.inventory[s]!.qty)} jedn.</dt><dd>{money(firm.inventory[s]!.cost)}</dd></div>
             ))}
             <dt>Majątek produkcyjny</dt><dd>{money(firm.ppe)}</dd>
@@ -268,13 +299,13 @@ export function Company() {
           <ul className="plain">
             {sells.map((t) => (
               <li key={t.id}>
-                {FIRMS.some((f) => f.id === t.from) ? <FirmLink firmId={t.from} /> : t.from === 'households' ? 'Gospodarstwa domowe' : 'Rynek zewnętrzny'} — {units(t.qty!)} jedn. za {money(t.amount)}
+                {world.firms.some((f) => f.id === t.from) ? <FirmLink firmId={t.from} /> : t.from === 'households' ? 'Gospodarstwa domowe' : 'Rynek zewnętrzny'} — {units(t.qty!)} jedn. za {money(t.amount)}
               </li>
             ))}
           </ul>
           {dependents.length > 0 && (
             <p className="muted">
-              Zależą od tego sektora: {FIRMS.filter((f) => dependents.includes(f.sector)).map((f) => firmName(f.id)).join(', ')}.
+              Zależą od tego sektora: {world.firms.filter((f) => dependents.includes(f.sector)).map((f) => firmName(f.id)).join(', ')}.
               {' '}<button type="button" className="link" onClick={() => open('map')}>Zobacz na mapie</button>
             </p>
           )}

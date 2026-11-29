@@ -6,7 +6,7 @@
  */
 import type { Balance } from '../config/balance';
 import { getBalance } from '../config/versions';
-import { FIRMS, firmConfig } from '../config/world';
+import { firmConfig, worldOf } from '../config/world';
 import { FULL_CONDITION } from '../maintenance';
 import { cashReserve } from '../dividends';
 import { buyCost, holding, sellProceeds } from '../exchange';
@@ -71,7 +71,7 @@ const weeksRemaining = (view: PublicView): number =>
 export function assess(view: PublicView, p: Personality, judgement?: (firmId: FirmId) => Rng): Assessment {
   const weeksLeft = weeksRemaining(view);
   const balance = getBalance(view.balanceVersion);
-  const horizon = clamp(p.horizon + balance.ai.extraHorizon, 1, weeksLeft);
+  const horizon = clamp(balance.ai.sharedHorizon ?? p.horizon + balance.ai.extraHorizon, 1, weeksLeft);
   const calm = forecast(view, { horizon });
   const known = view.events ? signalBeliefs(balance, view, p) : beliefs(view.news, view.turn, p);
   const shocked: { belief: Belief; result: Forecast }[] = known.map((belief) => ({
@@ -79,7 +79,7 @@ export function assess(view: PublicView, p: Personality, judgement?: (firmId: Fi
     result: forecast(view, { horizon, shocks: [belief] }),
   }));
   const outlook: Record<FirmId, FirmOutlook> = {};
-  for (const { id } of FIRMS) {
+  for (const { id } of worldOf(balance).firms) {
     const base = calm.firms[id].totalReturn;
     let expected = base;
     let downside = 0;
@@ -139,7 +139,7 @@ function exposure(view: PublicView, investorId: InvestorId, assessment: Assessme
   const quotes = view.valuationHistory[view.valuationHistory.length - 1];
   let value = 0;
   let loss = 0;
-  for (const { id } of FIRMS) {
+  for (const id of Object.keys(assessment.outlook)) {
     const held = holding(view, id, investorId) * quotes[id].price;
     value += held;
     loss += held * assessment.outlook[id].downside;
@@ -220,10 +220,10 @@ export function decide(
   const sales: Candidate[] = [];
   const bestAlternative = Math.max(
     0,
-    ...FIRMS.filter((f) => holding(view, f.id, 'marketFund') > 0).map((f) => outlook[f.id].expected),
+    ...worldOf(balance).firms.filter((f) => holding(view, f.id, 'marketFund') > 0).map((f) => outlook[f.id].expected),
   );
   const cashShort = cash < wealth * 0.15;
-  for (const { id, name } of FIRMS) {
+  for (const { id, name } of worldOf(balance).firms) {
     const owned = holding(view, id, investorId);
     if (owned === 0) continue;
     const o = outlook[id];
@@ -285,7 +285,7 @@ export function decide(
   // Purchases, one at a time so that every choice sees the remaining cash.
   while (slots() > 0) {
     let best: (Candidate & { amount: number }) | undefined;
-    for (const { id, name, sector } of FIRMS) {
+    for (const { id, name, sector } of worldOf(balance).firms) {
       if (usedFirms.has(id)) continue;
       const price = quotes[id].price;
       const available = holding(view, id, 'marketFund');
@@ -313,7 +313,7 @@ export function decide(
             ? reachable * (0.5 + clamp((owned + shares) / balance.market.controlThreshold, 0, 1))
             : 0;
         const overshoot = p.seeksControl && owned >= balance.market.controlThreshold ? 0.5 : 0;
-        const synergy = FIRMS.some(
+        const synergy = worldOf(balance).firms.some(
           (f) =>
             f.id !== id &&
             holding(view, f.id, investorId) >= 10 &&
@@ -392,23 +392,25 @@ function bestPolicy(
 ): AiDecision | undefined {
   const p = PERSONALITIES[investorId as AiInvestorId];
   const balance = getBalance(view.balanceVersion);
-  const horizon = clamp(p.horizon + balance.ai.extraHorizon, 1, weeksRemaining(view));
+  const horizon = clamp(balance.ai.sharedHorizon ?? p.horizon + balance.ai.extraHorizon, 1, weeksRemaining(view));
   const quotes = view.valuationHistory[view.valuationHistory.length - 1];
   const ownValue = (result: Forecast) =>
     sum(
-      FIRMS.map(
+      worldOf(balance).firms.map(
         (f) => holding(view, f.id, investorId) * (result.firms[f.id].price + result.firms[f.id].dividends),
       ),
     );
-  for (const { id, name } of FIRMS) {
+  // In a large world an owner reviews one of its companies a week.
+  const mine = worldOf(balance).firms.filter((f) => view.firms[f.id].controller === investorId);
+  const reviewed = balance.ai.sharedHorizon ? mine.filter((_, i) => i === view.turn % mine.length) : mine;
+  for (const { id, name, sector } of reviewed) {
     const firm = view.firms[id];
-    if (firm.controller !== investorId) continue;
     const urgent =
       balance.maintenance.enabled &&
       firm.policy.outputLimitPct < 100 &&
       firm.condition < balance.maintenance.fullPerformance * FULL_CONDITION;
     if (!urgent && view.turn - (memory.lastBuy[`policy:${id}`] ?? -99) <= 2) continue;
-    const dividend: DividendPolicy = needsCash || p.seeksControl ? 'maximize' : 'standard';
+    const dividend: DividendPolicy = p.dividend ?? (needsCash || p.seeksControl ? 'maximize' : 'standard');
     const failedRecently = (firm.failures ?? []).some((week) => week > view.turn - 26);
     const maintenance = upkeepChoice(balance, firm.condition, needsCash, failedRecently);
     // A worn or cash-starved plant is never throttled: it could not pay for its recovery.
@@ -419,7 +421,12 @@ function bestPolicy(
         view.accounts[id] < cashReserve(balance, firm, view.prices) / 2);
     // In the living economy an output decision stands for a quarter.
     const settled = view.events !== undefined && view.turn - (memory.lastBuy[`limit:${id}`] ?? -99) < LIMIT_HOLD_WEEKS;
-    const limits = fragile ? ([100] as const) : settled ? [firm.policy.outputLimitPct] : OUTPUT_LIMITS;
+    // Holding output back can only pay where the owner has real weight in the sector.
+    const powerless =
+      balance.ai.sharedHorizon !== undefined &&
+      sum(mine.filter((f) => f.sector === sector).map((f) => f.capacity)) <
+        0.45 * sum(worldOf(balance).firms.filter((f) => f.sector === sector).map((f) => f.capacity));
+    const limits = fragile || powerless ? ([100] as const) : settled ? [firm.policy.outputLimitPct] : OUTPUT_LIMITS;
     const values = limits.map((outputLimitPct) => {
       const candidate: FirmPolicy = { dividend, outputLimitPct, maintenance };
       // Judged for ordinary conditions: chasing each swing of demand made owners
@@ -440,7 +447,7 @@ function bestPolicy(
       : { dividend, outputLimitPct: firm.policy.outputLimitPct, maintenance };
     if (balance.corp) {
       // Investing owners delegate to the board with their own strategy and let it save.
-      const mandate = p.seeksControl ? 'growth' : 'profit';
+      const mandate = p.mandate ?? (p.seeksControl ? 'growth' : 'profit');
       chosen = {
         ...chosen,
         dividend: firm.corp?.saving ? 'retain' : chosen.dividend,

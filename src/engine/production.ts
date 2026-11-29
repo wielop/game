@@ -10,8 +10,9 @@
  *     delivered; shortages are shared proportionally, households first for
  *     essential goods.
  */
+import { productionOrder } from './world/graph';
 import type { Balance } from './config/balance';
-import { ESSENTIAL_SECTORS, PRODUCTION_ORDER } from './config/world';
+import { worldOf } from './config/world';
 import type { FinalDemand } from './demand';
 import {
   allocateProportional,
@@ -24,7 +25,6 @@ import {
   waterFill,
 } from './resources';
 import {
-  SECTOR_IDS,
   type AccountId,
   type BySector,
   type Cents,
@@ -183,10 +183,11 @@ function affordableDemand(
   prices: BySector<Cents>,
 ): Partial<BySector<Qty>> {
   // Rounded up: payments are rounded per seller and must never exceed the cash.
-  const cost = SECTOR_IDS.reduce((total, s) => total + costOf(demand[s] ?? 0, prices[s]), 0);
+  const sectors = Object.keys(prices);
+  const cost = sectors.reduce((total, s) => total + costOf(demand[s] ?? 0, prices[s]), 0);
   if (cost <= cash) return demand;
   const result: Partial<BySector<Qty>> = {};
-  for (const s of SECTOR_IDS) {
+  for (const s of sectors) {
     const qty = demand[s];
     if (qty) result[s] = Math.floor((qty * cash) / cost);
   }
@@ -238,7 +239,8 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
   }
 
   const sectors = {} as BySector<SectorFlow>;
-  const order = PRODUCTION_ORDER;
+  const order = productionOrder(balance);
+  const essentials = new Set(worldOf(balance).sectors.filter((s) => s.essential).map((s) => s.id));
   /** Top-ups of input stock, paid only from cash left after this week's plan. */
   const restock: Record<FirmId, Partial<BySector<Qty>>> = {};
 
@@ -367,7 +369,7 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
         .filter((b) => b.qty > 0);
     if (foreign && importPrice < prices[sector]) importFor(industry());
 
-    const essential = ESSENTIAL_SECTORS.includes(sector);
+    const essential = essentials.has(sector);
     const requests: Request[] = [
       { buyer: 'households', qty: households[sector] ?? 0, priority: essential },
       ...firms.map((f) => ({

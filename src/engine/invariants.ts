@@ -1,6 +1,7 @@
 /** Hard checks run after every resolved week and after loading a save. */
+import { worldOf } from './config/world';
 import { getBalance } from './config/versions';
-import { FIRMS } from './config/world';
+
 import { bookEquity } from './companies';
 import { FULL_CONDITION } from './maintenance';
 import { replayBalances, totalMoney } from './ledger';
@@ -41,7 +42,7 @@ export function checkInvariants(state: GameState): void {
   });
 
   // Ownership: exactly 100 shares per firm, each with one owner.
-  for (const firm of FIRMS) {
+  for (const firm of worldOf(balance).firms) {
     const book = state.shares[firm.id];
     let total = 0;
     for (const [owner, shares] of Object.entries(book)) {
@@ -66,7 +67,7 @@ export function checkInvariants(state: GameState): void {
     if (!Number.isInteger(firm.condition) || firm.condition < 0 || firm.condition > FULL_CONDITION) {
       fail(`Invalid technical condition of ${firm.id}`);
     }
-    for (const stock of Object.values(firm.inventory)) {
+    for (const stock of Object.values(firm.inventory) as { qty: number; cost: number }[]) {
       if (!Number.isSafeInteger(stock.qty) || stock.qty < 0 || stock.cost < 0) {
         fail(`Invalid inventory of ${firm.id}`);
       }

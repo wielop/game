@@ -1,10 +1,12 @@
 /** MKT-01: the capital market. */
+import { FIRMS, INVESTOR_IDS } from '../classic';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { runAuction, type AuctionOrder } from '../../src/engine/capital/auction';
 import { fundQuotes } from '../../src/engine/capital/fund';
 import { MKT01 } from '../../src/engine/config/mkt01';
-import { CAREER_SCENARIO } from '../../src/engine/config/scenarios';
-import { FIRMS } from '../../src/engine/config/world';
+/** The 12-company career of 0.1.2–0.1.4. */
+const CAREER_SCENARIO = 'living-economy';
+
 import { checkInvariants } from '../../src/engine/invariants';
 import { totalMoney } from '../../src/engine/ledger';
 import { checkOrders } from '../../src/engine/orders';
@@ -13,7 +15,7 @@ import { sum } from '../../src/engine/resources';
 import { investorWealth, scoreOf } from '../../src/engine/scoring';
 import { deserializeSave, hashState, serializeSave } from '../../src/engine/serialization';
 import { createGame, resolveTurn } from '../../src/engine/turn';
-import { INVESTOR_IDS, type GameState, type InvestorId, type Order } from '../../src/engine/types';
+import { type GameState, type InvestorId, type Order } from '../../src/engine/types';
 import { sustainableEbitda, valueFirm } from '../../src/engine/valuation';
 
 /** The market suite runs on the balance of 0.1.3; CORP-01 has its own tests. */

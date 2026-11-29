@@ -33,7 +33,7 @@ export interface ScenarioConfig {
 }
 
 /** The scenario of a new career. */
-export const CAREER_SCENARIO = 'living-economy';
+export const CAREER_SCENARIO = 'expanded-economy';
 
 const nordOutage: CapacityEvent = {
   id: 'nord-outage',
@@ -142,7 +142,24 @@ export const SCENARIOS: Record<string, ScenarioConfig> = {
     events: [nordOutage],
     openingNews,
   },
-  /** The standard career: nothing is scripted, the economy generates its own events. */
+  /** The standard career of WORLD-01: 48 companies and eight competitors. */
+  'expanded-economy': {
+    id: 'expanded-economy',
+    name: 'Rozszerzona gospodarka',
+    turns: 12,
+    investors: [
+      'player', 'kane', 'voss', 'crowe', 'hale', 'mercer', 'sterling', 'wolfe', 'cross',
+      'brandt', 'lindqvist', 'raman', 'reyes', 'falk', 'zielinski', 'duval',
+    ],
+    demandNoise: 0.04,
+    elasticityEnabled: true,
+    storageEnabled: true,
+    dividendsEnabled: true,
+    events: [],
+    dynamic: true,
+    openingNews: openingNews.slice(0, 2),
+  },
+  /** The career of 0.1.2–0.1.4: the same living economy with 12 companies. */
   'living-economy': {
     id: 'living-economy',
     name: 'Żywa gospodarka',

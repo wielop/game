@@ -2,7 +2,7 @@
 
 Nadrzędny dokument: `CODEX_SPEC.md`. **Gra jest karierą bez limitu czasu** (decyzja właściciela) — nie dodawaj
 trybów o ustalonej długości. `createGame({ turns: liczba })` istnieje tylko dla referencji, zgodności i laboratorium.
-Stan: M0, M1, BAL-01, DOM-01, MKT-01 i CORP-01 gotowe (0.1.4). Następne zadanie: WORLD-01 —
+Stan: M0, M1, BAL-01, DOM-01, MKT-01, CORP-01 i WORLD-01 gotowe (0.1.5). Następne zadanie: WORLD-02 —
 **nie zaczynaj bez polecenia właściciela**. Otwarte decyzje: `docs/DECISION_LOG.md`.
 
 ## Polecenia
@@ -34,6 +34,10 @@ npx tsx scripts/lab/market.ts world dom01,mkt01 156 12 # płynność, przejęcia
 npx tsx scripts/lab/corp.ts owner 52 4                  # co opłaca się właścicielowi
 npx tsx scripts/lab/corp.ts monopoly 104 6              # dławienie kopalni z importem i bez
 npx tsx scripts/lab/corp.ts world mkt01,corp01 156 8
+npx tsx scripts/lab/world.ts 156 3                      # zdrowie dużego świata
+npx tsx scripts/lab/rivals.ts 15 250000 40 2            # liczba rywali i kapitał startowy
+npx tsx scripts/lab/perf.ts 48 52                       # wydajność; także 12|24|100|200|profile
+npx tsx scripts/lab/capex-orders.ts                     # prototyp ECO-13
 ```
 
 Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
@@ -56,8 +60,10 @@ Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
 - Gracz i AI przez tę samą `checkOrders`.
 - Zdarzenia losowe tylko przez `engine/domino`; każde losowanie z własnym kluczem `rngFor`. `state.world` nigdy
   nie trafia do `PublicView`, UI ani AI.
+- Listę spółek, sektorów i inwestorów bierz ze świata (`worldOf(balance)`), nigdy ze stałych. Testy starych
+  zachowań przypinaj do `balanceVersion`.
 - Moce, płace, receptury, koszty i wartość majątku spółki czytaj przez `corp/profile.ts`, nie z `firmConfig`.
-- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`, `dom01`, `mkt01`, `corp01`) nie zmieniaj** — utwórz nową przez
+- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`, `dom01`, `mkt01`, `corp01`, `world01`) nie zmieniaj** — utwórz nową przez
   `deriveBalance`, zarejestruj w `versions.ts`, porównaj w laboratorium na tych samych seedach i opisz.
   Stare zapisy grają dalej na swojej konfiguracji.
 - Zmiana kształtu stanu: podnieś `SCHEMA_VERSION`, dopisz migrację w `migration.ts` i test na starym zapisie.
@@ -71,3 +77,4 @@ Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
 - Nie modyfikuj plików referencyjnych w katalogu głównym; `stress_test.py` uruchamiaj tylko z kopii.
 - Nie wyłączaj testów, żeby przeszły.
 - Bez multiplayera, logowania, płatności, zewnętrznych API i nowych sektorów przed akceptacją.
+- Zapisy gracza (`ui/storage.ts`) nigdy nie są usuwane.

@@ -1,6 +1,6 @@
 /** Turns raw game records into comparison tables. Returns are fractions of start capital. */
-import { FIRMS } from '../../src/engine/config/world';
-import { SECTOR_IDS } from '../../src/engine/types';
+
+import { FIRMS, SECTOR_IDS } from '../../tests/classic';
 import { STRATEGIES } from '../strategies';
 import { distribution, mean, quantile, type GameRecord } from './metrics';
 

@@ -4,17 +4,18 @@
  *   npx tsx scripts/lab/market.ts world <config,config> <weeks> <seeds> [prefix]
  *   npx tsx scripts/lab/market.ts dividends <config,config> <weeks> <seeds> [prefix]
  */
+import { FIRMS, INVESTOR_IDS } from '../../tests/classic';
 import { execFile } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { getBalance } from '../../src/engine/config/versions';
-import { FIRMS } from '../../src/engine/config/world';
+
 import { buyCost } from '../../src/engine/exchange';
 import { investorWealth, scoreOf } from '../../src/engine/scoring';
 import { serializeSave } from '../../src/engine/serialization';
 import { createGame, resolveTurn } from '../../src/engine/turn';
-import { INVESTOR_IDS, isTrade, type DividendPolicy } from '../../src/engine/types';
+import { isTrade, type DividendPolicy } from '../../src/engine/types';
 import { mean, quantile } from './metrics';
 
 interface Job {

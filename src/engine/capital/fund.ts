@@ -3,8 +3,9 @@
  * only and are binding for the week: a ladder of asks from the shares it really
  * holds and of bids from the cash it can spare.
  */
+import { worldOf } from '../config/world';
 import type { Balance } from '../config/balance';
-import { FIRMS } from '../config/world';
+
 import type { AccountId, Cents, FirmId, MarketState, StandingOffer, Valuation } from '../types';
 import type { Answer } from './settle';
 
@@ -39,6 +40,9 @@ export function fundPromises(state: Pick<FundContext, 'market'>, firmId?: FirmId
   return { shares, cash };
 }
 
+/** What the fund asks per share for a negotiated block of this size: a certain sale. */
+export const fundBlockPrice = (value: Cents, shares: number): Cents => Math.round(value * (1.1 + 0.002 * shares));
+
 /**
  * The fund's answer to a negotiated block (CORP-01). It sells only what it holds
  * and buys only from spare cash and room, and wants a better price than on the
@@ -52,7 +56,7 @@ export function fundAnswer(balance: Balance, state: FundContext, offer: Standing
   const money = (c: Cents) => `${Math.round(c / 100)} $`;
   if (offer.side === 'buy') {
     if (offer.shares > held - promised.shares) return { decision: 'reject', note: `fundusz ma tylko ${held - promised.shares} udziałów.` };
-    const wanted = Math.round(value * (1.1 + 0.002 * offer.shares));
+    const wanted = fundBlockPrice(value, offer.shares);
     if (offer.price >= wanted) return { decision: 'accept', note: 'sprzedaje pakiet.' };
     return offer.price >= 0.9 * wanted
       ? { decision: 'counter', price: wanted, note: `Za pakiet tej wielkości chce ${money(wanted)} za udział.` }
@@ -83,7 +87,7 @@ export function fundQuotes(balance: Balance, state: FundContext, firmId: FirmId)
     stock -= shares;
   }
   // Spare cash is split evenly, so quotes for all companies can be honoured at once.
-  let budget = Math.floor(Math.max(0, state.accounts.marketFund - rules.reserve - promised.cash) / FIRMS.length);
+  let budget = Math.floor(Math.max(0, state.accounts.marketFund - rules.reserve - promised.cash) / worldOf(balance).firms.length);
   let room = Math.max(0, rules.maxHolding - held);
   for (const offset of rules.offsets) {
     const price = Math.round(value * (1 - offset));

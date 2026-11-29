@@ -4,12 +4,12 @@
  *
  *   npx tsx scripts/lab/maintenance.ts <config> <weeks> <seeds> [prefix] [firm,firm]
  */
+import { FIRMS } from '../../tests/classic';
 import { execFile } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { getBalance } from '../../src/engine/config/versions';
-import { FIRMS, firmConfig } from '../../src/engine/config/world';
 import { createGame, resolveTurn } from '../../src/engine/turn';
 import type { MaintenanceLevel } from '../../src/engine/types';
 import { register } from './configs';
@@ -55,7 +55,7 @@ function play(job: Job): Result {
       const r = state.firms[id].reports.at(-1)!;
       upkeep += r.maintenance;
       repairs += r.repairs ?? 0;
-      output += r.output / 1e6 / firmConfig(id).capacity / job.weeks / job.firms.length;
+      output += r.output / 1e6 / FIRMS.find((f) => f.id === id)!.capacity / job.weeks / job.firms.length;
     }
     failures += state.news.filter((n) => n.turn === state.turn && n.event?.type === 'failure' && n.event.phase === 'active' && job.firms.includes(n.event.firmIds[0])).length;
   }

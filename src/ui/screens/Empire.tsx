@@ -1,7 +1,7 @@
 /** "My empire": the companies the player controls, what needs a decision and their management. */
 import { Fragment, useState } from 'react';
 import { bookEquity } from '../../engine/companies';
-import { FIRMS } from '../../engine/config/world';
+
 import { profile } from '../../engine/corp/profile';
 import { committedCapex, openProject } from '../../engine/corp/projects';
 import { holding } from '../../engine/exchange';
@@ -10,16 +10,16 @@ import { FirmLink, Panel, SectorTag, Stat } from '../components/common';
 import { Investments } from '../components/Investments';
 import { Management } from '../components/Management';
 import { useUi } from '../context';
-import { money, percent, units } from '../format';
+import { capacityUnits, money, percent, units } from '../format';
 
 export function Empire() {
-  const { game, rules, open } = useUi();
-  const controlled = FIRMS.filter((f) => game.firms[f.id].controller === 'player');
+  const { game, rules, open, world } = useUi();
+  const controlled = world.firms.filter((f) => game.firms[f.id].controller === 'player');
   const [selected, setSelected] = useState<string | null>(controlled[0]?.id ?? null);
   const values = game.valuationHistory.at(-1)!;
 
   if (controlled.length === 0) {
-    const closest = FIRMS.map((f) => ({ ...f, mine: holding(game, f.id, 'player') })).filter((f) => f.mine > 0).sort((a, b) => b.mine - a.mine);
+    const closest = world.firms.map((f) => ({ ...f, mine: holding(game, f.id, 'player') })).filter((f) => f.mine > 0).sort((a, b) => b.mine - a.mine);
     return (
       <div className="screen">
         <Panel title="Moje imperium" testId="empire">
@@ -82,7 +82,7 @@ export function Empire() {
                     <td className="num">{percent(r.mine / rules.market.sharesPerFirm)}</td>
                     <td className="num">{money(game.accounts[r.id])}<span className="muted block">kapitał {money(bookEquity(r.firm, game.accounts[r.id]))}</span></td>
                     <td className="num">{r.report ? money(r.report.ebitda) : '—'}</td>
-                    <td className="num">{r.report ? `${units(r.report.output)} / ${r.plant.units}` : r.plant.units}</td>
+                    <td className="num">{r.report ? `${units(r.report.output)} / ${capacityUnits(r.plant.units)}` : capacityUnits(r.plant.units)}</td>
                     <td className="num">{percent(r.firm.condition / FULL_CONDITION)}</td>
                     <td>{r.project ? <>{rules.corp!.projects[r.project.type].name}<span className="muted block">{r.project.progress}/{r.project.weeks} tyg. · zostało {money(r.project.cost - r.project.paid)}</span></> : '—'}</td>
                     <td className={r.alerts.length ? 'down' : 'muted'}>{r.alerts.join(', ') || 'nic'}</td>

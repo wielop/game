@@ -4,9 +4,10 @@
  *
  *   npx tsx scripts/lab/dividends.ts <config> [seeds]
  */
+import { FIRMS } from '../../tests/classic';
 import { CLASSIC, deriveBalance, type Balance } from '../../src/engine/config/balance';
 import { getBalance, registerBalance } from '../../src/engine/config/versions';
-import { FIRMS } from '../../src/engine/config/world';
+
 import { sellProceeds } from '../../src/engine/exchange';
 import { checkOrders } from '../../src/engine/orders';
 import { createGame, resolveTurn } from '../../src/engine/turn';

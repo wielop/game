@@ -1,3 +1,4 @@
+import { INVESTOR_IDS } from '../classic';
 import { describe, expect, it } from 'vitest';
 import { buyCost, holding, marginalPrice, sellProceeds, settleTrades } from '../../src/engine/exchange';
 import { CLASSIC } from '../../src/engine/config/balance';
@@ -154,8 +155,8 @@ describe('settlement', () => {
 
 describe('control', () => {
   it('needs 51 shares and never goes to the market fund', () => {
-    expect(controllerOf({ marketFund: 100 }, 51)).toBeNull();
-    expect(controllerOf({ marketFund: 50, player: 50 }, 51)).toBeNull();
-    expect(controllerOf({ marketFund: 49, player: 51 }, 51)).toBe('player');
+    expect(controllerOf({ marketFund: 100 }, 51, INVESTOR_IDS)).toBeNull();
+    expect(controllerOf({ marketFund: 50, player: 50 }, 51, INVESTOR_IDS)).toBeNull();
+    expect(controllerOf({ marketFund: 49, player: 51 }, 51, INVESTOR_IDS)).toBe('player');
   });
 });

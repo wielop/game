@@ -2,12 +2,13 @@
  * How public information is turned into assumptions for projections. The player's
  * tools and the rivals use the same functions; neither sees the engine's world.
  */
+import { worldOf } from '../config/world';
 import type { Balance } from '../config/balance';
 import type { ShockRule } from '../config/dynamics';
 import type { ShockAssumption } from '../forecast';
 import type { FirmRef } from '../corp/profile';
 import { replacementValue } from '../maintenance';
-import { SECTOR_IDS, type ActiveEvent, type Cents, type FirmId, type NewsItem, type SignalInfo, type ShockType } from '../types';
+import { type ActiveEvent, type Cents, type FirmId, type NewsItem, type SignalInfo, type ShockType } from '../types';
 import type { PublicView } from '../view';
 import { shockLabel } from './bulletins';
 
@@ -43,7 +44,7 @@ export function observedConditions(balance: Balance, view: PublicView): Conditio
   const result: Conditions = { shocks: [], demand: {}, instalments: {} };
   const last = view.sectorReports[view.sectorReports.length - 1];
   if (last) {
-    for (const sector of SECTOR_IDS) {
+    for (const sector of worldOf(balance).sectorIds) {
       for (const [buyer, ratio] of Object.entries(last[sector].finalDemand ?? {})) {
         result.demand[`${buyer}:${sector}`] = ratio;
       }

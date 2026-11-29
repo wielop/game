@@ -1,8 +1,9 @@
 /** Playtest 001: who gets a dividend, when a board decision applies, what it does to value. */
+import { FIRMS } from '../classic';
 import { describe, expect, it } from 'vitest';
 import { CLASSIC } from '../../src/engine/config/balance';
 import { BAL01 } from '../../src/engine/config/bal01';
-import { FIRMS } from '../../src/engine/config/world';
+
 import { cashReserve } from '../../src/engine/dividends';
 import { sum } from '../../src/engine/resources';
 import { createGame, resolveTurn } from '../../src/engine/turn';

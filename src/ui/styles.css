@@ -287,6 +287,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
 /* Capital market */
 .desk { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; align-items: start; min-width: 0; }
 .desk > div { min-width: 0; }
+.quick button.on { border-color: var(--gold); }
 .desk, .desk p { white-space: normal; }
 .market .trade-row td { max-width: 0; }
 .block { display: block; font-size: 11px; }
@@ -297,3 +298,22 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
 .analysis { border: 1px solid var(--line-strong); border-radius: 8px; padding: 10px 12px; min-width: 0; }
 .management label.check { flex-direction: row; align-items: flex-start; gap: 8px; }
 .management label.check input { width: auto; margin-top: 3px; }
+
+/* Long calculations */
+.busy-card { background: var(--panel); border: 1px solid var(--gold); border-radius: 10px; padding: 16px 24px; margin: auto; font: 600 15px var(--display); letter-spacing: 0.04em; }
+.overlay.busy { display: flex; z-index: 30; }
+
+/* Large world */
+.market-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 8px; }
+.market-tools label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+.market-tools .chips { margin: 0; }
+.star { background: none; border: 0; padding: 0 4px 0 0; color: var(--muted); cursor: pointer; }
+.star.on { color: var(--gold); }
+.rival summary { cursor: pointer; }
+.rival summary h2 { display: inline-block; margin: 0 8px 4px 0; }
+/* On a phone the market keeps name, price and action. */
+@media (max-width: 620px) {
+  .market .block.muted { display: none; }
+  .market .firm-cell { white-space: normal; }
+  .market-tools label, .market-tools input, .market-tools select { width: 100%; }
+}

@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { INVESTOR_IDS, isTrade, type OrderStatus } from '../../engine/types';
+import { isTrade, type OrderStatus } from '../../engine/types';
 import { ranking, scoreOf } from '../../engine/scoring';
 import { tradingCost } from '../../engine/summary';
 import { useUi } from '../context';
 import { firmName, investorName, money, orderLabel, signedMoney } from '../format';
-import { Delta, NewsList } from './common';
+import { Delta, headlines, NewsList } from './common';
 
 const STATUS: Record<OrderStatus, string> = {
   filled: 'Zrealizowane',
@@ -16,7 +16,7 @@ const STATUS: Record<OrderStatus, string> = {
 };
 
 export function WeekReport({ onClose }: { onClose: () => void }) {
-  const { game } = useUi();
+  const { game, world } = useUi();
   const week = game.turn - 1;
   const latest = game.wealthHistory[game.wealthHistory.length - 1];
   const now = scoreOf(latest.values.player);
@@ -27,7 +27,8 @@ export function WeekReport({ onClose }: { onClose: () => void }) {
     .filter((t) => t.turn === week && t.reason === 'dividend' && t.to === 'player')
     .reduce((sum, t) => sum + t.amount, 0);
   const news = game.news.filter((n) => n.turn === week + 1).sort((a, b) => b.importance - a.importance);
-  const place = ranking(latest, [...INVESTOR_IDS]).find((r) => r.investorId === 'player')!.place;
+  const top = headlines(news, (id) => (game.shares[id]?.player ?? 0) > 0);
+  const place = ranking(latest, [...world.investorIds]).find((r) => r.investorId === 'player')!.place;
   const levy = game.ledger
     .filter((t) => t.turn === week && t.reason === 'circulation' && t.from === 'player')
     .reduce((sum, t) => sum + t.amount, 0);
@@ -54,7 +55,7 @@ export function WeekReport({ onClose }: { onClose: () => void }) {
           </div>
           <div>
             <span>Miejsce w rankingu</span>
-            <strong>{place} / {INVESTOR_IDS.length}</strong>
+            <strong>{place} / {world.investorIds.length}</strong>
           </div>
         </div>
         {cost < 0 && (
@@ -103,13 +104,19 @@ export function WeekReport({ onClose }: { onClose: () => void }) {
           </>
         )}
         <h3>Co się wydarzyło</h3>
-        {news.length > 0 ? <NewsList items={news} /> : <p className="muted">Spokojny tydzień: pełne dostawy i brak dużych zmian cen.</p>}
+        {news.length > 0 ? <NewsList items={top.shown} /> : <p className="muted">Spokojny tydzień: pełne dostawy i brak dużych zmian cen.</p>}
+        {top.rest > 0 && <p className="muted">Jeszcze {top.rest} mniej istotnych wiadomości w serwisie informacyjnym.</p>}
         <h3>Ruchy rywali</h3>
         {rivals.length === 0 ? (
           <p className="muted">Rywale nic nie zrobili.</p>
         ) : (
           <ul className="plain rivals">
-            {rivals.filter((d) => !d.status || d.status !== 'unfilled').map((d, i) => (
+            {rivals
+              .filter((d) => d.status !== 'unfilled')
+              // Of eight competitors show what changes ownership or companies, and their trades in the player's firms.
+              .filter((d) => rivals.length <= 12 || !isTrade(d.order) || (game.shares[d.order.firmId]?.player ?? 0) > 0)
+              .slice(0, 16)
+              .map((d, i) => (
               <li key={i}>
                 <b>{investorName(d.investorId)}:</b> {d.reason}
                 {isTrade(d.order) && d.filledShares !== d.order.shares && <em> (zrealizowano {d.filledShares} ud. {firmName(d.order.firmId)})</em>}

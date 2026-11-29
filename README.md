@@ -1,7 +1,8 @@
 # Capital Wars
 
-Turowa gra ekonomiczno-strategiczna. Wersja 0.1.4: budowanie imperium — inwestycje w kontrolowanych spółkach, import rudy, rynek kapitałowy i żywa gospodarka, w karierze bez limitu czasu — koniunktura,
-awarie zależne od stanu zakładów, wahania popytu, zdarzenia sektorowe i niepewne sygnały (12 spółek, 3 rywali AI).
+Turowa gra ekonomiczno-strategiczna. Wersja 0.1.5: **duży świat** — 48 spółek w 12 sektorach, 15 rywali AI i
+250 000 $ na start, popyt zależny od płac, inwestycje, import, rynek kapitałowy i żywa gospodarka w karierze bez
+limitu czasu. Starsze kariery grają dalej w świecie 12 spółek.
 
 ## Uruchomienie
 
@@ -21,7 +22,9 @@ Gra zapisuje się automatycznie w przeglądarce. Menu → „Kontynuuj” wznawi
 - `docs/DOM_01_REPORT.md` — pomiary, problemy i otwarte decyzje po DOM-01
 - `docs/MARKET_DESIGN.md`, `docs/MKT_01_REPORT.md` — rynek kapitałowy i wyniki
 - `docs/CORPORATE_MANAGEMENT.md`, `docs/CORP_01_REPORT.md` — inwestycje, magazyny, import i wyniki
-- `docs/WORLD_EXPANSION_PLAN.md` — przygotowanie większego świata
+- `docs/WORLD_DESIGN.md`, `docs/SECTOR_MODEL.md` — duży świat, sektory i spółki
+- `docs/WORLD_01_REPORT.md`, `docs/PERFORMANCE_REPORT.md` — raport i wydajność
+- `docs/WORLD_EXPANSION_PLAN.md` — plan większego świata
 - `docs/BALANCE_01.md` — korekta ekonomii: przyczyny, eksperymenty, wybrana konfiguracja
 - `docs/PLAYTEST_001.md`, `docs/ROADMAP.md` — wnioski z gry i plan
 - `docs/BALANCE_REPORT.md` — punkt odniesienia 0.1.0

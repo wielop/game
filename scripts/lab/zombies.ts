@@ -4,10 +4,11 @@
  *
  *   npx tsx scripts/lab/zombies.ts <minCapacityFactor> [weeks] [seeds]
  */
+import { FIRMS } from '../../tests/classic';
 import { BAL01 } from '../../src/engine/config/bal01';
 import { deriveBalance } from '../../src/engine/config/balance';
 import { registerBalance } from '../../src/engine/config/versions';
-import { FIRMS } from '../../src/engine/config/world';
+
 import { checkOrders } from '../../src/engine/orders';
 import { createGame, resolveTurn } from '../../src/engine/turn';
 import type { GameState, Order } from '../../src/engine/types';

@@ -1,8 +1,10 @@
 /** Registry of balance configurations a game can be started or resumed with. */
 import { BAL01 } from './bal01';
 import { CLASSIC, type Balance } from './balance';
+import { worldOf, type World } from './world';
 import { CORP01 } from './corp01';
 import { DOM01 } from './dom01';
+import { WORLD01 } from './world01';
 import { MKT01 } from './mkt01';
 
 const registry = new Map<string, Balance>([
@@ -11,10 +13,11 @@ const registry = new Map<string, Balance>([
   [DOM01.version, DOM01],
   [MKT01.version, MKT01],
   [CORP01.version, CORP01],
+  [WORLD01.version, WORLD01],
 ]);
 
 /** Balance of newly started games. */
-export const DEFAULT_BALANCE_VERSION = CORP01.version;
+export const DEFAULT_BALANCE_VERSION = WORLD01.version;
 
 /** Used by the balance laboratory to try configurations that are not published. */
 export function registerBalance(balance: Balance): void {
@@ -34,3 +37,6 @@ export function getBalance(version: string): Balance {
   if (!balance) throw new Error(`Unknown balance version: ${version}`);
   return balance;
 }
+
+/** The world a published balance version lives in. */
+export const worldFor = (version: string): World => worldOf(getBalance(version));

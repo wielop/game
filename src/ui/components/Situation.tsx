@@ -2,11 +2,12 @@
  * The living economy on one screen: business cycle, events in progress with their
  * observed effects, and open signals. Everything shown comes from the public view.
  */
-import { FIRMS, firmConfig } from '../../engine/config/world';
+import { useState } from 'react';
+import { firmConfig } from '../../engine/config/world';
 import { isFavourable, PHASE_NAMES, shockLabel } from '../../engine/domino/bulletins';
 import { openSignals } from '../../engine/domino/outlook';
 import { holding } from '../../engine/exchange';
-import { SECTOR_IDS, type ActiveEvent, type FirmId, type SectorId } from '../../engine/types';
+import { type ActiveEvent, type FirmId, type SectorId } from '../../engine/types';
 import { publicView } from '../../engine/view';
 import { useUi } from '../context';
 import { money, percent, signedPercent, units } from '../format';
@@ -81,8 +82,9 @@ function EventCard({ event }: { event: ActiveEvent }) {
 }
 
 export function Situation() {
-  const { game, rules, open } = useUi();
+  const { game, rules, open, world } = useUi();
   const view = publicView(game);
+  const [all, setAll] = useState(false);
   if (!view.events || !view.economy) return null;
   const signals = openSignals(view).sort((a, b) => b.signal.probability - a.signal.probability);
   const last = game.sectorReports.at(-1);
@@ -124,7 +126,7 @@ export function Situation() {
         </p>
         {last && (
           <div className="tiles" aria-label="Popyt odbiorców końcowych">
-            {SECTOR_IDS.map((s: SectorId) => {
+            {world.sectorIds.map((s: SectorId) => {
               const now = demandIndex(last[s].finalDemand);
               const then = demandIndex(earlier?.[s].finalDemand);
               if (now === undefined) return null;
@@ -143,14 +145,14 @@ export function Situation() {
         {events.length === 0 ? (
           <p className="muted">Spokojny okres: żadnych znanych zakłóceń.</p>
         ) : (
-          <ul className="events">{events.map((e) => <EventCard key={e.shockId} event={e} />)}</ul>
+          <ul className="events">{(all ? events : events.slice(0, 4)).map((e) => <EventCard key={e.shockId} event={e} />)}</ul>
         )}
         <h3>Sygnały i ostrzeżenia ({signals.length})</h3>
         {signals.length === 0 ? (
           <p className="muted">Brak aktualnych sygnałów. Część zdarzeń przychodzi bez ostrzeżenia.</p>
         ) : (
           <ul className="news" data-testid="signals">
-            {signals.map(({ item, signal, age }) => (
+            {(all ? signals : signals.slice(0, 5)).map(({ item, signal, age }) => (
               <li key={item.id} className={`news-${item.kind}`}>
                 <div className="news-head">
                   <span className={`kind kind-${item.kind}`}>
@@ -162,7 +164,7 @@ export function Situation() {
                   </span>
                 </div>
                 <div className="news-links">
-                  {(signal.firmIds.length > 0 ? signal.firmIds : FIRMS.map((f) => f.id)).slice(0, 4).map((id) => (
+                  {(signal.firmIds.length > 0 ? signal.firmIds : world.firms.map((f) => f.id)).slice(0, 4).map((id) => (
                     <FirmLink key={id} firmId={id} />
                   ))}
                   {mine(signal.firmIds).length > 0 && (
@@ -172,6 +174,11 @@ export function Situation() {
               </li>
             ))}
           </ul>
+        )}
+        {(events.length > 4 || signals.length > 5) && (
+          <button type="button" onClick={() => setAll(!all)} data-testid="all-events">
+            {all ? 'Pokaż tylko najważniejsze' : `Pokaż wszystkie (zdarzenia ${events.length}, sygnały ${signals.length})`}
+          </button>
         )}
         <p className="muted">
           Liczby przy sygnałach mówią, jak często doniesienia danej klasy się sprawdzają. Rywale widzą dokładnie to samo.

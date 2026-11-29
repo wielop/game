@@ -1,11 +1,12 @@
 /** The game is a career without a time limit. */
+import { FIRMS, INVESTOR_IDS } from '../classic';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { investorAttribution } from '../../src/engine/analysis';
 import { BAL01 } from '../../src/engine/config/bal01';
 import { CLASSIC } from '../../src/engine/config/balance';
 import { DOM01 } from '../../src/engine/config/dom01';
 import { DEFAULT_BALANCE_VERSION } from '../../src/engine/config/versions';
-import { FIRMS } from '../../src/engine/config/world';
+
 import { checkInvariants } from '../../src/engine/invariants';
 import { totalMoney } from '../../src/engine/ledger';
 import { checkOrders } from '../../src/engine/orders';
@@ -16,7 +17,7 @@ import { investorWealth } from '../../src/engine/scoring';
 import { deserializeSave, hashState, serializeSave } from '../../src/engine/serialization';
 import { positionResults } from '../../src/engine/summary';
 import { createGame, resolveTurn } from '../../src/engine/turn';
-import { INVESTOR_IDS, type GameState, type Order } from '../../src/engine/types';
+import { type GameState, type Order } from '../../src/engine/types';
 
 /** These suites cover the economy of 0.1.2, whatever the default balance is. */
 const start = (seed: string) => createGame({ scenarioId: 'energy-crisis', seed, turns: null, balanceVersion: DOM01.version });
@@ -54,7 +55,7 @@ describe('career', () => {
   }, 120_000);
 
   it('is the default kind of new game and never ends', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe('corp01');
+    expect(DEFAULT_BALANCE_VERSION).toBe('world01');
     expect(state.turns).toBeNull();
     expect(state.status).toBe('playing');
     expect(state.turn).toBe(WEEKS + 1);

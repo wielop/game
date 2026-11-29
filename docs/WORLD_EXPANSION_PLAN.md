@@ -1,5 +1,9 @@
 # Plan WORLD-01 — większy świat
 
+> **Zrealizowane w 0.1.5** (`WORLD_01_REPORT.md`). Poniżej plan sprzed prac, dla historii. Następne: WORLD-02 —
+> spółki jako część stanu (powstawanie i znikanie), rynek pierwotny, ewolucja świata; wydajność powyżej 100 spółek
+> (klonowanie stanu, prognozy) i Web Worker.
+
 Cel: ok. 40–50 spółek, 12 sektorów, 8 rywali; docelowo silnik na ponad 200 spółek i kilkudziesięciu inwestorów.
 Dokument powstał przy CORP-01 z audytu kodu.
 

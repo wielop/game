@@ -4,7 +4,7 @@
  */
 import type { Balance } from '../config/balance';
 import type { ShockRule } from '../config/dynamics';
-import { FIRMS, firmConfig, SECTOR_NAMES } from '../config/world';
+import { firmConfig, SECTOR_NAMES, worldOf } from '../config/world';
 import type { CyclePhase, EventInfo, FirmId, NewsItem, SectorId, Shock, ShockType } from '../types';
 
 export const PHASE_NAMES: Record<CyclePhase, string> = {
@@ -41,7 +41,7 @@ export function concernedFirms(balance: Balance, type: ShockType, firmIds: FirmI
   const rule = balance.dynamics!.shocks[type];
   if (!rule.demand) return firmIds;
   const sectors = new Set(rule.demand.map((k) => k.split(':')[1] as SectorId));
-  return FIRMS.filter((f) => sectors.has(f.sector)).map((f) => f.id);
+  return worldOf(balance).firms.filter((f) => sectors.has(f.sector)).map((f) => f.id);
 }
 
 const chance = (p: number) => `${Math.round(p * 100)} na 100`;

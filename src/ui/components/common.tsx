@@ -75,3 +75,20 @@ export function Stat(props: { label: string; value: ReactNode; hint?: string; te
     </div>
   );
 }
+
+/**
+ * What deserves attention first in a large world: weighty news and news about the
+ * player's holdings. The rest stays in the information screen.
+ */
+export function headlines(items: NewsItem[], holds: (firmId: string) => boolean, limit = 8): { shown: NewsItem[]; rest: number } {
+  const score = (n: NewsItem) => n.importance + (n.firmIds.some(holds) ? 2 : 0);
+  const relevant = items.filter((n) => score(n) >= 2).sort((a, b) => score(b) - score(a) || b.turn - a.turn);
+  const shown = items.length <= limit ? [...items].sort((a, b) => score(b) - score(a)) : relevant.slice(0, limit);
+  return { shown, rest: items.length - shown.length };
+}
+
+/** Lines worth drawing in a crowded race: the leaders and the player. */
+export function raceIds(table: { investorId: string }[], count = 5): string[] {
+  const leaders = table.slice(0, count).map((r) => r.investorId);
+  return leaders.includes('player') ? leaders : [...leaders, 'player'];
+}

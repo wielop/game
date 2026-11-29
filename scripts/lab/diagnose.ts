@@ -1,6 +1,7 @@
 /** Static view of one configuration at game start: price, yield and control cost per firm. */
+import { FIRMS } from '../../tests/classic';
 import { getBalance } from '../../src/engine/config/versions';
-import { FIRMS } from '../../src/engine/config/world';
+
 import { buyCost } from '../../src/engine/exchange';
 import { replacementValue, restoreCost, weeklyWear } from '../../src/engine/maintenance';
 import { createGame } from '../../src/engine/turn';

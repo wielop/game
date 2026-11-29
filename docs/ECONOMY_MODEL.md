@@ -148,6 +148,20 @@ obejmuje inwestycje w budowie; `netIncome = EBITDA − amortyzacja − danina �
 inwestycyjne (`capex`) nie są kosztem; dywidendy i danina omijają pieniądze na niezapłacone raty; import to płatność
 do rynku zewnętrznego poza krajową produkcją; magazynowanie 0,4% ceny bazowej tygodniowo.
 
+## Duży świat (`world01`, WORLD-01)
+
+48 spółek, 12 sektorów, 16 inwestorów: `WORLD_DESIGN.md` i `SECTOR_MODEL.md`. Różnice wobec `corp01`: popyt
+gospodarstw z dochodu i oszczędności, trend popytu eksportowego, zdarzenia nowych sektorów (maks. 8 naraz), import
+czterech surowców i półproduktów, kalibrowane salda kont, 150 zleceń tygodniowo (limit techniczny), księga 6 tygodni.
+
+### Wydatki inwestycyjne a popyt krajowy
+
+Nadal trafiają na rynek zewnętrzny. Prototyp (`scripts/lab/capex-orders.ts`, 104 tygodnie, 2 światy, założony podział
+50% budownictwo / 25% stal / 25% elektronika): jako zamówienia krajowe byłyby to średnio 9–12% produkcji budownictwa
+i 4–8% stali i elektroniki, ale w szczytach **44–49%** budownictwa i 22–33% pozostałych. Tak skokowy popyt wymaga
+kolejki zamówień, rezerwacji mocy i dostaw w czasie — inaczej wywoła skoki cen i niedokończone projekty. Przeniesione
+do ECO-13.
+
 ## Danina od bezczynnej gotówki — dług projektowy
 
 Właściciel **nie akceptuje** jej jako mechaniki docelowej. Działa tymczasowo, bo bez niej kariera zamiera.

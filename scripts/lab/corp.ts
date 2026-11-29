@@ -5,6 +5,7 @@
  *   npx tsx scripts/lab/corp.ts owner <weeks> <seeds>      # what an owner does with a company
  *   npx tsx scripts/lab/corp.ts monopoly <weeks> <seeds>   # both mines throttled, with and without imports
  */
+import { FIRMS, INVESTOR_IDS, SECTOR_IDS } from '../../tests/classic';
 import { execFile } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -12,14 +13,14 @@ import { fileURLToPath } from 'node:url';
 import { deriveBalance } from '../../src/engine/config/balance';
 import { CORP01 } from '../../src/engine/config/corp01';
 import { getBalance, registerBalance } from '../../src/engine/config/versions';
-import { FIRMS } from '../../src/engine/config/world';
+
 import { profile } from '../../src/engine/corp/profile';
 import { openProject, quoteProject } from '../../src/engine/corp/projects';
 import { isShortage, supplied } from '../../src/engine/intelligence';
 import { investorWealth, scoreOf } from '../../src/engine/scoring';
 import { serializeSave } from '../../src/engine/serialization';
 import { createGame, resolveTurn } from '../../src/engine/turn';
-import { INVESTOR_IDS, SECTOR_IDS, type FirmPolicy, type GameState, type Order, type ProjectType } from '../../src/engine/types';
+import { type FirmPolicy, type GameState, type Order, type ProjectType } from '../../src/engine/types';
 import { mean } from './metrics';
 
 registerBalance(deriveBalance(CORP01, 'lab:no-imports', 'no-imports', { corp: { ...CORP01.corp!, imports: {} } }));

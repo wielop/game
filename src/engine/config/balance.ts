@@ -22,6 +22,8 @@ export interface SectorConfig {
 export interface Balance {
   version: string;
   label: string;
+  /** World definition; absent = the classic world of 12 companies. */
+  worldId?: string;
   sectors: BySector<SectorConfig>;
   /** Weekly end demand at base prices, whole units. */
   finalDemand: { households: Partial<BySector<number>>; external: Partial<BySector<number>> };
@@ -33,6 +35,26 @@ export interface Balance {
   };
   /** Multiplies the demand noise of the scenario. */
   demandNoiseScale: number;
+  /** Further noise multiplier per sector (durable goods are bought unevenly). */
+  demandNoiseBySector?: Partial<BySector<number>>;
+  /** WORLD-01: household orders follow income and savings. */
+  households?: {
+    propensity: number;
+    draw: number;
+    buffer: number;
+    smoothing: number;
+    incomeElasticity: Partial<BySector<number>>;
+    bounds: [number, number];
+  };
+  /** WORLD-01: slow, bounded trend of export orders. */
+  growth?: {
+    drift: Record<CyclePhase, number>;
+    reversion: number;
+    noise: number;
+    bounds: [number, number];
+  };
+  /** Shorter windows for the bulkiest history of a large world. */
+  history?: { ledgerWeeks: number; decisionWeeks: number };
   pricing: {
     pressureMin: number;
     pressureMax: number;
@@ -158,6 +180,8 @@ export interface Balance {
     /** A return of this size over the horizon counts as fully attractive. */
     returnScale: number;
     extraHorizon: number;
+    /** All rivals look the same distance ahead, so they can share projections. */
+    sharedHorizon?: number;
   };
 }
 
@@ -237,7 +261,7 @@ export const CLASSIC: Balance = {
 };
 
 export type BalancePatch = {
-  [K in keyof Balance]?: Balance[K] extends object ? Partial<Balance[K]> : Balance[K];
+  [K in keyof Balance]?: NonNullable<Balance[K]> extends object ? Partial<NonNullable<Balance[K]>> : Balance[K];
 };
 
 /**

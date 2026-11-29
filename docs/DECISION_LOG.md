@@ -206,3 +206,22 @@ udziałów funduszu zostaje; następne zadanie WORLD-01.
 
 Otwarte: D-22 siła importu, D-23 wzrost popytu, D-24 przeciwwagi monopolu, D-25 koszty projektów.
 Szczegóły: `CORP_01_REPORT.md`.
+
+---
+
+# WORLD-01 (0.1.5)
+
+Decyzje właściciela: 48 spółek, 12 sektorów, kariera bez limitu; w trakcie prac: więcej rywali z liczbą i kapitałem
+startowym dobranymi ekonomicznie.
+
+| # | Decyzja |
+|---|---|
+| W-01 | Świat jako `WorldDefinition` wskazywany przez balans (`worldId`); brak = klasyczne 12 spółek. |
+| W-02 | **15 rywali, 250 000 $ na start** (pomiar w `WORLD_DESIGN.md`). |
+| W-03 | Popyt gospodarstw z dochodu i oszczędności, ograniczony do 0,75–1,30. |
+| W-04 | Handel detaliczny i nieruchomości jako usługi; ropa i gaz jako jeden produkt. |
+| W-05 | Zapisy w IndexedDB z poprzednim dobrym stanem; stare zapisy kopiowane, nigdy usuwane; schemat 6. |
+| W-06 | Kariery z roboczych wersji 0.1.5 (inna liczba rywali) nie są obsługiwane. |
+| W-07 | Krajowe zamówienia inwestycyjne odłożone do ECO-13. |
+
+Otwarte: D-26 słaby wzrost mocy i popytu, D-27 głębokość recesji, D-28 tempo przejęć przez rywali.

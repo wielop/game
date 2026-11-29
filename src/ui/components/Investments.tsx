@@ -5,7 +5,7 @@ import { estimateProject } from '../../engine/corp/board';
 import { committedCapex, isOpen, nextInstalment, PROJECT_TYPES, quoteProject } from '../../engine/corp/projects';
 import type { Profile } from '../../engine/corp/profile';
 import { checkOrders } from '../../engine/orders';
-import { SECTOR_IDS, type Order, type Project, type ProjectStatus, type ProjectType } from '../../engine/types';
+import { type Order, type Project, type ProjectStatus, type ProjectType } from '../../engine/types';
 import { publicView } from '../../engine/view';
 import { useUi } from '../context';
 import { money, percent, sectorName, signedMoney } from '../format';
@@ -53,7 +53,7 @@ const describe = (before: Profile, after: Profile, type: ProjectType): string[] 
   const lines: string[] = [];
   if (after.units !== before.units) lines.push(`moce nominalne ${before.units} → ${after.units} jedn.`);
   if (after.wage !== before.wage) lines.push(`płaca na jednostkę ${money(before.wage)} → ${money(after.wage)}`);
-  for (const s of SECTOR_IDS) {
+  for (const s of Object.keys({ ...before.recipe, ...after.recipe })) {
     if (before.recipe[s] !== after.recipe[s]) lines.push(`${sectorName(s).toLowerCase()} na jednostkę ${(before.recipe[s] ?? 0) / 1000} → ${(after.recipe[s] ?? 0) / 1000}`);
   }
   if (after.fixedCost !== before.fixedCost) lines.push(`koszty stałe ${money(before.fixedCost)} → ${money(after.fixedCost)} / tydz.`);

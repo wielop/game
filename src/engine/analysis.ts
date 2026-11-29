@@ -9,8 +9,7 @@
  *          - spread and price impact of selling today
  */
 import type { Balance } from './config/balance';
-import { getBalance } from './config/versions';
-import { FIRMS } from './config/world';
+import { getBalance, worldFor } from './config/versions';
 import { holding, sellProceeds } from './exchange';
 import { sum } from './resources';
 import type {
@@ -66,7 +65,7 @@ export function accumulate(market: Balance['market'], totals: InvestorTotals, we
   }
   for (const payment of week.dividends) position(payment.firmId).dividends += payment.amount;
   parts.levy -= week.levy;
-  for (const { id } of FIRMS) {
+  for (const id of Object.keys(week.after)) {
     const shares = week.held[id] ?? 0;
     if (shares === 0) continue;
     const change = equityChange(week.before[id], week.after[id]);
@@ -111,7 +110,7 @@ export function investorAttribution(state: GameState, investorId: InvestorId): A
   };
   // The score assumes everything is sold today.
   const quotes = state.valuationHistory[state.valuationHistory.length - 1];
-  for (const { id } of FIRMS) {
+  for (const { id } of worldFor(state.balanceVersion).firms) {
     const shares = holding(state, id, investorId);
     if (shares === 0) continue;
     const cost = quotes[id].price * shares - sellProceeds(market, quotes[id].price, shares);
@@ -127,9 +126,9 @@ export function investorAttribution(state: GameState, investorId: InvestorId): A
 /** All shares of all firms over the retained history: what was created and how it was priced. */
 export function marketAttribution(state: GameState): ValueParts & { dividends: Cents; startValue: Cents } {
   const first = state.valuationHistory[0];
-  const total = { ...emptyParts(), dividends: 0, startValue: sum(FIRMS.map((f) => first[f.id].equity)) };
+  const total = { ...emptyParts(), dividends: 0, startValue: sum(Object.values(first).map((v) => v.equity)) };
   for (let week = 1; week < state.valuationHistory.length; week++) {
-    for (const { id } of FIRMS) {
+    for (const id of Object.keys(first)) {
       const parts = equityChange(state.valuationHistory[week - 1][id], state.valuationHistory[week][id]);
       for (const key of Object.keys(parts) as (keyof ValueParts)[]) total[key] += parts[key];
     }

@@ -1,7 +1,8 @@
+import { FIRMS, INVESTOR_IDS } from '../classic';
 import { describe, expect, it } from 'vitest';
 import { decide } from '../../src/engine/ai/decide';
 import { CLASSIC } from '../../src/engine/config/balance';
-import { FIRMS } from '../../src/engine/config/world';
+
 import { SCENARIOS } from '../../src/engine/config/scenarios';
 import { checkInvariants, InvariantError } from '../../src/engine/invariants';
 import { totalMoney } from '../../src/engine/ledger';
@@ -13,7 +14,7 @@ import { positionResults, tradingCost } from '../../src/engine/summary';
 import { sellProceeds } from '../../src/engine/exchange';
 import { OrderError, resolveTurn, StaleTurnError } from '../../src/engine/turn';
 import { toQty } from '../../src/engine/resources';
-import { INVESTOR_IDS, type GameState, type Order } from '../../src/engine/types';
+import { type GameState, type Order } from '../../src/engine/types';
 import { publicView } from '../../src/engine/view';
 import { copy, newGame, playUntil } from '../helpers';
 

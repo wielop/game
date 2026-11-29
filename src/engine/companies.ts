@@ -10,11 +10,10 @@
  * of a week with unsold goods cover only what was actually sold.
  */
 import type { Balance } from './config/balance';
-import { firmConfig } from './config/world';
+import { firmConfig, worldOf } from './config/world';
 import type { FirmPlan, GoodsFlow } from './production';
 import { sum } from './resources';
 import {
-  SECTOR_IDS,
   type BySector,
   type Cents,
   type FirmState,
@@ -22,7 +21,7 @@ import {
 } from './types';
 
 export function inventoryValue(inventory: FirmState['inventory']): Cents {
-  return sum(Object.values(inventory).map((s: Stock) => s.cost));
+  return sum((Object.values(inventory) as Stock[]).map((s) => s.cost));
 }
 
 export function bookEquity(firm: FirmState, cash: Cents): Cents {
@@ -67,7 +66,7 @@ export function firmResult(
 ): FirmResult {
   const sectorId = firmConfig(firm.id).sector;
   const inventory: FirmState['inventory'] = {};
-  for (const s of SECTOR_IDS) {
+  for (const s of worldOf(balance).sectorIds) {
     const stock = firm.inventory[s];
     if (stock) inventory[s] = { ...stock };
   }
@@ -84,7 +83,7 @@ export function firmResult(
 
   let consumedCost = 0;
   let waste = 0;
-  for (const s of SECTOR_IDS) {
+  for (const s of worldOf(balance).sectorIds) {
     consumedCost += takeStock(inventory, s, plan.consumed[s] ?? 0);
     waste += takeStock(inventory, s, plan.wasted[s] ?? 0);
   }

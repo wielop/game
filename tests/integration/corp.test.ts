@@ -1,12 +1,13 @@
 /** CORP-01: investments, storage, imports and certain block offers. */
+import { FIRMS } from '../classic';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { deriveBalance, type Balance } from '../../src/engine/config/balance';
 import { CORP } from '../../src/engine/config/corp';
 import { CORP01 } from '../../src/engine/config/corp01';
 import { DYNAMICS } from '../../src/engine/config/dynamics';
-import { CAREER_SCENARIO } from '../../src/engine/config/scenarios';
+/** The 12-company career of 0.1.2–0.1.4. */
+const CAREER_SCENARIO = 'living-economy';
 import { DEFAULT_BALANCE_VERSION, registerBalance } from '../../src/engine/config/versions';
-import { FIRMS, firmConfig } from '../../src/engine/config/world';
 import { analyseProject } from '../../src/engine/corp/analysis';
 import { planBoard } from '../../src/engine/corp/board';
 import { profile } from '../../src/engine/corp/profile';
@@ -74,7 +75,7 @@ describe('projects', () => {
   });
 
   it('is the default career', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe(CORP01.version);
+    expect(DEFAULT_BALANCE_VERSION).toBe('world01');
   });
 
   it('pays in stages, books the work as an asset and adds capacity only on completion', () => {
@@ -307,7 +308,7 @@ describe('boards and rivals', () => {
   });
 
   it('invest on their own and keep the books right over years', () => {
-    let s = createGame({ scenarioId: CAREER_SCENARIO, seed: 'boards', turns: null });
+    let s = createGame({ scenarioId: CAREER_SCENARIO, seed: 'boards', turns: null, balanceVersion: CORP01.version });
     for (let i = 0; i < 156; i++) s = resolveTurn(s, []);
     checkInvariants(s);
     expect(FIRMS.reduce((a, f) => a + s.firms[f.id].corp!.capex, 0)).toBeGreaterThan(0);
@@ -315,16 +316,16 @@ describe('boards and rivals', () => {
     expect(serializeSave({ state: s, pending: [] }).length).toBeLessThan(2_800_000);
     const loaded = deserializeSave(serializeSave({ state: s, pending: [] })).state;
     expect(hashState(resolveTurn(loaded, []))).toBe(hashState(resolveTurn(s, [])));
-    let again = createGame({ scenarioId: CAREER_SCENARIO, seed: 'boards', turns: null });
+    let again = createGame({ scenarioId: CAREER_SCENARIO, seed: 'boards', turns: null, balanceVersion: CORP01.version });
     for (let i = 0; i < 156; i++) again = resolveTurn(again, []);
     expect(hashState(again)).toBe(hashState(s));
-    for (const f of FIRMS) expect(profile(CORP01, s.firms[f.id]).units).toBeLessThanOrEqual(firmConfig(f.id).capacity * 2);
+    for (const f of FIRMS) expect(profile(CORP01, s.firms[f.id]).units).toBeLessThanOrEqual(FIRMS.find((f) => f.id === f.id)!.capacity * 2);
   }, 120_000);
 });
 
 describe('block offers', () => {
   const books = () => {
-    const s = createGame({ scenarioId: CAREER_SCENARIO, seed: 'certain', turns: null });
+    const s = createGame({ scenarioId: CAREER_SCENARIO, seed: 'certain', turns: null, balanceVersion: CORP01.version });
     s.shares.terra = { marketFund: 0, player: 20, voss: 80 };
     s.accounts.external -= 40_000_000;
     s.accounts.player += 40_000_000;
@@ -334,7 +335,7 @@ describe('block offers', () => {
   };
 
   it('negotiate with the fund within what it holds and wants', () => {
-    const s = createGame({ scenarioId: CAREER_SCENARIO, seed: 'fund', turns: null });
+    const s = createGame({ scenarioId: CAREER_SCENARIO, seed: 'fund', turns: null, balanceVersion: CORP01.version });
     const value = s.valuationHistory[0].terra.price;
     s.accounts.external -= 40_000_000;
     s.accounts.player += 40_000_000;
@@ -359,7 +360,7 @@ describe('block offers', () => {
   });
 
   it('rivals also offer packages for sale', () => {
-    let s = createGame({ scenarioId: CAREER_SCENARIO, seed: 'sellers', turns: null });
+    let s = createGame({ scenarioId: CAREER_SCENARIO, seed: 'sellers', turns: null, balanceVersion: CORP01.version });
     let sales = 0;
     for (let i = 0; i < 104; i++) {
       s = resolveTurn(s, []);

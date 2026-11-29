@@ -4,7 +4,8 @@ import type { ScenarioConfig } from './config/scenarios';
 import { pow } from './math';
 import { rngFor } from './random';
 import { clamp, toQty } from './resources';
-import { SECTOR_IDS, type BySector, type Cents, type Qty, type SectorId } from './types';
+import { worldOf } from './config/world';
+import type { BySector, Cents, Qty, SectorId } from './types';
 
 export interface FinalDemand {
   households: Partial<BySector<Qty>>;
@@ -36,7 +37,7 @@ export function finalDemand(
 ): FinalDemand {
   const result: FinalDemand = { households: {}, external: {} };
   for (const buyer of ['households', 'external'] as const) {
-    for (const sector of SECTOR_IDS) {
+    for (const sector of worldOf(balance).sectorIds) {
       const units = balance.finalDemand[buyer][sector];
       if (!units) continue;
       const elasticity = scenario.elasticityEnabled ? (balance.elasticity[buyer][sector] ?? 0) : 0;
@@ -46,7 +47,7 @@ export function finalDemand(
         balance.sectors[sector].basePrice,
         elasticity,
       );
-      const amplitude = scenario.demandNoise * balance.demandNoiseScale;
+      const amplitude = scenario.demandNoise * balance.demandNoiseScale * (balance.demandNoiseBySector?.[sector] ?? 1);
       if (noise && amplitude > 0) {
         multiplier *= noiseMultiplier(noise.seed, noise.turn, buyer, sector, amplitude);
       }

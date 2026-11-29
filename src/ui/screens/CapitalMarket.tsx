@@ -1,20 +1,86 @@
 import { Fragment, useState } from 'react';
-import { fundQuotes } from '../../engine/capital/fund';
-import { FIRMS } from '../../engine/config/world';
+import { fundBlockPrice, fundQuotes } from '../../engine/capital/fund';
 import { holding } from '../../engine/exchange';
-import { SECTOR_IDS, type SectorId } from '../../engine/types';
+import { type SectorId } from '../../engine/types';
 import { Delta, FirmLink, Panel, SectorTag } from '../components/common';
 import { MarketDesk, OfferInbox } from '../components/MarketDesk';
 import { useUi } from '../context';
-import { money, percent, SECTOR_COLORS, sectorName } from '../format';
+import { compact, money, percent, SECTOR_COLORS, sectorName, signedPercent } from '../format';
+
+/** The last trade against today's valuation, in words: it is not a gain or a loss. */
+const againstValue = (gap: number): string =>
+  Math.abs(gap) < 0.0005 ? 'równo z wyceną' : `${percent(Math.abs(gap), 1)} ${gap < 0 ? 'poniżej' : 'powyżej'} wyceny`;
+
+type SortKey = 'sector' | 'cap' | 'yield' | 'change' | 'liquidity' | 'mine';
+
+const SORTS: [SortKey, string][] = [
+  ['sector', 'sektora'], ['cap', 'kapitalizacji'], ['yield', 'rentowności'], ['change', 'zmiany wyceny (4 tyg.)'],
+  ['liquidity', 'płynności (obrót 8 tyg.)'], ['mine', 'Twoich udziałów'],
+];
+
+const WATCHED = 'capital-wars.watched';
+
+/** A viewer's own list; losing it changes nothing in the game. */
+function useWatched(): [Set<string>, (id: string) => void] {
+  const [watched, setWatched] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(WATCHED) ?? '[]') as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const toggle = (id: string) => {
+    const next = new Set(watched);
+    if (!next.delete(id)) next.add(id);
+    setWatched(next);
+    try {
+      localStorage.setItem(WATCHED, JSON.stringify([...next]));
+    } catch {
+      /* The list stays for this visit. */
+    }
+  };
+  return [watched, toggle];
+}
 
 export function CapitalMarket() {
-  const { game, rules, pending } = useUi();
+  const { game, rules, pending, world } = useUi();
   const [filter, setFilter] = useState<SectorId | 'all'>('all');
   const [open, setOpen] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<SortKey>('sector');
+  const [only, setOnly] = useState<'all' | 'affordable' | 'watched' | 'mine'>('all');
+  const [watched, toggle] = useWatched();
   const values = game.valuationHistory.at(-1)!;
   const market = game.market!;
   const stale = rules.exchange!.staleAfter;
+  const cash = game.accounts.player;
+  const control = rules.market.controlThreshold;
+
+  /** What the missing shares of a controlling block would cost from the fund today. */
+  const controlCost = (id: string) => {
+    const need = Math.max(0, control - holding(game, id, 'player'));
+    return need * fundBlockPrice(values[id].price, need);
+  };
+  const recent = game.volumeHistory.slice(-8);
+  const key: Record<SortKey, (id: string, index: number) => number> = {
+    sector: (_id, index) => -index,
+    cap: (id) => values[id].equity,
+    yield: (id) => values[id].normalizedEbitda / Math.max(1, values[id].equity),
+    change: (id) => values[id].price / Math.max(1, game.valuationHistory.at(-5)?.[id].price ?? values[id].price),
+    liquidity: (id) => recent.reduce((a, w) => a + (w[id] ?? 0), 0),
+    mine: (id) => holding(game, id, 'player'),
+  };
+  const text = search.trim().toLowerCase();
+  const rows = world.firms
+    .map((firm, index) => ({ ...firm, rank: key[sort](firm.id, index) }))
+    .filter((f) => filter === 'all' || f.sector === filter)
+    .filter((f) => !text || f.name.toLowerCase().includes(text))
+    .filter((f) =>
+      only === 'all' ||
+      (only === 'watched' && watched.has(f.id)) ||
+      (only === 'mine' && holding(game, f.id, 'player') > 0) ||
+      (only === 'affordable' && holding(game, f.id, 'player') < control && holding(game, f.id, 'marketFund') >= control - holding(game, f.id, 'player') && controlCost(f.id) <= cash))
+    .sort((a, b) => b.rank - a.rank);
 
   return (
     <div className="screen">
@@ -24,12 +90,29 @@ export function CapitalMarket() {
       <Panel title="Rynek kapitałowy" testId="market">
         <div className="chips" role="group" aria-label="Filtr sektorów">
           <button type="button" className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>Wszystkie</button>
-          {SECTOR_IDS.map((s) => (
+          {world.sectorIds.map((s) => (
             <button type="button" key={s} className={filter === s ? 'on' : ''} onClick={() => setFilter(s)}>
               <i style={{ background: SECTOR_COLORS[s] }} />{sectorName(s)}
             </button>
           ))}
         </div>
+        <div className="market-tools">
+          <label>Szukaj spółki
+            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="np. Union" data-testid="market-search" />
+          </label>
+          <label>Sortuj według
+            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} data-testid="market-sort">
+              {SORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+          <div className="chips" role="group" aria-label="Zakres listy">
+            {([['all', 'Cała lista'], ['affordable', 'Mogę przejąć'], ['watched', 'Obserwowane'], ['mine', 'Moje']] as const).map(([id, label]) => (
+              <button type="button" key={id} className={only === id ? 'on' : ''} onClick={() => setOnly(id)} data-testid={`only-${id}`}>{label}</button>
+            ))}
+          </div>
+        </div>
+        {only === 'affordable' && <p className="muted">Spółki, w których brakujące do kontroli udziały możesz dziś kupić od funduszu pewnym pakietem za posiadaną gotówkę.</p>}
+        {rows.length === 0 && <p className="muted" role="status">Żadna spółka nie pasuje do filtrów.</p>}
         <div className="scroll">
           <table className="market">
             <thead>
@@ -37,45 +120,55 @@ export function CapitalMarket() {
                 <th>Spółka</th>
                 <th title="Szacunek z publicznych danych o zyskach i majątku">Wycena</th>
                 <th className="wide" title="Cena ostatniej aukcji">Ostatni kurs</th>
-                <th className="wide">Kurs / wycena</th>
-                <th className="wide" title="Najlepsza oferta kupna i sprzedaży funduszu w tym tygodniu oraz spread między nimi">Fundusz</th>
-                <th className="wide" title="Udziały, które fundusz sprzeda w tym tygodniu, i obrót z ostatniego tygodnia">Dostępne</th>
+                <th className="wide" title="O ile zmieniła się wycena udziału — to ona buduje Twój majątek">Zmiana wyceny</th>
+                <th className="wide" title="Znormalizowany tygodniowy zysk wobec wyceny">Rentowność</th>
+                <th className="wide" title="Oferta funduszu w tym tygodniu i obrót z ostatniego">Fundusz</th>
                 <th>Twoje</th>
                 <th />
               </tr>
             </thead>
             <tbody>
-              {FIRMS.filter((f) => filter === 'all' || f.sector === filter).map((firm) => {
+              {rows.map((firm) => {
                 const value = values[firm.id];
                 const last = market.last[firm.id];
                 const age = last ? game.turn - 1 - last.turn : undefined;
                 const fund = fundQuotes(rules, game, firm.id);
                 const order = pending.find((o) => o.firmId === firm.id && o.type !== 'policy');
                 const mine = holding(game, firm.id, 'player');
+                const week = game.valuationHistory.at(-2)?.[firm.id].price;
+                const month = game.valuationHistory.at(-5)?.[firm.id].price;
                 return (
                   <Fragment key={firm.id}>
                     <tr className={mine > 0 ? 'me' : ''}>
-                      <td><div className="firm-cell"><FirmLink firmId={firm.id} /><SectorTag sector={firm.sector} /></div></td>
+                      <td>
+                        <div className="firm-cell">
+                          <span>
+                            <button type="button" className={`star ${watched.has(firm.id) ? 'on' : ''}`} aria-pressed={watched.has(firm.id)} aria-label={`Obserwuj ${firm.name}`} onClick={() => toggle(firm.id)}>{watched.has(firm.id) ? '★' : '☆'}</button>
+                            <FirmLink firmId={firm.id} />
+                          </span>
+                          <SectorTag sector={firm.sector} />
+                        </div>
+                      </td>
                       <td className="num">
                         {money(value.price)}
                         {value.atAssetFloor && <abbr title="Wycenę wyznacza majątek, nie zyski.">majątek</abbr>}
+                        <span className="muted block" title="Wycena wszystkich udziałów">całość {compact(value.equity)}</span>
                       </td>
                       <td className="num wide">
                         {last ? money(last.price) : '—'}
                         <span className="muted block">
                           {last ? `t${last.turn}${age! >= stale ? ' · nieaktualny' : ''}` : 'brak transakcji'}
                         </span>
-                      </td>
-                      <td className="num wide">{last && age! < stale ? <Delta value={last.price / Math.max(1, value.price) - 1} /> : '—'}</td>
-                      <td className="num wide">
-                        <span className="block">sprzeda {fund.asks[0] ? money(fund.asks[0].price) : '—'}</span>
-                        <span className="block">kupi {fund.bids[0] ? money(fund.bids[0].price) : '—'}</span>
-                        <span className="muted block">
-                          {fund.asks[0] && fund.bids[0] ? `spread ${percent((fund.asks[0].price - fund.bids[0].price) / Math.max(1, value.price))}` : 'bez spreadu'}
-                        </span>
+                        {last && age! < stale && <span className="muted block">{againstValue(last.price / Math.max(1, value.price) - 1)}</span>}
                       </td>
                       <td className="num wide">
-                        {fund.asks.reduce((n, q) => n + q.shares, 0)} ud.
+                        {week ? <Delta value={value.price / Math.max(1, week) - 1} /> : '—'}
+                        {month && <span className="muted block">4 tyg.: {signedPercent(value.price / Math.max(1, month) - 1)}</span>}
+                      </td>
+                      <td className="num wide">{value.equity > 0 ? percent(value.normalizedEbitda / value.equity, 1) : '—'}</td>
+                      <td className="num wide">
+                        <span className="block">sprzeda {fund.asks.reduce((n, q) => n + q.shares, 0)} od {fund.asks[0] ? money(fund.asks[0].price) : '—'}</span>
+                        <span className="block">kupi {fund.bids.reduce((n, q) => n + q.shares, 0)} do {fund.bids[0] ? money(fund.bids[0].price) : '—'}</span>
                         <span className="muted block">obrót {game.volumeHistory.at(-1)?.[firm.id] ?? 0}</span>
                       </td>
                       <td className="num">{mine || '—'}</td>
@@ -100,8 +193,9 @@ export function CapitalMarket() {
           </table>
         </div>
         <p className="muted">
-          <b>Wycena</b> to szacunek wartości z publicznych danych; <b>kurs</b> powstaje tylko z transakcji. Brak transakcji
-          nie zmienia kursu. Ranking liczy wycenę, więc mała transakcja po wysokiej cenie nikogo nie wzbogaca.
+          <b>Wycena</b> to szacunek wartości z publicznych danych i po niej liczy się Twój majątek. <b>Ostatni kurs</b> to
+          cena transakcji z podanego tygodnia — może być starsza i różnić się od dzisiejszej wyceny; to nie jest Twój zysk
+          ani strata. Brak transakcji nie zmienia kursu.
         </p>
       </Panel>
     </div>

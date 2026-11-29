@@ -2,11 +2,12 @@
  * Score = realizable wealth: cash plus what the market would pay today for every
  * holding sold as a single block. Paper wealth is shown separately.
  */
+import { worldOf } from './config/world';
 import { fundQuotes } from './capital/fund';
 import { getBalance } from './config/versions';
-import { FIRMS } from './config/world';
+
 import { holding, sellProceeds } from './exchange';
-import { INVESTOR_IDS, type GameState, type InvestorId, type WealthEntry, type WealthSnapshot } from './types';
+import { type GameState, type InvestorId, type WealthEntry, type WealthSnapshot } from './types';
 
 type ScoringState = Pick<GameState, 'accounts' | 'shares' | 'valuationHistory' | 'balanceVersion'>;
 
@@ -20,7 +21,7 @@ export function investorWealth(state: ScoringState, investorId: InvestorId): Wea
     let paper = cash;
     let realizable = cash;
     let fundCash = Math.max(0, state.accounts.marketFund - balance.exchange.fund.reserve);
-    for (const firm of FIRMS) {
+    for (const firm of worldOf(balance).firms) {
       const shares = holding(state, firm.id, investorId);
       if (shares === 0) continue;
       paper += quotes[firm.id].price * shares;
@@ -37,7 +38,7 @@ export function investorWealth(state: ScoringState, investorId: InvestorId): Wea
   }
   let realizable = cash;
   let paper = cash;
-  for (const firm of FIRMS) {
+  for (const firm of worldOf(balance).firms) {
     const shares = holding(state, firm.id, investorId);
     if (shares === 0) continue;
     realizable += sellProceeds(market, quotes[firm.id].price, shares);
@@ -48,7 +49,7 @@ export function investorWealth(state: ScoringState, investorId: InvestorId): Wea
 
 export function wealthSnapshot(state: ScoringState, week: number): WealthSnapshot {
   const values = {} as WealthSnapshot['values'];
-  for (const id of INVESTOR_IDS) values[id] = investorWealth(state, id);
+  for (const id of worldOf(getBalance(state.balanceVersion)).investorIds) values[id] = investorWealth(state, id);
   return { week, values };
 }
 

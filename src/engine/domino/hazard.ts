@@ -4,7 +4,7 @@
  */
 import type { Balance } from '../config/balance';
 import type { FailureRule } from '../config/dynamics';
-import { firmConfig } from '../config/world';
+import { worldOf } from '../config/world';
 import { profile } from '../corp/profile';
 import { FULL_CONDITION, restoreCost, weeklyWear } from '../maintenance';
 import { clamp, toQty } from '../resources';
@@ -69,7 +69,7 @@ export function failureHazard(
 ): number {
   const dynamics = balance.dynamics;
   if (!dynamics) return 0;
-  const sector = firmConfig(firm.id).sector;
+  const sector = worldOf(balance).firm(firm.id).sector;
   return Math.min(
     dynamics.failure.maxHazard,
     dynamics.hazardScale * hazard(dynamics.failure, sector, hazardInputs(balance, firm, week)),

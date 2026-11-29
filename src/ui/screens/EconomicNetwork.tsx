@@ -1,91 +1,90 @@
+/**
+ * The economy as a map of sectors: who supplies whom. A sector opens into its
+ * companies, so a large world stays readable.
+ */
 import { useMemo, useState } from 'react';
-import type { Balance } from '../../engine/config/balance';
-import { FIRMS, firmConfig } from '../../engine/config/world';
 import { isFavourable, shockLabel } from '../../engine/domino/bulletins';
 import { openSignals } from '../../engine/domino/outlook';
 import { profile } from '../../engine/corp/profile';
-import { capacityFactor, FULL_CONDITION } from '../../engine/maintenance';
 import { holding } from '../../engine/exchange';
 import { forecast } from '../../engine/forecast';
+import { FULL_CONDITION } from '../../engine/maintenance';
+import { isShortage, supplied } from '../../engine/intelligence';
 import { toQty } from '../../engine/resources';
-import { SECTOR_IDS, type SectorId } from '../../engine/types';
+import { productionOrder } from '../../engine/world/graph';
 import { publicView } from '../../engine/view';
 import { Delta, FirmLink, Panel } from '../components/common';
 import { useUi } from '../context';
-import { firmName, investorName, money, percent, SECTOR_COLORS, sectorName, signedPercent, units } from '../format';
+import { capacityUnits, firmName, investorName, money, percent, SECTOR_COLORS, sectorName, signedPercent, units } from '../format';
 
-const W = 150;
-const H = 46;
-const COLUMNS = [80, 290, 510, 720, 925];
-const POSITIONS: Record<string, [column: number, y: number]> = {
-  nord: [0, 190], volta: [0, 330],
-  titan: [1, 60], terra: [1, 130], global: [1, 360], meridian: [1, 430],
-  atlas: [2, 60], nova: [2, 130], greenfield: [2, 360], agro: [2, 430],
-  metro: [3, 120], horizon: [3, 190],
-  external: [4, 90], households: [4, 390],
-};
-const BUYER_NAMES: Record<string, string> = { households: 'Gospodarstwa', external: 'Rynek zewn.' };
+const W = 132;
+const H = 52;
+const BUYERS: Record<string, string> = { households: 'Gospodarstwa', external: 'Rynek zewn.' };
 
-interface Edge {
-  from: string;
-  to: string;
-  sector: SectorId;
-  amount: number;
-  qty: number;
-}
-
-/** Every sector that needs the product of `sector`, directly or indirectly. */
-function downstream(sectors: Balance['sectors'], sector: SectorId): Map<SectorId, boolean> {
-  const result = new Map<SectorId, boolean>();
-  const queue: [SectorId, boolean][] = [[sector, true]];
-  while (queue.length) {
-    const [current, direct] = queue.shift()!;
-    for (const s of SECTOR_IDS) {
-      if (current in sectors[s].recipe && !result.has(s)) {
-        result.set(s, direct);
-        queue.push([s, false]);
-      }
-    }
-  }
-  return result;
-}
+type FlowFilter = 'all' | 'inputs' | 'outputs';
 
 export function EconomicNetwork() {
-  const { game, rules, selectedFirm, openFirm } = useUi();
-  const [selected, setSelected] = useState(selectedFirm);
-  const risk = game.news.filter((n) => n.turn <= game.turn && (n.risk || n.outage)).at(-1);
-  // Living economy: events in progress and open signals, from public information.
+  const { game, rules, selectedFirm, world } = useUi();
+  const [selected, setSelected] = useState(() => world.firm(selectedFirm).sector);
+  const [filter, setFilter] = useState<FlowFilter>('all');
   const view = publicView(game);
   const signals = view.events ? openSignals(view) : [];
-  const eventOf = (id: string) =>
-    view.events?.find((e) => e.firmIds.includes(id) && (e.type === 'failure' || !isFavourable(rules.dynamics!.shocks[e.type])));
-  const warnedAbout = (id: string) =>
-    signals.find(
-      (s) => s.signal.firmIds.includes(id) && (s.signal.type === 'failure' || !isFavourable(rules.dynamics!.shocks[s.signal.type])),
-    );
-  const [shockFirm, setShockFirm] = useState(
-    risk?.risk?.firmId ?? risk?.outage?.firmId ?? view.events?.find((e) => e.type === 'failure')?.firmIds[0] ?? 'nord',
-  );
+  const harmful = (type: string) => type === 'failure' || !isFavourable(rules.dynamics!.shocks[type]);
+  const eventsOf = (id: string) => view.events?.filter((e) => e.firmIds.includes(id) && harmful(e.type)) ?? [];
+  const warningsOf = (id: string) => signals.filter((s) => s.signal.firmIds.includes(id) && harmful(s.signal.type));
+  const [shockFirm, setShockFirm] = useState(view.events?.find((e) => e.type === 'failure')?.firmIds[0] ?? selectedFirm);
   const [loss, setLoss] = useState(60);
   const [duration, setDuration] = useState(3);
   const [simulated, setSimulated] = useState<{ firm: string; loss: number; duration: number; turn: number } | null>(null);
-
   const week = game.sectorReports.at(-1)?.energy.turn;
-  const edges: Edge[] = useMemo(() => {
-    if (week) {
-      return game.ledger
-        .filter((t) => t.turn === week && t.reason === 'goods')
-        .map((t) => ({ from: t.to, to: t.from, sector: t.sector!, amount: t.amount, qty: t.qty! }));
+  const sectorOf = (id: string) => world.firms.find((f) => f.id === id)?.sector ?? id;
+
+  // Columns follow the depth of the supply chain; end buyers come last.
+  const layout = useMemo(() => {
+    const depth: Record<string, number> = {};
+    for (const s of productionOrder(rules)) {
+      depth[s] = Math.max(-1, ...Object.keys(rules.sectors[s].recipe).map((i) => depth[i])) + 1;
     }
-    // Before the first week: possible links implied by the recipes.
-    return FIRMS.flatMap((seller) => [
-      ...FIRMS.filter((b) => seller.sector in rules.sectors[b.sector].recipe).map((b) => ({ from: seller.id, to: b.id, sector: seller.sector, amount: 0, qty: 0 })),
-      ...(['households', 'external'] as const)
-        .filter((b) => rules.finalDemand[b][seller.sector])
-        .map((b) => ({ from: seller.id, to: b, sector: seller.sector, amount: 0, qty: 0 })),
-    ]);
-  }, [game, rules, week]);
+    const last = Math.max(...Object.values(depth)) + 1;
+    depth.external = last;
+    depth.households = last;
+    const columns: string[][] = Array.from({ length: last + 1 }, () => []);
+    for (const id of [...productionOrder(rules), 'external', 'households']) columns[depth[id]].push(id);
+    const height = Math.max(...columns.map((c) => c.length)) * (H + 18) + 30;
+    const width = columns.length * (W + 42);
+    const position: Record<string, { x: number; y: number }> = {};
+    columns.forEach((column, i) => {
+      column.forEach((id, k) => {
+        position[id] = { x: i * (W + 42) + 6, y: 20 + ((k + 0.5) * (height - 30)) / column.length - H / 2 };
+      });
+    });
+    return { position, width, height };
+  }, [rules]);
+
+  const edges = useMemo(() => {
+    const sums = new Map<string, { from: string; to: string; amount: number; qty: number }>();
+    const add = (from: string, to: string, amount: number, qty: number) => {
+      const key = `${from}>${to}`;
+      const edge = sums.get(key) ?? { from, to, amount: 0, qty: 0 };
+      sums.set(key, { ...edge, amount: edge.amount + amount, qty: edge.qty + qty });
+    };
+    if (week) {
+      for (const t of game.ledger) {
+        if (t.turn !== week || t.reason !== 'goods') continue;
+        // Imports arrive from abroad.
+        add(t.to === 'external' ? 'external' : sectorOf(t.to), sectorOf(t.from), t.amount, t.qty!);
+      }
+    } else {
+      for (const s of world.sectorIds) {
+        for (const input of Object.keys(rules.sectors[s].recipe)) add(input, s, 0, 0);
+        for (const buyer of ['households', 'external'] as const) if (rules.finalDemand[buyer][s]) add(s, buyer, 0, 0);
+      }
+    }
+    return [...sums.values()].filter((e) => !(e.from === 'external'));
+  }, [game, rules, week, world]);
   const biggest = Math.max(1, ...edges.map((e) => e.amount));
+  const shown = (e: { from: string; to: string }) =>
+    (filter !== 'outputs' && e.to === selected) || (filter !== 'inputs' && e.from === selected);
 
   const projection = useMemo(() => {
     if (!simulated || simulated.turn !== game.turn || game.status !== 'playing') return null;
@@ -100,12 +99,12 @@ export function EconomicNetwork() {
     const span = Math.min(simulated.duration, horizon);
     const during = (run: typeof calm, id: string) => run.firms[id].output.slice(0, span).reduce((a, b) => a + b, 0);
     const firms = Object.fromEntries(
-      FIRMS.map((f) => {
+      world.firms.map((f) => {
         const base = during(calm, f.id);
         return [f.id, { output: base > 0 ? during(shocked, f.id) / base - 1 : 0, value: shocked.firms[f.id].totalReturn - calm.firms[f.id].totalReturn }];
       }),
     );
-    const sectors = SECTOR_IDS.map((s) => {
+    const sectors = world.sectorIds.map((s) => {
       const sum = (run: typeof calm) => run.sectors.slice(0, span).reduce((a, w) => a + w[s].delivered, 0);
       const peak = Math.max(...shocked.sectors.map((w) => w[s].nextPrice / rules.sectors[s].basePrice));
       return { sector: s, delivered: sum(calm) > 0 ? sum(shocked) / sum(calm) - 1 : 0, peak: peak - 1 };
@@ -113,21 +112,19 @@ export function EconomicNetwork() {
     return { horizon, firms, sectors };
   }, [simulated, game, rules]);
 
-  const isFirm = FIRMS.some((f) => f.id === selected);
+
+  const firms = world.firms.filter((f) => f.sector === selected);
   const suppliers = edges.filter((e) => e.to === selected);
   const customers = edges.filter((e) => e.from === selected);
-  const dependents = isFirm ? downstream(rules.sectors, firmConfig(selected).sector) : new Map<SectorId, boolean>();
-  const name = (id: string) => BUYER_NAMES[id] ?? firmName(id);
+  const name = (id: string) => BUYERS[id] ?? sectorName(id);
 
-  const path = (e: Edge) => {
-    const [fc, fy] = POSITIONS[e.from];
-    const [tc, ty] = POSITIONS[e.to];
-    const x1 = COLUMNS[fc] + W / 2;
-    const x2 = COLUMNS[tc] - W / 2;
-    const y1 = fy + H / 2;
-    const y2 = ty + H / 2;
+  const path = (e: { from: string; to: string }) => {
+    const a = layout.position[e.from];
+    const b = layout.position[e.to];
+    const x1 = a.x + W;
+    const x2 = b.x;
     const mid = (x1 + x2) / 2;
-    return `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`;
+    return `M${x1},${a.y + H / 2} C${mid},${a.y + H / 2} ${mid},${b.y + H / 2} ${x2},${b.y + H / 2}`;
   };
 
   return (
@@ -135,117 +132,96 @@ export function EconomicNetwork() {
       <Panel
         title="Mapa gospodarcza"
         testId="map"
-        aside={<span className="muted">{week ? `Rzeczywiste dostawy z tygodnia ${week}` : 'Możliwe powiązania przed pierwszym tygodniem'} · towar płynie w prawo</span>}
-      >
-        <div className="scroll">
-          <svg className="network" viewBox="0 0 1005 505" role="group" aria-label="Sieć zależności gospodarczych">
-            {['Energia', 'Ruda i transport', 'Stal i żywność', 'Budownictwo', 'Odbiorcy końcowi'].map((label, i) => (
-              <text key={label} x={COLUMNS[i]} y={22} textAnchor="middle" className="column-label">{label}</text>
+        aside={
+          <div className="chips" role="group" aria-label="Przepływy wybranego sektora">
+            {([['all', 'Wszystkie'], ['inputs', 'Dostawcy'], ['outputs', 'Odbiorcy']] as const).map(([id, label]) => (
+              <button type="button" key={id} className={filter === id ? 'on' : ''} onClick={() => setFilter(id)}>{label}</button>
             ))}
-            {edges.map((e) => {
-              const active = e.from === selected || e.to === selected;
-              return (
-                <path
-                  key={`${e.from}-${e.to}`}
-                  d={path(e)}
-                  fill="none"
-                  stroke={SECTOR_COLORS[e.sector]}
-                  strokeWidth={week ? 1 + (e.amount / biggest) * 7 : 1.5}
-                  opacity={active ? 0.9 : 0.09}
-                >
-                  <title>{`${name(e.from)} → ${name(e.to)}${week ? `: ${units(e.qty)} jedn., ${money(e.amount)}` : ''}`}</title>
-                </path>
-              );
-            })}
-            {Object.entries(POSITIONS).map(([id, [column, y]]) => {
-              const firm = game.firms[id];
-              const report = firm?.reports.at(-1);
-              const hit = projection?.firms[id];
-              const starved = report && (SECTOR_IDS as readonly string[]).includes(report.limiting);
-              const usable = firm ? (capacityFactor(rules, firm.condition) / FULL_CONDITION) * (firm.policy.outputLimitPct / 100) : 1;
-              // The factor of the week's start is at least today's, so a small margin avoids false alarms.
-              const down = firm && report && report.capacity < toQty(profile(rules, firm).units) * usable * 0.97;
-              const mine = firm ? holding(game, id, 'player') : 0;
-              const related = id === selected || edges.some((e) => (e.from === selected && e.to === id) || (e.to === selected && e.from === id));
-              const status = hit
-                ? `prognoza: ${signedPercent(hit.output, 0)}`
-                : !firm ? 'popyt końcowy'
-                : eventOf(id) ? `⚠ ${shockLabel(rules, eventOf(id)!.type, [id]).startsWith('Awaria') ? 'awaria' : 'zdarzenie'}`
-                : down ? '⚠ ograniczone moce'
-                : starved ? `⚠ brak: ${sectorName(report.limiting as SectorId).toLowerCase()}`
-                : warnedAbout(id) ? '! ostrzeżenie'
-                : report ? `produkcja ${units(report.output)}/${units(report.capacity)}`
-                : `moce ${profile(rules, firm).units}`;
+          </div>
+        }
+      >
+        <p className="muted">{week ? `Rzeczywiste dostawy z tygodnia ${week}` : 'Możliwe powiązania przed pierwszym tygodniem'} · towar płynie w prawo · kliknij sektor</p>
+        <div className="scroll">
+          <svg className="network" viewBox={`0 0 ${layout.width} ${layout.height}`} style={{ minWidth: Math.min(900, layout.width) }} role="group" aria-label="Sieć zależności sektorów">
+            {edges.map((e) => (
+              <path key={`${e.from}-${e.to}`} d={path(e)} fill="none" stroke={SECTOR_COLORS[e.from]} strokeWidth={week ? 1 + (e.amount / biggest) * 7 : 1.5} opacity={shown(e) ? 0.9 : 0.07}>
+                <title>{`${name(e.from)} → ${name(e.to)}${week ? `: ${units(e.qty)} jedn., ${money(e.amount)}` : ''}`}</title>
+              </path>
+            ))}
+            {Object.entries(layout.position).map(([id, at]) => {
+              const isSector = world.sectorIds.includes(id);
+              const mine = world.firms.filter((f) => f.sector === id && game.firms[f.id].controller === 'player').length;
+              const rivals = world.firms.filter((f) => f.sector === id && game.firms[f.id].controller && game.firms[f.id].controller !== 'player').length;
+              const flow = isSector ? game.sectorReports.at(-1)?.[id] : undefined;
+              const short = flow && isShortage(flow.desired, supplied(flow));
+              const troubled = isSector && world.firms.some((f) => f.sector === id && eventsOf(f.id).length > 0);
+              const warned = isSector && world.firms.some((f) => f.sector === id && warningsOf(f.id).length > 0);
+              const status = !isSector ? 'popyt końcowy' : short ? `⚠ dostawy ${percent(supplied(flow!) / flow!.desired)}` : troubled ? '⚠ zdarzenie' : warned ? '! ostrzeżenie' : `cena ${percent(game.prices[id] / rules.sectors[id].basePrice)}`;
               return (
                 <g
                   key={id}
-                  className={`node ${id === selected ? 'selected' : ''} ${(hit ? hit.output < -0.02 : down || starved || (firm && eventOf(id))) ? 'trouble' : ''} ${!hit && firm && warnedAbout(id) ? 'warned' : ''} ${hit && hit.output > 0.02 ? 'gain' : ''} ${related ? '' : 'dim'}`}
-                  transform={`translate(${COLUMNS[column] - W / 2},${y})`}
-                  tabIndex={0}
-                  role="button"
-                  aria-pressed={id === selected}
+                  className={`node ${id === selected ? 'selected' : ''} ${short || troubled ? 'trouble' : ''} ${warned ? 'warned' : ''}`}
+                  transform={`translate(${at.x},${at.y})`}
+                  tabIndex={isSector ? 0 : -1}
+                  role={isSector ? 'button' : undefined}
+                  aria-pressed={isSector ? id === selected : undefined}
                   aria-label={`${name(id)}: ${status}`}
-                  data-testid={`node-${id}`}
-                  onClick={() => setSelected(id)}
-                  onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setSelected(id))}
+                  data-testid={`sector-${id}`}
+                  onClick={() => isSector && setSelected(id)}
+                  onKeyDown={(e) => isSector && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setSelected(id))}
                 >
                   <rect width={W} height={H} rx={6} />
-                  <rect width={4} height={H} rx={2} className="stripe" fill={firm ? SECTOR_COLORS[firmConfig(id).sector] : '#64748b'} />
-                  <text x={12} y={19} className="node-name">{name(id)}{firm?.controller ? (firm.controller === 'player' ? ' ★' : ' ◆') : ''}</text>
-                  <text x={12} y={35} className="node-status">{status}{mine ? ` · masz ${mine}` : ''}</text>
+                  <rect width={4} height={H} rx={2} className="stripe" fill={isSector ? SECTOR_COLORS[id] : '#64748b'} />
+                  <text x={11} y={17} className="node-name">{name(id)}</text>
+                  <text x={11} y={32} className="node-status">{status}</text>
+                  <text x={11} y={45} className="node-status">{mine ? `★ twoje: ${mine}` : ''}{mine && rivals ? ' · ' : ''}{rivals ? `◆ rywali: ${rivals}` : ''}</text>
                 </g>
               );
             })}
           </svg>
         </div>
-        <p className="muted">Kliknij węzeł, aby zobaczyć jego powiązania. ★ Twoja kontrola, ◆ kontrola rywala. Grubość linii = wartość dostaw.</p>
       </Panel>
 
-      <div className="columns">
-        <Panel title={name(selected)} aside={isFirm ? <button type="button" className="link" onClick={() => openFirm(selected)}>Raport spółki →</button> : undefined} testId="node-details">
-          <h3>Kupuje od</h3>
-          {suppliers.length === 0 ? <p className="muted">Od nikogo.</p> : (
-            <ul className="plain">{suppliers.map((e) => <li key={e.from}>{name(e.from)} <span className="muted">({sectorName(e.sector).toLowerCase()}{week ? `, ${units(e.qty)} jedn., ${money(e.amount)}` : ''})</span></li>)}</ul>
-          )}
-          <h3>Sprzedaje do</h3>
-          {customers.length === 0 ? <p className="muted">Nikomu.</p> : (
-            <ul className="plain">{customers.map((e) => <li key={e.to}>{name(e.to)} <span className="muted">{week ? `${units(e.qty)} jedn., ${money(e.amount)}` : ''}</span></li>)}</ul>
-          )}
-          {isFirm && (eventOf(selected) || warnedAbout(selected)) && (
-            <>
-              <h3>Zdarzenia i ostrzeżenia</h3>
-              <ul className="plain">
-                {view.events!.filter((e) => e.firmIds.includes(selected)).map((e) => (
-                  <li key={e.shockId}>{shockLabel(rules, e.type, e.firmIds)} — od tygodnia {e.start}</li>
-                ))}
-                {signals.filter((s) => s.signal.firmIds.includes(selected)).map((s) => (
-                  <li key={s.item.id}>{s.item.title} <span className="muted">(ok. {Math.round(s.signal.probability * 100)} na 100)</span></li>
-                ))}
-              </ul>
-            </>
-          )}
-          {isFirm && (
-            <>
-              <h3>Właściciele</h3>
-              <p>{Object.entries(game.shares[selected]).sort(([, a], [, b]) => b - a).map(([o, n]) => `${investorName(o)} ${n}`).join(' · ')}</p>
-              <h3>Kto zależy od tej branży</h3>
-              {dependents.size === 0 ? <p className="muted">Nikt w przemyśle — to koniec łańcucha.</p> : (
-                <ul className="plain">
-                  {FIRMS.filter((f) => dependents.has(f.sector)).map((f) => (
-                    <li key={f.id}><FirmLink firmId={f.id} /> <span className="muted">{dependents.get(f.sector) ? 'bezpośrednio' : 'pośrednio'}</span></li>
-                  ))}
-                </ul>
-              )}
-              <p className="muted">Finansowanie między podmiotami pojawi się razem z kredytami.</p>
-            </>
-          )}
-        </Panel>
+      <Panel title={`Sektor: ${sectorName(selected)}`} testId="node-details">
+        <p className="muted">
+          Kupuje od: {suppliers.length ? suppliers.map((e) => name(e.from)).join(', ') : 'nikogo'} · sprzedaje: {customers.length ? customers.map((e) => name(e.to)).join(', ') : 'nikomu'}
+        </p>
+        <div className="scroll">
+          <table>
+            <thead><tr><th>Spółka</th><th>Produkcja / moce</th><th>Stan</th><th>Kontrola</th><th>Twoje</th><th>Uwagi</th></tr></thead>
+            <tbody>
+              {firms.map((f) => {
+                const firm = game.firms[f.id];
+                const report = firm.reports.at(-1);
+                const plant = profile(rules, firm);
+                const mine = holding(game, f.id, 'player');
+                const notes = [
+                  ...eventsOf(f.id).map((e) => shockLabel(rules, e.type, e.firmIds)),
+                  ...warningsOf(f.id).map((s) => s.item.title),
+                  ...(report && report.capacity < toQty(plant.units) * 0.7 ? ['ograniczone moce'] : []),
+                  ...(report && world.sectorIds.includes(report.limiting) ? [`brak: ${sectorName(report.limiting).toLowerCase()}`] : []),
+                ];
+                return (
+                  <tr key={f.id} className={mine > 0 ? 'me' : ''}>
+                    <td><FirmLink firmId={f.id} /></td>
+                    <td className="num">{report ? `${units(report.output)} / ${capacityUnits(plant.units)}` : capacityUnits(plant.units)}</td>
+                    <td className="num">{percent(firm.condition / FULL_CONDITION)}</td>
+                    <td>{firm.controller ? investorName(firm.controller) : <span className="muted">rozproszona</span>}</td>
+                    <td className="num">{mine || '—'}</td>
+                    <td className={notes.length ? 'down' : 'muted'}>{notes.join(', ') || '—'}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
 
         <Panel title="Symulator wstrząsu: co, jeśli…" testId="simulator">
           <div className="sim-form">
             <label>Spółka
               <select value={shockFirm} onChange={(e) => setShockFirm(e.target.value)}>
-                {FIRMS.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                {world.firms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
               </select>
             </label>
             <label>Utrata mocy: {loss}%
@@ -274,14 +250,13 @@ export function EconomicNetwork() {
               </table>
               <h3>Wpływ na zwrot z udziałów w {projection.horizon} tyg.</h3>
               <ul className="plain impact">
-                {Object.entries(projection.firms).sort(([, a], [, b]) => b.value - a.value).map(([id, f]) => (
+                {Object.entries(projection.firms).sort(([, a], [, b]) => Math.abs(b.value) - Math.abs(a.value)).slice(0, 12).map(([id, f]) => (
                   <li key={id}><FirmLink firmId={id} /> <Delta value={f.value} /></li>
                 ))}
               </ul>
             </div>
           )}
         </Panel>
-      </div>
     </div>
   );
 }

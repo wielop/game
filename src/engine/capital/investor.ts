@@ -5,7 +5,7 @@
 import type { Assessment } from '../ai/decide';
 import { PERSONALITIES, type AiInvestorId, type Personality } from '../ai/personalities';
 import { getBalance } from '../config/versions';
-import { FIRMS, firmConfig } from '../config/world';
+import { firmConfig, worldOf } from '../config/world';
 import { holding } from '../exchange';
 import { checkOrders } from '../orders';
 import { clamp, sum } from '../resources';
@@ -25,14 +25,15 @@ const percent = (v: number) => `${v >= 0 ? '+' : ''}${Math.round(v * 100)}%`;
 const valueOfFirm = (view: PublicView, id: FirmId) => view.valuationHistory[view.valuationHistory.length - 1][id].price;
 
 export function netWorth(view: PublicView, investorId: InvestorId): Cents {
-  return (view.accounts[investorId] ?? 0) + sum(FIRMS.map((f) => holding(view, f.id, investorId) * valueOfFirm(view, f.id)));
+  return (view.accounts[investorId] ?? 0) + sum(Object.keys(view.firms).map((id) => holding(view, id, investorId) * valueOfFirm(view, id)));
 }
 
 /** Expected return of each company relative to the typical one, bounded. */
 function relativeOutlook(assessment: Assessment): Record<FirmId, number> {
-  const sorted = FIRMS.map((f) => assessment.outlook[f.id].expected).sort((a, b) => a - b);
+  const ids = Object.keys(assessment.outlook);
+  const sorted = ids.map((id) => assessment.outlook[id].expected).sort((a, b) => a - b);
   const median = sorted[Math.floor(sorted.length / 2)];
-  return Object.fromEntries(FIRMS.map((f) => [f.id, clamp(0.5 * (assessment.outlook[f.id].expected - median), -0.12, 0.12)]));
+  return Object.fromEntries(ids.map((id) => [id, clamp(0.5 * (assessment.outlook[id].expected - median), -0.12, 0.12)]));
 }
 
 function strategic(view: PublicView, p: Personality, investorId: InvestorId, id: FirmId): number {
@@ -75,7 +76,7 @@ export function planMarket(
   const recently = (record: Record<FirmId, number>, id: FirmId, weeks: number) => view.turn - (record[id] ?? -99) <= weeks;
 
   // One block offer at most: the controller-to-be buys the missing part, the hunter buys from the cash-strapped.
-  const offerTargets = FIRMS.flatMap((f) => {
+  const offerTargets = worldOf(balance).firms.flatMap((f) => {
     const value = valueOfFirm(view, f.id);
     if (value <= 0 || recently(previous.lastBuy, `offer:${f.id}`, OFFER_COOLDOWN)) return [];
     return view.investors
@@ -83,9 +84,11 @@ export function planMarket(
       .flatMap((other) => {
         const theirs = holding(view, f.id, other);
         const need = threshold - mine(f.id);
-        if (p.seeksControl && p.preferredSectors.includes(f.sector) && mine(f.id) >= 28 && need > 0 && theirs >= need) {
-          const price = Math.round(value * 1.2);
-          return [{ firmId: f.id, other, shares: need, price, rank: 2, why: `Brakuje mu ${need} udziałów do kontroli; oferuje premię 20%.` }];
+        const wanted = p.anyTarget || p.preferredSectors.includes(f.sector);
+        if (p.seeksControl && wanted && mine(f.id) >= (p.offerFrom ?? 28) && need > 0 && theirs >= need) {
+          const premium = p.offerPremium ?? 1.2;
+          const price = Math.round(value * premium);
+          return [{ firmId: f.id, other, shares: need, price, rank: 2, why: `Brakuje mu ${need} udziałów do kontroli; oferuje premię ${Math.round((premium - 1) * 100)}%.` }];
         }
         const short = view.accounts[other] < 0.08 * netWorth(view, other);
         if (p.weights.dip > 0.5 && short && theirs >= 8 && rel[f.id] > 0) {
@@ -107,7 +110,7 @@ export function planMarket(
   // Selling a block: to raise cash, to leave a weakening company or to cash in on a modernisation.
   if (balance.corp && !decisions.some((d) => d.order.type === 'offer')) {
     const short = cash < 0.08 * wealth;
-    const sales = FIRMS.flatMap((f) => {
+    const sales = worldOf(balance).firms.flatMap((f) => {
       const owned = mine(f.id);
       const value = valueOfFirm(view, f.id);
       const keeps = p.seeksControl && p.preferredSectors.includes(f.sector);
@@ -159,7 +162,7 @@ export function planMarket(
 
   // Sales: urgent exits just below value, otherwise patient asks well above it.
   const cashShort = cash < wealth * 0.05;
-  for (const { id, name } of FIRMS) {
+  for (const { id, name } of worldOf(balance).firms) {
     const owned = mine(id);
     const value = valueOfFirm(view, id);
     if (owned === 0 || value <= 0 || trading.has(id) || recently(previous.lastBuy, id, 3)) continue;
@@ -167,7 +170,7 @@ export function planMarket(
     const overweight = (owned * value) / wealth > p.maxPosition;
     const controls = owned >= threshold;
     const keeps = p.seeksControl && p.preferredSectors.includes(firmConfig(id).sector);
-    const bad = rel[id] < -0.08 || outlook.expected < p.hurdle;
+    const bad = rel[id] < (p.exitBelow ?? -0.08) || outlook.expected < p.hurdle;
     if ((bad && !keeps) || (overweight && !p.seeksControl) || (cashShort && rel[id] < 0 && !controls)) {
       const shares = Math.max(1, Math.min(15, Math.ceil(owned / (bad ? 2 : 4))));
       const limit = Math.round(value * (0.97 + Math.max(0, rel[id])));
@@ -195,7 +198,7 @@ export function planMarket(
   let budget = Math.max(0, cash - reserve - promised - accepted);
   // Money piling up makes any reasonable return worth paying a little more for.
   const eager = cash > Math.max(2 * reserve, 0.2 * wealth) ? 0.04 : 0;
-  const ranked = FIRMS.map((f) => {
+  const ranked = worldOf(balance).firms.map((f) => {
     const value = valueOfFirm(view, f.id);
     const premium = INVEST_PREMIUM + eager + rel[f.id] + strategic(view, p, investorId, f.id) - clamp(assessment.outlook[f.id].downside * p.weights.risk, 0, 0.05);
     return { ...f, value, premium };
@@ -252,7 +255,7 @@ export function answerOffer(view: PublicView, offer: StandingOffer, assessment: 
     if (theirs < threshold && theirs + offer.shares >= threshold) {
       premium += 0.08;
       reasons.push('kupujący przejmie kontrolę');
-      const rivals = FIRMS.filter((f) => f.sector === sector && f.id !== id);
+      const rivals = worldOf(balance).firms.filter((f) => f.sector === sector && f.id !== id);
       if (rivals.every((f) => view.firms[f.id].controller === offer.from)) {
         premium += 0.15;
         reasons.push('powstałby monopol w sektorze');

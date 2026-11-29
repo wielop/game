@@ -1,5 +1,6 @@
 /** Dumps one game: prices, firm results and every AI decision. `npm run sim:trace -- <seed>` */
-import { FIRMS } from '../src/engine/config/world';
+
+import { FIRMS } from '../tests/classic';
 import { ranking } from '../src/engine/scoring';
 import { createGame, resolveTurn } from '../src/engine/turn';
 

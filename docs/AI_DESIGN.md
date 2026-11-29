@@ -58,17 +58,37 @@ tyle, ile fundusz może zapłacić.
 
 ## Charaktery
 
-| | Kane | Voss | Crowe |
-|---|---|---|---|
-| Horyzont | 5 | 4 | 4 |
-| Wiara w ostrzeżenie (niskie/podwyższone) | 10% / 25% | 35% / 65% | 45% / 75% |
-| Rezerwa gotówki (zwykle/w obronie) | 5% / 5% | 3% / 12% | 12% / 50% |
-| Maks. pozycja | 75% | 30% | 45% |
-| Analiza łańcucha | nie | tak | tak |
-| Szuka kontroli | tak | nie | nie |
-| Wyróżnik | energia, ruda, transport | dywersyfikacja | kupuje spadki |
+Kane, Voss i Crowe są w obu światach; pozostali tylko w dużym. Nowych dodaje się jako dane (`variant` w
+`ai/personalities.ts`).
 
-Crowe docelowo handluje wierzytelnościami (M2). Arthur Sterling i Adrian Wolfe wymagają kredytu (M2/M3).
+| Rywal | Typ | Cel | Preferowane sektory | Kontrola | Rezerwa (zwykle / obrona) | Horyzont |
+|---|---|---|---|---|---|---|
+| Marcus Kane | Monopolista | Kontrola nad wąskimi gardłami gospodarki | Energetyka, Wydobycie, Logistyka, Ropa i gaz, Paliwa | tak | 5% / 5% | 5 |
+| Eleanor Voss | Analityczka makro | Najlepszy zwrot skorygowany o ryzyko | wszystkie | nie | 3% / 12% | 4 |
+| Victor Crowe | Łowca okazji | Kupować przecenione aktywa po wstrząsie | Hutnictwo, Budownictwo, Wydobycie, Motoryzacja, Nieruchomości | nie | 12% / 50% | 4 |
+| Richard Hale | Przemysłowiec | Własny, zintegrowany przemysł | Hutnictwo, Elektronika, Motoryzacja, Budownictwo | tak | 4% / 15% | 6 |
+| Sophia Mercer | Negocjatorka | Wybrane przejęcia po rozsądnej cenie | Handel detaliczny, Żywność, Elektronika, Nieruchomości | tak | 18% / 15% | 4 |
+| Arthur Sterling | Inwestor defensywny | Spokojny dochód bez dużych strat | Energetyka, Żywność, Handel detaliczny, Nieruchomości | nie | 20% / 45% | 6 |
+| Adrian Wolfe | Spekulant | Najszybszy wzrost | wszystkie | nie | 1% / 3% | 3 |
+| Dante Cross | Agresor korporacyjny | Kontrola nad jak największą liczbą spółek | wszystkie | tak | 3% / 15% | 4 |
+| Nadia Brandt | Rentierka | Stały strumień gotówki | Nieruchomości, Handel detaliczny, Logistyka | tak | 10% / 45% | 6 |
+| Oscar Lindqvist | Inwestor w wartość | Zysk z niedoszacowanych spółek | Ropa i gaz, Paliwa, Żywność | nie | 8% / 30% | 6 |
+| Priya Raman | Strateg technologiczna | Nowoczesny łańcuch technologiczny | Elektronika, Motoryzacja, Logistyka | tak | 3% / 12% | 4 |
+| Tomas Reyes | Konsolidator | Portfel wielu kontrolowanych spółek | Budownictwo, Wydobycie, Żywność | tak | 6% / 15% | 4 |
+| Ingrid Falk | Strażniczka infrastruktury | Bezpieczna kontrola infrastruktury | Energetyka, Paliwa, Logistyka | tak | 12% / 45% | 6 |
+| Marek Zieliński | Potentat spożywczy | Od pola do sklepu | Żywność, Handel detaliczny, Logistyka | tak | 4% / 15% | 6 |
+| Camille Duval | Deweloperka | Imperium budowlane | Budownictwo, Nieruchomości, Hutnictwo | tak | 4% / 15% | 6 |
+
+Różnią się też polityką zarządów (mandat, dywidenda), progiem i premią ofert pakietowych oraz tym, jak łatwo
+sprzedają. Crowe docelowo handluje wierzytelnościami (M2); Wolfe nie ma dźwigni do czasu kredytów.
+
+## Wydajność w dużym świecie (WORLD-01)
+
+- Prognoza jest liczona raz na publiczny widok i zestaw fizycznych wstrząsów, potem współdzielona (informacje są
+  publiczne; osobowość tylko inaczej waży wyniki).
+- Wspólny horyzont prognozy: 8 tygodni.
+- Właściciel przegląda w tygodniu jedną z kontrolowanych spółek (po kolei).
+- Limit produkcji rywal ustawia tylko przy co najmniej 45% mocy sektora.
 
 ## Znane słabości
 

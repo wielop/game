@@ -3,10 +3,12 @@
  * and v0.1.1). They prove that old balances still behave cent for cent and that
  * old saves keep working.
  */
+import { playV014, printV014, startV014 } from '../careers-v014';
+import { FIRMS } from '../classic';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { deserializeSave, hashState, SaveError, serializeSave } from '../../src/engine/serialization';
-import { FIRMS } from '../../src/engine/config/world';
+
 import { checkOrders } from '../../src/engine/orders';
 import { rngFor } from '../../src/engine/random';
 import { createGame, resolveTurn } from '../../src/engine/turn';
@@ -58,7 +60,7 @@ describe('saves from 0.1.0', () => {
   it('load, upgrade to the current schema and keep their balance', () => {
     expect(JSON.parse(text).state.schemaVersion).toBe(1);
     const { state, pending } = deserializeSave(text);
-    expect(state.schemaVersion).toBe(5);
+    expect(state.schemaVersion).toBe(6);
     expect(state.balanceVersion).toBe('0.1.0');
     expect(state.turn).toBe(4);
     expect(pending).toHaveLength(1);
@@ -125,7 +127,7 @@ describe('careers of 0.1.1', () => {
     const text = fixture('save-v011.json').trim();
     expect(JSON.parse(text).state.schemaVersion).toBe(2);
     const { state } = deserializeSave(text);
-    expect(state.schemaVersion).toBe(5);
+    expect(state.schemaVersion).toBe(6);
     expect(state.balanceVersion).toBe('bal01');
     expect(state.world).toBeUndefined();
     expect(careerPrint(play(state))).toEqual(recorded['v011-a']);
@@ -217,3 +219,27 @@ describe('careers of 0.1.3', () => {
     expect(print(play(state))).toEqual(recorded['v013-a']);
   }, 60_000);
 });
+
+describe('careers of 0.1.4', () => {
+  const recorded = JSON.parse(fixture('golden-v014.json')) as Record<string, Record<string, string>>;
+
+  it.each(Object.keys(recorded))('reproduce the recorded career %s', (seed) => {
+    const state = playV014(startV014(seed));
+    expect(printV014(state)).toEqual(recorded[seed]);
+    expect(state.households).toBeUndefined();
+  }, 120_000);
+
+  it('load from a save and stay in the small world', () => {
+    const text = fixture('save-v014.json').trim();
+    expect(JSON.parse(text).state.schemaVersion).toBe(5);
+    const { state } = deserializeSave(text);
+    expect(state.schemaVersion).toBe(6);
+    expect(Object.keys(state.firms)).toHaveLength(12);
+    let uninterrupted = startV014('v014-a');
+    for (let i = 0; i < 40; i++) uninterrupted = resolveTurn(uninterrupted, []);
+    let resumed = state;
+    for (let i = 0; i < 10; i++) resumed = resolveTurn(resumed, []);
+    expect(printV014(resumed)).toEqual(printV014(uninterrupted));
+  }, 120_000);
+});
+

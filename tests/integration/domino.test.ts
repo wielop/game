@@ -1,11 +1,12 @@
 /** DOM-01: the living economy. */
+import { FIRMS, INVESTOR_IDS } from '../classic';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { deriveBalance, type Balance } from '../../src/engine/config/balance';
 import { DOM01 } from '../../src/engine/config/dom01';
 import { DYNAMICS, type DynamicsConfig } from '../../src/engine/config/dynamics';
-import { CAREER_SCENARIO } from '../../src/engine/config/scenarios';
+/** The 12-company career of 0.1.2–0.1.4. */
+const CAREER_SCENARIO = 'living-economy';
 import { registerBalance } from '../../src/engine/config/versions';
-import { FIRMS, firmConfig } from '../../src/engine/config/world';
 import { assess, decide } from '../../src/engine/ai/decide';
 import { PERSONALITIES } from '../../src/engine/ai/personalities';
 import { chanceWithin, failureHazard, hazard } from '../../src/engine/domino/hazard';
@@ -17,7 +18,7 @@ import { checkOrders } from '../../src/engine/orders';
 import { deserializeSave, hashState, serializeSave } from '../../src/engine/serialization';
 import { toQty } from '../../src/engine/resources';
 import { createGame, resolveTurn } from '../../src/engine/turn';
-import { INVESTOR_IDS, type FirmId, type GameState, type NewsItem, type Order, type Shock, type ShockType } from '../../src/engine/types';
+import { type FirmId, type GameState, type NewsItem, type Order, type Shock, type ShockType } from '../../src/engine/types';
 import { publicView } from '../../src/engine/view';
 
 /** The living economy with chosen dynamics, registered once. */
@@ -256,7 +257,7 @@ describe('failures and repairs', () => {
   }, 60_000);
 
   it('cut capacity until repaired and then restore it', () => {
-    const nominal = toQty(firmConfig('nord').capacity);
+    const nominal = toQty(FIRMS.find((f) => f.id === 'nord')!.capacity);
     expect(lastReport(history[1], 'nord').capacity).toBeLessThanOrEqual(Math.ceil(nominal * 0.4));
     expect(lastReport(history[8], 'nord').capacity).toBeGreaterThan(nominal * 0.95);
     expect(history[8].world!.shocks).toHaveLength(0);

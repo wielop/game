@@ -3,6 +3,7 @@
  * dropped. Money stays provable (the dropped transactions are folded into the
  * checkpoint balances) and lifetime results live in `totals`.
  */
+import { getBalance } from './config/versions';
 import type { GameState } from './types';
 
 /** Weeks kept in detail by a career game. */
@@ -13,9 +14,12 @@ export function compact(state: GameState): void {
   if (window === null) return;
   /** Oldest week whose detail is kept. */
   const first = state.turn - window;
-  if (first <= 1) return;
+  const shortest = getBalance(state.balanceVersion).history?.ledgerWeeks ?? window;
+  if (state.turn - shortest <= 1) return;
 
-  const cut = state.ledger.findIndex((t) => t.turn >= first);
+  const history = getBalance(state.balanceVersion).history;
+  const ledgerFirst = Math.max(first, state.turn - (history?.ledgerWeeks ?? window));
+  const cut = state.ledger.findIndex((t) => t.turn >= ledgerFirst);
   if (cut > 0) {
     for (const t of state.ledger.slice(0, cut)) {
       state.checkpoint[t.from] -= t.amount;
@@ -41,7 +45,8 @@ export function compact(state: GameState): void {
   }
   state.sectorReports = state.sectorReports.filter((r) => r.energy.turn >= first);
   state.volumeHistory = state.volumeHistory.slice(-window);
-  state.decisions = state.decisions.filter((d) => d.turn >= first);
+  const decisionFirst = Math.max(first, state.turn - (history?.decisionWeeks ?? window));
+  state.decisions = state.decisions.filter((d) => d.turn >= decisionFirst);
   state.news = state.news.filter((n) => n.turn >= first);
   if (state.market) state.market.trades = state.market.trades.filter((t) => t.turn >= first);
   state.wealthHistory = state.wealthHistory.filter((w) => w.week >= first - 1);

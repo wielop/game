@@ -5,10 +5,11 @@
  *
  * Variants are derived from BAL-01, changing only the capacity floor of worn plants.
  */
+import { FIRMS } from '../../tests/classic';
 import { BAL01 } from '../../src/engine/config/bal01';
 import { deriveBalance } from '../../src/engine/config/balance';
 import { registerBalance } from '../../src/engine/config/versions';
-import { FIRMS } from '../../src/engine/config/world';
+
 import { sum } from '../../src/engine/resources';
 import { createGame, resolveTurn } from '../../src/engine/turn';
 import { playerOrders } from '../strategies';

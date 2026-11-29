@@ -1,29 +1,31 @@
-import { FIRMS } from '../../engine/config/world';
+
 import { holding, sellProceeds } from '../../engine/exchange';
 import { isShortage, supplied } from '../../engine/intelligence';
 import { ranking, scoreOf } from '../../engine/scoring';
 import { positionResults } from '../../engine/summary';
-import { INVESTOR_IDS, SECTOR_IDS } from '../../engine/types';
+
 import { LineChart } from '../components/Charts';
-import { Delta, FirmLink, NewsList, Panel, SectorTag } from '../components/common';
+import { Delta, FirmLink, headlines, NewsList, Panel, SectorTag, raceIds } from '../components/common';
 import { OfferInbox } from '../components/MarketDesk';
 import { Situation } from '../components/Situation';
 import { useUi } from '../context';
 import { compact, INVESTOR_COLORS, investorName, money, percent, signedMoney, units } from '../format';
 
 export function Overview() {
-  const { game, rules, open, openFirm } = useUi();
+  const { game, rules, open, openFirm, world } = useUi();
   const quotes = game.valuationHistory[game.valuationHistory.length - 1];
   const published = game.news.filter((n) => n.turn <= game.turn);
   const fresh = published.filter((n) => n.turn === game.turn).sort((a, b) => b.importance - a.importance);
-  const news = fresh.length > 0 ? fresh : published.slice(-3).reverse();
+  const holds = (id: string) => (game.shares[id]?.player ?? 0) > 0;
+  const top = headlines(fresh, holds);
+  const news = fresh.length > 0 ? top.shown : published.slice(-3).reverse();
   const warnings = game.news.filter((n) => n.risk || n.outage);
   const latestRisk = warnings.filter((n) => n.turn <= game.turn).at(-1);
   const alert = latestRisk && latestRisk.outage?.status !== 'resolved' && game.turn - latestRisk.turn <= 2 ? latestRisk : undefined;
   const lastWeek = game.sectorReports.at(-1);
   const positions = positionResults(game, 'player').filter((p) => p.shares > 0);
-  const table = ranking(game.wealthHistory.at(-1)!, [...INVESTOR_IDS]);
-  const yields = FIRMS
+  const table = ranking(game.wealthHistory.at(-1)!, [...world.investorIds]);
+  const yields = world.firms
     .map((f) => ({ ...f, yield: quotes[f.id].price > 0 ? quotes[f.id].normalizedEbitda / 100 / quotes[f.id].price : 0 }))
     .sort((a, b) => b.yield - a.yield)
     .slice(0, 4);
@@ -54,11 +56,11 @@ export function Overview() {
           <button type="button" onClick={() => open('market')}>Porównaj wszystkie spółki na rynku →</button>
         </Panel>
       )}
-      {!rules.corp && (
+      {!rules.worldId && (
         <p className="alert alert-warning" role="status" data-testid="old-career">
-          <b>Ta kariera powstała w starszej wersji</b> i toczy się na dawnych zasadach:{' '}
-          {game.market ? 'bez inwestycji i importu.' : game.world ? 'bez rynku kapitałowego i inwestycji.' : 'po pierwszym kryzysie nie ma nowych zdarzeń.'}{' '}
-          Nowości działają tylko w nowej karierze (Menu → Nowa kariera).
+          <b>Ta kariera powstała w starszej wersji</b> i toczy się na dawnych zasadach w świecie 12 spółek
+          {game.market ? (rules.corp ? '.' : ', bez inwestycji.') : ', bez rynku kapitałowego.'} Świat 48 spółek jest w nowej
+          karierze (Menu → Nowa kariera).
         </p>
       )}
       <Situation />
@@ -80,6 +82,11 @@ export function Overview() {
             </p>
           )}
           {news.length > 0 && <NewsList items={news} showWeek={fresh.length === 0} />}
+          {top.rest > 0 && (
+            <p className="muted">
+              Jeszcze {top.rest} mniej istotnych — <button type="button" className="link" onClick={() => open('news')}>serwis informacyjny →</button>
+            </p>
+          )}
         </Panel>
         <Panel title="Ranking" aside={<button type="button" className="link" onClick={() => open('rivals')}>Rywale →</button>}>
           <table className="ranking">
@@ -130,7 +137,7 @@ export function Overview() {
 
       <Panel title={lastWeek ? `Gospodarka w tygodniu ${lastWeek.energy.turn}` : 'Gospodarka na starcie'}>
         <div className="tiles">
-          {SECTOR_IDS.map((s) => {
+          {world.sectorIds.map((s) => {
             const report = lastWeek?.[s];
             const short = report && isShortage(report.desired, supplied(report));
             return (
@@ -152,10 +159,10 @@ export function Overview() {
       {game.wealthHistory.length > 1 && (
         <Panel title="Wyścig o majątek">
           <LineChart
-            title="Majątek realizowalny po każdym tygodniu"
+            title="Majątek po każdym tygodniu — czołówka i Ty"
             labels={game.wealthHistory.map((w) => (w.week === 0 ? 'start' : `t${w.week}`))}
             format={compact}
-            series={INVESTOR_IDS.map((id) => ({
+            series={raceIds(table).map((id) => ({
               id,
               name: investorName(id),
               color: INVESTOR_COLORS[id],

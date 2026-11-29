@@ -1,10 +1,10 @@
+import { SECTOR_IDS } from '../classic';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { totalMoney, replayBalances } from '../../src/engine/ledger';
 import { toUnits } from '../../src/engine/resources';
 import { hashState } from '../../src/engine/serialization';
 import { runScenario } from '../../src/engine/turn';
-import { SECTOR_IDS } from '../../src/engine/types';
 
 const [header, ...rows] = readFileSync(new URL('../fixtures/reference_stress_test.csv', import.meta.url), 'utf8')
   .trim().split('\n').map((line) => line.split(','));

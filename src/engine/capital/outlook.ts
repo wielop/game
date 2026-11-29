@@ -1,11 +1,12 @@
 /** Public circumstances used by the forward-looking valuation. */
+import { worldOf } from '../config/world';
 import type { Balance } from '../config/balance';
-import { FIRMS } from '../config/world';
+
 import { observedConditions } from '../domino/outlook';
 import type { ShockAssumption } from '../forecast';
 import { sustainableEbitda, type ValuationOutlook } from '../valuation';
 import { valueOf } from '../resources';
-import { SECTOR_IDS, type Cents, type FirmId, type FirmState } from '../types';
+import { type Cents, type FirmId, type FirmState } from '../types';
 import type { PublicView } from '../view';
 
 /** Known capacity disruptions of a company: weeks still expected. */
@@ -29,7 +30,7 @@ export function lostEarnings(balance: Balance, firm: FirmState, lastEbitda: Cent
 export function valuationOutlooks(balance: Balance, view: PublicView): Record<FirmId, ValuationOutlook> {
   const shocks = view.events ? observedConditions(balance, view).shocks : [];
   return Object.fromEntries(
-    FIRMS.map(({ id }) => {
+    worldOf(balance).firms.map(({ id }) => {
       const firm = view.firms[id];
       const last = firm.reports.at(-1)?.ebitda ?? 0;
       return [
@@ -39,7 +40,7 @@ export function valuationOutlooks(balance: Balance, view: PublicView): Record<Fi
           ...(balance.corp
             ? {
                 week: view.turn,
-                stockValue: SECTOR_IDS.reduce((a, s) => {
+                stockValue: worldOf(balance).sectorIds.reduce((a, s) => {
                   const stock = firm.inventory[s];
                   return a + (stock ? Math.min(stock.cost, valueOf(stock.qty, view.prices[s])) : 0);
                 }, 0),

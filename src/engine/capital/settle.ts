@@ -4,7 +4,7 @@
  * share transfer is covered by the reservations checked on the opening position.
  */
 import { getBalance } from '../config/versions';
-import { FIRMS, firmConfig } from '../config/world';
+import { firmConfig, worldOf } from '../config/world';
 import { holding, moveShares } from '../exchange';
 import { transfer } from '../ledger';
 import { rngFor } from '../random';
@@ -59,9 +59,9 @@ export interface Settlement {
 export function openMarket(prices: Record<FirmId, Cents>): MarketState {
   return {
     trades: [],
-    quote: Object.fromEntries(FIRMS.map((f) => [f.id, { price: prices[f.id], turn: 0, dividends: 0 }])),
+    quote: Object.fromEntries(Object.keys(prices).map((id) => [id, { price: prices[id], turn: 0, dividends: 0 }])),
     last: {},
-    unfilled: Object.fromEntries(FIRMS.map((f) => [f.id, { bids: [], asks: [] }])),
+    unfilled: Object.fromEntries(Object.keys(prices).map((id) => [id, { bids: [], asks: [] }])),
     offers: [],
   };
 }
@@ -96,7 +96,7 @@ export function settleMarket(
   const turn = state.turn;
   const values = state.valuationHistory[state.valuationHistory.length - 1];
   // Fund quotes are fixed on the opening position, before anything moves.
-  const quotes = Object.fromEntries(FIRMS.map((f) => [f.id, fundQuotes(balance, state, f.id)]));
+  const quotes = Object.fromEntries(worldOf(balance).firms.map((f) => [f.id, fundQuotes(balance, state, f.id)]));
   const who = (id: AccountId) => (id === 'marketFund' ? 'Fundusz rynku' : names[id as InvestorId]);
   /** CORP-01: an accepted offer is certain; the acceptor's own auction orders give way. */
   const firmOffers = balance.corp !== undefined;
@@ -323,7 +323,7 @@ export function settleMarket(
   // 3. Auctions. The fund cannot quote what negotiated blocks have taken from it.
   if (firmOffers) {
     let spare = Math.max(0, state.accounts.marketFund - rules.fund.reserve);
-    for (const { id } of FIRMS) {
+    for (const { id } of worldOf(balance).firms) {
       let stock = holding(state, id, 'marketFund') - (blockShares[`marketFund:${id}`] ?? 0);
       quotes[id].asks = quotes[id].asks.flatMap((q) => {
         const shares = Math.max(0, Math.min(q.shares, stock));
@@ -337,7 +337,7 @@ export function settleMarket(
       });
     }
   }
-  for (const { id: firmId } of FIRMS) {
+  for (const { id: firmId } of worldOf(balance).firms) {
     const submitted = intents.filter((i) => isTrade(i.order) && i.order.firmId === firmId && sharesOf(i) > 0);
     for (const intent of intents) {
       if (isTrade(intent.order) && intent.order.firmId === firmId && sharesOf(intent) === 0) {

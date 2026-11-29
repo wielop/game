@@ -1,6 +1,7 @@
+import { FIRMS } from '../classic';
 import { describe, expect, it } from 'vitest';
 import { CLASSIC, deriveBalance } from '../../src/engine/config/balance';
-import { FIRMS } from '../../src/engine/config/world';
+
 import {
   autonomousLevel,
   capacityFactor,

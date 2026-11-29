@@ -1,9 +1,10 @@
 /** The economy with maintenance and make-to-stock switched on. */
+import { FIRMS, INVESTOR_IDS } from '../classic';
 import { describe, expect, it } from 'vitest';
 import { investorAttribution, marketAttribution } from '../../src/engine/analysis';
 import { CLASSIC, deriveBalance } from '../../src/engine/config/balance';
 import { getBalance, registerBalance } from '../../src/engine/config/versions';
-import { FIRMS } from '../../src/engine/config/world';
+
 import { checkInvariants } from '../../src/engine/invariants';
 import { totalMoney } from '../../src/engine/ledger';
 import { FULL_CONDITION, restoreCost } from '../../src/engine/maintenance';
@@ -13,7 +14,7 @@ import { investorWealth } from '../../src/engine/scoring';
 import { deserializeSave, hashState, serializeSave } from '../../src/engine/serialization';
 import { checkOrders } from '../../src/engine/orders';
 import { createGame, resolveTurn } from '../../src/engine/turn';
-import { INVESTOR_IDS, MAINTENANCE_LEVELS, type GameState, type Order } from '../../src/engine/types';
+import { MAINTENANCE_LEVELS, type GameState, type Order } from '../../src/engine/types';
 
 const upkeep = deriveBalance(CLASSIC, 'test:full', 'test', {
   maintenance: { enabled: true, agingWear: 0.004, usageWear: 0.012, costFactor: 1.5 },

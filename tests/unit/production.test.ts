@@ -1,11 +1,12 @@
+import { FIRMS, SECTOR_IDS } from '../classic';
 import { describe, expect, it } from 'vitest';
 import { CLASSIC, deriveBalance } from '../../src/engine/config/balance';
-import { FIRMS } from '../../src/engine/config/world';
+
 import { scenarioConfig } from '../../src/engine/config/scenarios';
 import { finalDemand, type FinalDemand } from '../../src/engine/demand';
 import { solveProduction, workingCapital, type MarketSnapshot } from '../../src/engine/production';
 import { inputNeeded, sum, toQty, toUnits, valueOf } from '../../src/engine/resources';
-import { SECTOR_IDS, type BySector } from '../../src/engine/types';
+import { type BySector } from '../../src/engine/types';
 
 const prices = Object.fromEntries(SECTOR_IDS.map((s) => [s, CLASSIC.sectors[s].basePrice])) as BySector<number>;
 const reference = scenarioConfig('reference-baseline');
@@ -43,7 +44,7 @@ function assertPhysics(input: MarketSnapshot) {
   }
   for (const firm of input.firms) {
     const plan = result.firms[firm.id];
-    for (const [input_, perMille] of Object.entries(CLASSIC.sectors[firm.sector].recipe)) {
+    for (const [input_, perMille] of Object.entries(CLASSIC.sectors[firm.sector].recipe) as [string, number][]) {
       const s = input_ as keyof BySector<number>;
       const available = (firm.stock[s] ?? 0) + (plan.received[s] ?? 0);
       expect(plan.consumed[s] ?? 0).toBeLessThanOrEqual(available);

@@ -2,12 +2,13 @@
  * Scripted player strategies for headless balance runs. They receive the same
  * public view as the AI and are limited to three valid orders per week.
  */
+import { FIRMS } from '../tests/classic';
 import { assess } from '../src/engine/ai/decide';
 import { PERSONALITIES } from '../src/engine/ai/personalities';
 import { getBalance } from '../src/engine/config/versions';
 import { isFavourable } from '../src/engine/domino/bulletins';
 import { threats } from '../src/engine/domino/outlook';
-import { FIRMS } from '../src/engine/config/world';
+
 import { buyCost, holding } from '../src/engine/exchange';
 import { checkOrders } from '../src/engine/orders';
 import { rngFor } from '../src/engine/random';

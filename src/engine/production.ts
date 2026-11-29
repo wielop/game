@@ -10,6 +10,7 @@
  *     delivered; shortages are shared proportionally, households first for
  *     essential goods.
  */
+import { EQUIPMENT } from './config/investment';
 import { productionOrder } from './world/graph';
 import type { Balance } from './config/balance';
 import { worldOf } from './config/world';
@@ -29,6 +30,7 @@ import {
   type BySector,
   type Cents,
   type FirmId,
+  type InvestmentRequest,
   type LimitingFactor,
   type Qty,
   type SectorId,
@@ -50,6 +52,8 @@ export interface FirmInput {
   reserved?: Cents;
   /** The company's own wage, recipe and fixed costs; the sector's when absent. */
   tech?: Technology;
+  /** Cash this company may spend on investment orders this week. */
+  investBudget?: Cents;
   /** Storable inputs to buy beyond this week's needs, if cash and supply allow. */
   restock?: Partial<BySector<Qty>>;
 }
@@ -70,6 +74,8 @@ export interface MarketSnapshot {
   householdCash: Cents;
   externalCash: Cents;
   storageEnabled: boolean;
+  /** ECO-13A: investment orders due this week. */
+  investment?: InvestmentRequest[];
 }
 
 export interface FirmPlan {
@@ -98,6 +104,8 @@ export interface GoodsFlow {
   sector: SectorId;
   qty: Qty;
   amount: Cents;
+  /** Delivery of an investment order: capitalised by the buyer, never an input. */
+  order?: string;
 }
 
 export interface SectorFlow {
@@ -107,12 +115,15 @@ export interface SectorFlow {
   offered: Qty;
   imported?: Qty;
   importPrice?: Cents;
+  invest?: { desired: Qty; delivered: Qty; imported: Qty };
 }
 
 export interface Solution {
   firms: Record<FirmId, FirmPlan>;
   flows: GoodsFlow[];
   sectors: BySector<SectorFlow>;
+  /** Specialist equipment bought abroad for investment orders. */
+  equipment: { buyer: FirmId; order: string; qty: Qty; amount: Cents }[];
 }
 
 const recipeEntries = (balance: Balance, sector: SectorId, tech?: Technology): [SectorId, number][] =>
@@ -238,6 +249,44 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
     };
   }
 
+  /**
+   * Investment orders, limited to what each buyer can pay after a full week of
+   * production. Essential household goods come first; investment then shares
+   * scarce output with industry, households and exports in proportion.
+   */
+  const rules = balance.investment;
+  interface Wanted {
+    request: InvestmentRequest;
+    /** Units that can be paid for at the domestic price. */
+    home: Qty;
+    got: Qty;
+  }
+  const wanted: Wanted[] = [];
+  const purse: Record<FirmId, Cents> = {};
+  const reserved: Record<FirmId, Cents> = {};
+  if (rules && snapshot.investment) {
+    for (const firm of firms) {
+      const own = snapshot.investment.filter((r) => r.buyer === firm.id);
+      if (own.length === 0) continue;
+      const plan = plans[firm.id];
+      const spare =
+        firm.cash - plan.fixedPaid - plan.arrearsPaid - plan.storagePaid - (firm.reserved ?? 0) -
+        workingCapital(balance, firm.sector, firm.capacity, prices, firm.wageFactor, firm.tech);
+      let budget = Math.max(0, Math.min(firm.investBudget ?? 0, spare));
+      reserved[firm.id] = budget;
+      for (const request of own) {
+        const price = request.supplier === EQUIPMENT ? rules.equipment.price : prices[request.supplier];
+        // A few cents are kept back: sales are rounded seller by seller.
+        const affordable = Math.max(0, Math.floor(((budget - 100) * 1_000_000) / price));
+        const home = price > request.maxPrice ? 0 : Math.min(request.qty, affordable);
+        budget -= costOf(home, price);
+        wanted.push({ request, home, got: 0 });
+      }
+      purse[firm.id] = Math.max(0, budget);
+    }
+  }
+  const equipment: Solution['equipment'] = [];
+
   const sectors = {} as BySector<SectorFlow>;
   const order = productionOrder(balance);
   const essentials = new Set(worldOf(balance).sectors.filter((s) => s.essential).map((s) => s.id));
@@ -247,7 +296,9 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
   // Pass 1: derive demand from final targets and recipes.
   for (const sector of [...order].reverse()) {
     const producers = firms.filter((f) => f.sector === sector);
+    const invest = sum(wanted.filter((w) => w.request.supplier === sector).map((w) => w.home));
     const desired =
+      invest +
       (households[sector] ?? 0) +
       (external[sector] ?? 0) +
       sum(firms.map((f) => (plans[f.id].orders[sector] ?? 0) + (restock[f.id]?.[sector] ?? 0)));
@@ -271,7 +322,8 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
       plan.planned = planned[i];
       const atLimit = planned[i] >= limits[firm.id].qty && sum(planned) < needed;
       plan.limiting = atLimit || limits[firm.id].reason === 'margin' ? limits[firm.id].reason : 'demand';
-      let spare = firm.cash - plan.fixedPaid - plan.arrearsPaid - plan.storagePaid - (firm.reserved ?? 0);
+      let spare =
+        firm.cash - plan.fixedPaid - plan.arrearsPaid - plan.storagePaid - (firm.reserved ?? 0) - (reserved[firm.id] ?? 0);
       spare -= cashNeeded(balance, firm, planned[i], prices);
       for (const [input, perMille] of recipeEntries(balance, sector, firm.tech)) {
         const need = inputNeeded(planned[i], perMille);
@@ -323,6 +375,8 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
       buyer: AccountId;
       qty: Qty;
       priority: boolean;
+      /** Present for an investment order. */
+      wanted?: Wanted;
     }
     // Goods from abroad: bought first when cheaper than the domestic quote, otherwise
     // only to cover what domestic producers cannot. Buyers need the cash and a margin.
@@ -378,36 +432,80 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
         priority: false,
       })),
       { buyer: 'external', qty: external[sector] ?? 0, priority: false },
+      ...wanted
+        .filter((w) => w.request.supplier === sector)
+        .map((w) => ({ buyer: w.request.buyer, qty: w.home, priority: false, wanted: w })),
     ].filter((r) => r.qty > 0);
 
     let available = offered;
-    const granted = new Map<AccountId, Qty>();
+    const granted = new Map<Request, Qty>();
     for (const group of [requests.filter((r) => r.priority), requests.filter((r) => !r.priority)]) {
-      const wanted = group.map((r) => r.qty);
-      const total = sum(wanted);
-      const parts = total <= available ? wanted : allocateProportional(available, wanted);
-      group.forEach((r, i) => granted.set(r.buyer, parts[i]));
+      const asked = group.map((r) => r.qty);
+      const total = sum(asked);
+      const parts = total <= available ? asked : allocateProportional(available, asked);
+      group.forEach((r, i) => granted.set(r, parts[i]));
       available -= sum(parts);
     }
 
     // Each sale is attributed to producers in proportion to their remaining supply.
     const remaining = [...supply];
     for (const request of requests) {
-      const qty = granted.get(request.buyer) ?? 0;
+      // Nobody sells an investment order to itself.
+      const own = request.wanted ? producers.findIndex((f) => f.id === request.buyer) : -1;
+      const from = own < 0 ? remaining : remaining.map((r, i) => (i === own ? 0 : r));
+      const qty = request.wanted ? Math.min(granted.get(request) ?? 0, sum(from)) : (granted.get(request) ?? 0);
       if (qty <= 0) continue;
-      const split = allocateProportional(qty, remaining);
+      if (request.wanted) request.wanted.got = qty;
+      const split = allocateProportional(qty, from);
       split.forEach((part, i) => {
         if (part <= 0) return;
         remaining[i] -= part;
         const seller = producers[i].id;
         plans[seller].sold += part;
-        flows.push({ buyer: request.buyer, seller, sector, qty: part, amount: valueOf(part, prices[sector]) });
+        flows.push({
+          buyer: request.buyer, seller, sector, qty: part, amount: valueOf(part, prices[sector]),
+          ...(request.wanted ? { order: request.wanted.request.order } : {}),
+        });
       });
-      if (plans[request.buyer]) {
+      if (plans[request.buyer] && !request.wanted) {
         plans[request.buyer].received[sector] = (bought[request.buyer] ?? 0) + qty;
       }
     }
     if (foreign && importPrice >= prices[sector]) importFor(industry());
+
+    const homeInvest = wanted.filter((w) => w.request.supplier === sector);
+    // Late or overpriced orders buy a limited amount abroad with what is left of the budget.
+    const substitute = rules?.imports[sector];
+    const askedHome = sum(homeInvest.map((w) => w.home));
+    const unmetHome = askedHome - sum(homeInvest.map((w) => w.got));
+    let investImported = 0;
+    if (substitute && wanted.length > 0) {
+      const price = Math.round(balance.sectors[sector].basePrice * substitute.markup);
+      const eligible = wanted.filter(
+        (w) => w.request.supplier === sector && (w.request.late || prices[sector] > w.request.maxPrice),
+      );
+      // Money set aside for goods that did not come is free again.
+      const room = eligible.map((w) => {
+        const buyer = w.request.buyer;
+        const freed = costOf(w.home - w.got, prices[sector]);
+        const money = (purse[buyer] ?? 0) + freed;
+        return Math.min(w.request.qty - w.got, Math.max(0, Math.floor(((money - 100) * 1_000_000) / price)));
+      });
+      const total = sum(room);
+      const limit = toQty(substitute.units);
+      const parts = total <= limit ? room : allocateProportional(limit, room);
+      eligible.forEach((w, k) => {
+        const qty = parts[k];
+        if (qty <= 0) return;
+        const buyer = w.request.buyer;
+        const money = (purse[buyer] ?? 0) + costOf(w.home - w.got, prices[sector]);
+        const amount = valueOf(qty, price);
+        if (amount > money - 100) return;
+        purse[buyer] = money - costOf(qty, price);
+        investImported += qty;
+        flows.push({ buyer, seller: 'external', sector, qty, amount, order: w.request.order });
+      });
+    }
 
     sectors[sector].produced = sum(producers.map((f) => plans[f.id].output));
     sectors[sector].offered = offered;
@@ -416,7 +514,30 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
       sectors[sector].imported = imported;
       sectors[sector].importPrice = importPrice;
     }
+    if (rules) {
+      const delivered = sum(homeInvest.map((w) => w.got));
+      // An import bought because the home price was refused is part of the demand too.
+      const beyond = Math.max(0, investImported - unmetHome);
+      sectors[sector].desired += beyond;
+      sectors[sector].invest = { desired: askedHome + beyond, delivered, imported: investImported };
+      if (investImported > 0) {
+        sectors[sector].imported = imported + investImported;
+        sectors[sector].importPrice ??= Math.round(balance.sectors[sector].basePrice * substitute!.markup);
+      }
+    }
   }
 
-  return { firms: plans, flows, sectors };
+  // Specialist equipment from abroad: a limited weekly supply for the whole economy.
+  if (rules) {
+    const asked = wanted.filter((w) => w.request.supplier === EQUIPMENT && w.home > 0);
+    const limit = toQty(rules.equipment.units);
+    const total = sum(asked.map((w) => w.home));
+    const parts = total <= limit ? asked.map((w) => w.home) : allocateProportional(limit, asked.map((w) => w.home));
+    asked.forEach((w, i) => {
+      if (parts[i] <= 0) return;
+      equipment.push({ buyer: w.request.buyer, order: w.request.order, qty: parts[i], amount: valueOf(parts[i], rules.equipment.price) });
+    });
+  }
+
+  return { firms: plans, flows, sectors, equipment };
 }

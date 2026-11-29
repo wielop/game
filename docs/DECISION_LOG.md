@@ -225,3 +225,21 @@ startowym dobranymi ekonomicznie.
 | W-07 | Krajowe zamówienia inwestycyjne odłożone do ECO-13. |
 
 Otwarte: D-26 słaby wzrost mocy i popytu, D-27 głębokość recesji, D-28 tempo przejęć przez rywali.
+
+---
+
+# ECO-13A (0.1.6)
+
+Decyzje właściciela: WORLD-01 zaakceptowane; przed WORLD-02 idą ECO-13A i CORP-02; testy krótkie.
+
+| # | Decyzja |
+|---|---|
+| E-01 | Projekty płacą przy odbiorze, bez zaliczek. |
+| E-02 | Priorytet: podstawowe dobra gospodarstw, potem przemysł, gospodarstwa, eksport i inwestycje proporcjonalnie (sama kolejka „po wszystkich” opóźniała 68% projektów). |
+| E-03 | Budżet 115% wyceny; zarząd podnosi najwyżej dwa razy. |
+| E-04 | Import zastępczy i sprzęt zagraniczny z limitami dla całej gospodarki. |
+| E-05 | Bez zmian cen, daniny i ograniczeń popytu (zbadane, patrz raport). |
+| E-06 | Konfiguracja `eco13`, schemat 7; kariery 0.1.5 grają dalej na `world01`. |
+
+Otwarte: D-29 co dalej z odpływem nadwyżek funduszu (ECO-13B), D-30 źródło trwałego wzrostu popytu,
+D-31 przewaga właściciela nad portfelem (CORP-02).

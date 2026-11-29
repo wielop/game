@@ -13,6 +13,8 @@
  *  8. New quotes, valuations, control, reports, news, ranking.
  *  9. Invariant checks. Any failure aborts the whole week.
  */
+import { economyNews, economyWeek } from './economy';
+import { cancelSupply, createOrders, raiseBudget, settleSupply, weeklyRequests, type Delivery } from './corp/supply';
 import { assess, decide } from './ai/decide';
 import { PERSONALITIES, type AiInvestorId } from './ai/personalities';
 import { valuationOutlooks } from './capital/outlook';
@@ -110,7 +112,7 @@ import {
 import { sustainableEbitda, valueFirm } from './valuation';
 import { publicView } from './view';
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 /** The valuation window and the AI need a few past weeks. */
 export const MIN_HISTORY_WEEKS = 8;
@@ -342,12 +344,17 @@ export function resolveTurn(
       } else if (order.type === 'project') {
         // Checked on the opening position; the board may not have acted in between.
         const quote = quoteProject(balance, firm, order.project);
-        if (!('reason' in quote)) createProject(firm, order.project, quote, turn, investorId);
+        if (!('reason' in quote)) {
+          const project = createProject(firm, order.project, quote, turn, investorId);
+          if (balance.investment) createOrders(balance, project, draft.prices);
+        }
       } else {
         const project = openProject(firm);
         if (!project || project.id !== order.projectId) continue;
-        if (order.action === 'cancel') {
-          const lost = cancelProject(firm, project, turn);
+        if (order.action === 'raise') {
+          if (raiseBudget(balance, project)) steps.push({ firm, step: { project, event: 'raised', amount: project.budget! } });
+        } else if (order.action === 'cancel') {
+          const lost = project.orders ? cancelSupply(balance, firm, project, turn) : cancelProject(firm, project, turn);
           impairment[firm.id] = lost;
           steps.push({ firm, step: { project, event: 'cancelled', amount: lost } });
         } else {
@@ -425,12 +432,25 @@ export function resolveTurn(
       // The review sees public figures of the opening of the week and the company as it is now.
       const seen = { ...view, firms: { ...view.firms, [firm.id]: firm } };
       const plan = planBoard(balance, seen, firm.id, mandate);
-      if (plan.start) createProject(firm, plan.start.type, plan.start, turn, 'board');
+      if (plan.start) {
+        const project = createProject(firm, plan.start.type, plan.start, turn, 'board');
+        if (balance.investment) createOrders(balance, project, draft.prices);
+      }
       firm.corp!.saving = plan.saving;
       if (!firm.controller) {
         firm.policy = { ...firm.policy, stockWeeks: recentFigures(balance, seen, firm.id).starved >= 3 ? 1 : 0 };
       }
     });
+  }
+  // A board without an owner, or acting for one, approves more money a limited number of times.
+  if (balance.investment) {
+    for (const firm of list) {
+      const project = openProject(firm);
+      if (!project?.orders || project.delay !== 'budget' || (firm.controller && !firm.policy.delegated)) continue;
+      if ((project.raises ?? 0) < balance.investment.boardRaises && raiseBudget(balance, project)) {
+        steps.push({ firm, step: { project, event: 'raised', amount: project.budget! } });
+      }
+    }
   }
   const inArrears = new Set(world ? list.filter((f) => f.arrears > 0).map((f) => f.id) : []);
   const capacity: Record<FirmId, Qty> = {};
@@ -452,8 +472,13 @@ export function resolveTurn(
   const factors: Partial<Record<string, number>> = { ...effects?.demand };
   for (const [key, factor] of Object.entries(incomeFactors(balance, draft))) factors[key] = (factors[key] ?? 1) * factor;
   const demand = finalDemand(balance, openingPrices, scenario, { seed: draft.seed, turn }, factors);
+  // Cash a company may put into investments: what is left above a week of running costs.
+  const investable = (firm: FirmState) => investableCash(balance, firm, draft.accounts[firm.id], openingPrices);
+  const investment = balance.investment ? weeklyRequests(balance, list, turn, investable) : undefined;
+  const spare = Object.fromEntries(list.map((f) => [f.id, balance.investment ? investable(f) : 0]));
   const solution = solveProduction(
     buildSnapshot({
+      investment,
       balance,
       wageFactor: effects?.wage,
       reserved: world
@@ -497,13 +522,27 @@ export function resolveTurn(
     pay(firm.id, 'external', plan.fixedPaid, 'fixedCosts', { ref: `T${turn}-fixed-${firm.id}`, firmId: firm.id });
     pay(firm.id, 'external', plan.storagePaid, 'storage', { ref: `T${turn}-storage-${firm.id}`, firmId: firm.id });
   }
+  const deliveries: Record<FirmId, Delivery[]> = {};
   for (const flow of solution.flows) {
+    if (flow.order) {
+      (deliveries[flow.buyer] ??= []).push({ order: flow.order, from: flow.seller, qty: flow.qty, amount: flow.amount });
+      continue;
+    }
     pay(flow.buyer, flow.seller, flow.amount, 'goods', {
       ref: `T${turn}-goods-${flow.sector}-${flow.buyer}-${flow.seller}`,
       firmId: flow.seller,
       sector: flow.sector,
       qty: flow.qty,
     });
+  }
+  // Investment deliveries are paid on delivery: to the domestic producer or abroad.
+  for (const flow of solution.flows) {
+    if (!flow.order) continue;
+    pay(flow.buyer, flow.seller, flow.amount, 'capex', { ref: flow.order, firmId: flow.buyer, sector: flow.sector, qty: flow.qty });
+  }
+  for (const item of solution.equipment) {
+    (deliveries[item.buyer] ??= []).push({ order: item.order, from: 'external', qty: item.qty, amount: item.amount });
+    pay(item.buyer, 'external', item.amount, 'capex', { ref: item.order, firmId: item.buyer, qty: item.qty });
   }
   for (const firm of list) {
     pay(firm.id, 'households', solution.firms[firm.id].wages, 'wages', {
@@ -573,6 +612,12 @@ export function resolveTurn(
         capex = step.amount;
         pay(firm.id, 'external', capex, 'capex', { ref: step.project.id, firmId: firm.id });
         steps.push({ firm, step });
+      }
+      if (investment) {
+        for (const done of settleSupply(balance, firm, deliveries[firm.id] ?? [], investment.requests, spare[firm.id], openingPrices, turn)) {
+          steps.push({ firm, step: done });
+        }
+        capex += (deliveries[firm.id] ?? []).reduce((a, d) => a + d.amount, 0);
       }
     }
 
@@ -775,6 +820,10 @@ export function resolveTurn(
     );
   }
   draft.wealthHistory.push(wealthSnapshot(draft, turn));
+  if (balance.investment) {
+    (draft.economy ??= []).push(economyWeek(balance, draft, turn));
+    draft.news.push(...economyNews(balance, turn, draft));
+  }
 
   const paidNow = draft.ledger.filter((t) => t.turn === turn && t.reason === 'dividend');
   const before = draft.valuationHistory[draft.valuationHistory.length - 2];

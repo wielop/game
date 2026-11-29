@@ -30,7 +30,8 @@ export function StartScreen({ api }: { api: GameApi }) {
           <ul>
             <li>{world.firms.length} spółek w {world.sectors.length} sektorach połączonych łańcuchem dostaw</li>
             <li>Małe zakłady do przejęcia na start i giganci, na których trzeba urosnąć</li>
-            <li>Koniunktura, awarie, popyt zależny od płac, inwestycje i import</li>
+            <li>Inwestycje zamawiają prawdziwe dostawy u krajowych producentów</li>
+            <li>Koniunktura, awarie, popyt zależny od płac i import</li>
           </ul>
         </div>
         {api.loading && <p className="muted" role="status">Wczytywanie zapisów…</p>}
@@ -41,8 +42,8 @@ export function StartScreen({ api }: { api: GameApi }) {
         )}
         {old && (
           <p className="alert alert-warning" data-testid="old-save-note">
-            Zapisana kariera powstała w starszej wersji: gra się dalej bez zmian, w <b>małym świecie 12 spółek</b>. Nowy
-            świat jest w nowej karierze{movable ? ' — stary zapis zostanie zachowany osobno' : ''}.
+            Zapisana kariera powstała w starszej wersji i gra się dalej na swoich zasadach (<b>{size(save)}</b>). Nowości są w
+            nowej karierze{movable ? ' — stary zapis zostanie zachowany osobno' : ''}.
           </p>
         )}
         {api.kept.map(({ key, data }) => (

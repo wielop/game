@@ -3,6 +3,7 @@
  * from the public view; character changes the judgement, not the information.
  */
 import type { Assessment } from '../ai/decide';
+import { hashString } from '../random';
 import { PERSONALITIES, type AiInvestorId, type Personality } from '../ai/personalities';
 import { getBalance } from '../config/versions';
 import { firmConfig, worldOf } from '../config/world';
@@ -198,13 +199,20 @@ export function planMarket(
   let budget = Math.max(0, cash - reserve - promised - accepted);
   // Money piling up makes any reasonable return worth paying a little more for.
   const eager = cash > Math.max(2 * reserve, 0.2 * wealth) ? 0.04 : 0;
+  // Nobody follows everything: a competitor looks at its own watch list first.
+  const unwatched = (investor: string, firm: string, known: boolean): number => {
+    const watch = balance.ai.watch;
+    if (!watch || known) return 0;
+    return hashString(`${investor}\u001f${firm}`) % 100 < watch.share * 100 ? 0 : watch.penalty;
+  };
   const ranked = worldOf(balance).firms.map((f) => {
     const value = valueOfFirm(view, f.id);
     const premium = INVEST_PREMIUM + eager + rel[f.id] + strategic(view, p, investorId, f.id) - clamp(assessment.outlook[f.id].downside * p.weights.risk, 0, 0.05);
-    return { ...f, value, premium };
+    const interest = premium - unwatched(investorId, f.id, mine(f.id) > 0 || p.preferredSectors.includes(f.sector));
+    return { ...f, value, premium, interest };
   })
     .filter((f) => f.value > 0 && f.premium > 0.03 && !trading.has(f.id) && !recently(previous.lastSell, f.id, 3))
-    .sort((a, b) => b.premium - a.premium || a.id.localeCompare(b.id));
+    .sort((a, b) => b.interest - a.interest || a.id.localeCompare(b.id));
   let bought = 0;
   for (const f of ranked) {
     if (bought >= 5) break;

@@ -43,7 +43,14 @@ export const openProject = (firm: Pick<FirmState, 'corp'>): Project | undefined 
 
 /** Money still to be paid on open projects: not free for dividends. */
 export const committedCapex = (firm: Pick<FirmState, 'corp'>): Cents =>
-  (firm.corp?.projects ?? []).filter(isOpen).reduce((a, p) => a + p.cost - p.paid, 0);
+  (firm.corp?.projects ?? []).filter(isOpen).reduce((a, p) => a + stillToPay(p), 0);
+
+/** Expected remaining cost of one project, within what has been approved. */
+export function stillToPay(p: Project): Cents {
+  if (!p.orders) return p.cost - p.paid;
+  const left = p.orders.reduce((a, o) => a + Math.floor((Math.max(0, o.required - o.delivered) * o.refPrice) / 1_000_000), 0);
+  return Math.max(0, Math.min(left, p.budget! - p.paid));
+}
 
 type Plant = Pick<FirmState, 'id' | 'corp' | 'condition'>;
 
@@ -137,7 +144,7 @@ export function investableCash(balance: Balance, firm: FirmState, cash: Cents, p
   return Math.max(0, Math.floor(cash - keep - (firm.repairDue ?? 0) - firm.arrears));
 }
 
-export type ProjectEvent = 'started' | 'paid' | 'paused' | 'completed' | 'cancelled' | 'held' | 'resumed';
+export type ProjectEvent = 'started' | 'paid' | 'paused' | 'completed' | 'cancelled' | 'held' | 'resumed' | 'delayed' | 'overrun' | 'raised';
 
 export interface Step {
   project: Project;
@@ -151,7 +158,8 @@ export interface Step {
  */
 export function advanceProject(balance: Balance, firm: FirmState, available: Cents, turn: number): Step | undefined {
   const project = openProject(firm);
-  if (!project || project.held) return undefined;
+  // Projects with orders are paid on delivery (see `supply.ts`).
+  if (!project || project.held || project.orders) return undefined;
   const amount = nextInstalment(balance, project);
   if (amount > available) {
     const first = project.status !== 'paused';
@@ -165,14 +173,14 @@ export function advanceProject(balance: Balance, firm: FirmState, available: Cen
   firm.corp!.inProgress += amount;
   project.status = 'active';
   if (project.progress >= project.weeks) {
-    complete(balance, firm, project, turn);
+    completeProject(balance, firm, project, turn);
     return { project, event: 'completed', amount };
   }
   return { project, event: opening ? 'started' : 'paid', amount };
 }
 
 /** Finished work goes into service and starts to depreciate. */
-function complete(balance: Balance, firm: FirmState, project: Project, turn: number): void {
+export function completeProject(balance: Balance, firm: FirmState, project: Project, turn: number): void {
   const upgrades = firm.corp!;
   const rule = balance.corp!.projects[project.type];
   upgrades.inProgress -= project.paid;

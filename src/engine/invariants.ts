@@ -61,7 +61,17 @@ export function checkInvariants(state: GameState): void {
         .filter((p) => p.status !== 'completed' && p.status !== 'cancelled')
         .reduce((a, p) => a + p.paid, 0);
       if (unfinished !== firm.corp.inProgress) fail(`Construction in progress of ${firm.id} does not match its projects`);
-      if (firm.corp.projects.some((p) => p.paid < 0 || p.paid > p.cost)) fail(`Overpaid project of ${firm.id}`);
+      if (firm.corp.projects.some((p) => p.paid < 0 || p.paid > (p.budget ?? p.cost))) fail(`Overpaid project of ${firm.id}`);
+      for (const p of firm.corp.projects) {
+        if (!p.orders) continue;
+        if (p.orders.reduce((a, o) => a + o.spent, 0) !== p.paid) fail(`Orders of ${p.id} do not explain its cost`);
+        if (p.orders.some((o) => o.delivered < 0 || o.delivered > o.required || o.imported > o.delivered)) {
+          fail(`Invalid deliveries of ${p.id}`);
+        }
+        if (p.status === 'completed' && p.orders.some((o) => o.required - o.delivered > Math.max(1000, Math.floor(o.required / 500)))) {
+          fail(`${p.id} finished without its deliveries`);
+        }
+      }
     }
     if (firm.arrears < 0 || firm.ppe < 0) fail(`Negative balance sheet item of ${firm.id}`);
     if (!Number.isInteger(firm.condition) || firm.condition < 0 || firm.condition > FULL_CONDITION) {

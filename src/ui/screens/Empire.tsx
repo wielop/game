@@ -4,6 +4,7 @@ import { bookEquity } from '../../engine/companies';
 
 import { profile } from '../../engine/corp/profile';
 import { committedCapex, openProject } from '../../engine/corp/projects';
+import { progressOf } from '../../engine/corp/supply';
 import { holding } from '../../engine/exchange';
 import { FULL_CONDITION } from '../../engine/maintenance';
 import { FirmLink, Panel, SectorTag, Stat } from '../components/common';
@@ -47,7 +48,9 @@ export function Empire() {
     const alerts = [
       firm.arrears > 0 && 'zaległości płatnicze',
       (firm.repairDue ?? 0) > 0 && 'spłaca naprawę po awarii',
-      project?.status === 'paused' && (project.held ? 'projekt wstrzymany przez Ciebie' : 'projekt stoi: brak gotówki'),
+      project?.status === 'paused' && (project.held ? 'projekt wstrzymany przez Ciebie' : project.delay === 'budget' ? 'projekt czeka na większy budżet' : 'projekt stoi: brak gotówki'),
+      project?.delay === 'supply' && 'inwestycja opóźniona: brak dostaw',
+      project?.overrun && project.delay !== 'budget' && 'inwestycja przekroczy budżet',
       firm.condition < 0.85 * FULL_CONDITION && 'zużyta infrastruktura',
       report && report.limiting in rules.sectors && 'brak surowców',
       report && report.capacity > 0 && report.output / report.capacity < 0.6 && 'niewykorzystane moce',
@@ -66,7 +69,7 @@ export function Empire() {
           <Stat label="Wartość tych spółek (całość)" value={money(companies)} hint="Wycena 100% udziałów — należy też do pozostałych udziałowców" />
           <Stat label="Wartość Twoich udziałów w nich" value={money(mineValue)} testId="empire-mine" />
           <Stat label="Dywidendy dla Ciebie w tyg." value={money(rows.reduce((a, r) => a + r.dividends, 0))} />
-          <Stat label="Raty inwestycji do zapłaty" value={money(rows.reduce((a, r) => a + committedCapex(r.firm), 0))} hint="Płacą je spółki ze swojej gotówki" />
+          <Stat label={rules.investment ? 'Inwestycje: jeszcze do zapłaty' : 'Raty inwestycji do zapłaty'} value={money(rows.reduce((a, r) => a + committedCapex(r.firm), 0))} hint="Płacą je spółki ze swojej gotówki" />
         </div>
         <p className="muted">Gotówka i majątek spółek nie są Twoim majątkiem: do rankingu liczą się Twoje udziały i Twoja gotówka.</p>
         <div className="scroll">
@@ -84,7 +87,9 @@ export function Empire() {
                     <td className="num">{r.report ? money(r.report.ebitda) : '—'}</td>
                     <td className="num">{r.report ? `${units(r.report.output)} / ${capacityUnits(r.plant.units)}` : capacityUnits(r.plant.units)}</td>
                     <td className="num">{percent(r.firm.condition / FULL_CONDITION)}</td>
-                    <td>{r.project ? <>{rules.corp!.projects[r.project.type].name}<span className="muted block">{r.project.progress}/{r.project.weeks} tyg. · zostało {money(r.project.cost - r.project.paid)}</span></> : '—'}</td>
+                    <td>{r.project ? <>{rules.corp!.projects[r.project.type].name}<span className="muted block">{r.project.orders
+                      ? `dostawy ${percent(progressOf(r.project).goods)} · czas ${r.project.progress}/${r.project.weeks} · koszt ${money(r.project.paid)}`
+                      : `${r.project.progress}/${r.project.weeks} tyg. · zostało ${money(r.project.cost - r.project.paid)}`}</span></> : '—'}</td>
                     <td className={r.alerts.length ? 'down' : 'muted'}>{r.alerts.join(', ') || 'nic'}</td>
                     <td><button type="button" onClick={() => setSelected(r.id)} aria-pressed={active === r.id} data-testid={`manage-${r.id}`}>Zarządzaj</button></td>
                   </tr>

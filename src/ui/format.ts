@@ -16,9 +16,12 @@ const one = number(1);
 /** 12 345 $ (never "-0 $") */
 export const money = (cents: number): string => `${whole.format(Math.round(cents / 100) || 0)} $`;
 export const signedMoney = (cents: number): string => `${Math.round(cents / 100) > 0 ? '+' : ''}${money(cents)}`;
-/** 12,3 tys. $ */
-export const compact = (cents: number): string => `${one.format(cents / 100_000)} tys. $`;
+/** 12,3 tys. $, from a million 1,25 mln $ */
+export const compact = (cents: number): string =>
+  Math.abs(cents) >= 100_000_000 ? `${number(2).format(cents / 100_000_000)} mln $` : `${one.format(cents / 100_000)} tys. $`;
 export const units = (qty: number): string => one.format(toUnits(qty));
+/** Order quantities are small: two decimals. */
+export const amount = (qty: number): string => number(2).format(toUnits(qty));
 /** Nominal capacity in whole or tenth units. */
 export const capacityUnits = (value: number): string => one.format(value).replace(/,0$/, '');
 export const percent = (value: number, digits = 0): string => `${number(digits).format(value * 100)}%`;
@@ -79,7 +82,7 @@ export function orderLabel(order: Order): string {
   }
   if (order.type === 'project') return `Inwestycja ${firmName(order.firmId)}: ${PROJECT_LABELS[order.project]}`;
   if (order.type === 'project-control') {
-    const action = { pause: 'wstrzymaj', resume: 'wznów', cancel: 'anuluj' }[order.action];
+    const action = { pause: 'wstrzymaj', resume: 'wznów', cancel: 'anuluj', raise: 'zwiększ budżet o 15% wyceny —' }[order.action];
     return `${firmName(order.firmId)}: ${action} projekt`;
   }
   if (order.type === 'reply') return `${order.accept ? 'Przyjmij' : 'Odrzuć'} ofertę: ${firmName(order.firmId)}`;

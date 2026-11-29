@@ -6,6 +6,7 @@ import { buyCost, holding } from '../../engine/exchange';
 import { inventoryValue, bookEquity } from '../../engine/companies';
 import { type FirmReport } from '../../engine/types';
 import { LineChart } from '../components/Charts';
+import { FirmDemand } from '../components/Orders';
 import { Delta, FirmLink, Panel, SectorTag, Stat } from '../components/common';
 import { Investments } from '../components/Investments';
 import { Management } from '../components/Management';
@@ -128,6 +129,8 @@ export function Company() {
           <Investments key={id} firmId={id} />
         </Panel>
       )}
+
+      {rules.investment && <FirmDemand firmId={id} />}
 
       <Panel title={`Branża: ${sectorName(config.sector)}`} testId="peers">
         <div className="scroll">

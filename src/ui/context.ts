@@ -3,7 +3,7 @@ import type { Balance } from '../engine/config/balance';
 import type { World } from '../engine/config/world';
 import type { GameState, Order } from '../engine/types';
 
-export type ScreenId = 'overview' | 'empire' | 'market' | 'company' | 'map' | 'news' | 'rivals' | 'finance' | 'summary';
+export type ScreenId = 'overview' | 'empire' | 'market' | 'company' | 'map' | 'economy' | 'news' | 'rivals' | 'finance' | 'summary';
 
 export interface Ui {
   game: GameState;

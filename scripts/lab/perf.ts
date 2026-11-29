@@ -23,7 +23,7 @@ import type { BySector, Cents } from '../../src/engine/types';
 /** A balance with `count` companies, or a published one. */
 function worldWith(count: number): { version: string; scenario: string } {
   if (count === 12) return { version: 'corp01', scenario: 'living-economy' };
-  if (count === 48) return { version: 'world01', scenario: 'expanded-economy' };
+  if (count === 48) return { version: process.env.BALANCE ?? 'eco13', scenario: 'expanded-economy' };
   const scale = count / 48;
   const firms =
     count < 48

@@ -6,6 +6,8 @@
  *  - Quantities (`Qty`) are integers in micro-units (1 goods unit = QTY_SCALE).
  *  - Recipes are integers in per-mille (1 unit of input per unit of output = 1000).
  */
+import type { Supplier } from './config/investment';
+
 export type Cents = number;
 export type Qty = number;
 
@@ -112,6 +114,89 @@ export interface Project {
   /** Week it was completed or cancelled. */
   closed?: number;
   orderedBy: InvestorId | 'board';
+  /**
+   * ECO-13A: the goods and services the project buys, paid on delivery. `cost`
+   * stays the original quote, `budget` is the approved ceiling, `paid` the
+   * actual cost so far and `progress` the weeks of the schedule that have run.
+   */
+  orders?: InvestmentOrder[];
+  budget?: Cents;
+  raises?: number;
+  /** The cost to finish at today's prices exceeds the budget. */
+  overrun?: boolean;
+  /** Why the project is behind. */
+  delay?: 'supply' | 'cash' | 'budget';
+}
+
+export interface InvestmentOrder {
+  id: string;
+  projectId: string;
+  buyer: FirmId;
+  supplier: Supplier;
+  /** Fixed when the project starts: dearer goods never shrink what is needed. */
+  required: Qty;
+  delivered: Qty;
+  /** Part of `delivered` bought abroad. */
+  imported: Qty;
+  /** Price when ordered and the highest domestic price accepted. */
+  refPrice: Cents;
+  maxPrice: Cents;
+  budget: Cents;
+  spent: Cents;
+  /** First week of deliveries and the week they are planned to end. */
+  start: number;
+  due: number;
+  status: 'pending' | 'partial' | 'filled' | 'delayed' | 'cancelled';
+  delay?: 'supply' | 'price';
+  /** The latest payments for this order. */
+  deliveries: { turn: number; from: AccountId; qty: Qty; amount: Cents }[];
+}
+
+/** What one order asks for in one week. */
+export interface InvestmentRequest {
+  order: string;
+  buyer: FirmId;
+  supplier: Supplier;
+  qty: Qty;
+  /** Far enough behind schedule to buy abroad. */
+  late: boolean;
+  maxPrice: Cents;
+}
+
+/** ECO-13A: one week of the economy, from the books. Money in cents, `real` values at base prices. */
+export interface EconomyWeek {
+  turn: number;
+  wages: Cents;
+  /** Smoothed income households plan with. */
+  income: Cents;
+  savings: Cents;
+  spending: Cents;
+  /** Household price index of the fixed basket, 1 = base prices. */
+  priceIndex: number;
+  realConsumption: Cents;
+  realEssentials: Cents;
+  realExports: Cents;
+  /** Investment goods delivered by domestic producers, and ordered this week. */
+  realInvestment: Cents;
+  realInvestmentOrdered: Cents;
+  /** Gross output at base prices; counts intermediate goods repeatedly, so it is not GDP. */
+  grossOutput: Cents;
+  utilisation: number;
+  projects: number;
+  /** Open investment orders at today's prices. */
+  backlog: Cents;
+  flows: {
+    capexDomestic: Cents;
+    capexForeign: Cents;
+    imports: Cents;
+    exports: Cents;
+    dividends: Cents;
+    levyHouseholds: Cents;
+    levyFund: Cents;
+    levyInvestors: Cents;
+    levyFirms: Cents;
+  };
+  cash: { households: Cents; firms: Cents; investors: Cents; fund: Cents; external: Cents };
 }
 
 /** Lasting changes of a company (CORP-01); absent in older balances. */
@@ -220,6 +305,8 @@ export interface SectorReport {
   /** Goods bought abroad (CORP-01); never part of domestic output or deliveries. */
   imported?: Qty;
   importPrice?: Cents;
+  /** ECO-13A: investment orders of the week; part of `desired`, `delivered` and `imported`. */
+  invest?: { desired: Qty; delivered: Qty; imported: Qty };
 }
 
 export interface Valuation {
@@ -381,7 +468,7 @@ export type Order =
   /** CORP-01: start an investment. */
   | { type: 'project'; firmId: FirmId; project: ProjectType }
   /** CORP-01: pause, resume or cancel a running project. */
-  | { type: 'project-control'; firmId: FirmId; projectId: string; action: 'pause' | 'resume' | 'cancel' };
+  | { type: 'project-control'; firmId: FirmId; projectId: string; action: 'pause' | 'resume' | 'cancel' | 'raise' };
 
 export type TradeOrder = Extract<Order, { type: 'buy' | 'sell' }>;
 export type OfferOrder = Extract<Order, { type: 'offer' }>;
@@ -561,6 +648,8 @@ export interface GameState {
   market?: MarketState;
   /** WORLD-01: smoothed weekly wage income of households and their opening budget. */
   households?: { income: Cents; baseline: Cents };
+  /** ECO-13A: weekly record of the economy, newest last. */
+  economy?: EconomyWeek[];
   /** Hidden state of the living economy; absent in games without dynamic events. */
   world?: WorldState;
 }

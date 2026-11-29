@@ -39,7 +39,7 @@ Wartości w tygodniu 26–156 (punkty co 26 tygodni).
 | Spółki kontrolowane przez rywali | 1–2 po pół roku → 18–23 po trzech latach |
 | Rywale z kontrolą / największy właściciel | 9–10 z 15 / 3–6 spółek |
 | Transakcje | 17–35 na tydzień |
-| Danina od gotówki | 0 |
+| Danina od gotówki **spółek** | 0 (pomiar nie obejmował funduszu i inwestorów — sprostowanie w `ECO_13A_REPORT.md`) |
 
 ## Strategie gracza (104 tygodnie, proste automaty, małe próby)
 

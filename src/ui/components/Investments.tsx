@@ -8,6 +8,7 @@ import { checkOrders } from '../../engine/orders';
 import { type Order, type Project, type ProjectStatus, type ProjectType } from '../../engine/types';
 import { publicView } from '../../engine/view';
 import { useUi } from '../context';
+import { SupplyProject, SupplyRisk } from './Orders';
 import { money, percent, sectorName, signedMoney } from '../format';
 import { withOrder } from '../useGame';
 
@@ -64,7 +65,7 @@ const describe = (before: Profile, after: Profile, type: ProjectType): string[] 
 };
 
 function Analysis({ firmId, type }: { firmId: string; type: ProjectType }) {
-  const { game, pending, queue } = useUi();
+  const { game, rules, pending, queue } = useUi();
   const [errors, setErrors] = useState<string[] | null>(null);
   const analysis = useMemo(() => analyseProject(publicView(game), firmId, type), [game, firmId, type]);
   if ('reason' in analysis) return <p className="muted">{analysis.reason}</p>;
@@ -76,9 +77,19 @@ function Analysis({ firmId, type }: { firmId: string; type: ProjectType }) {
       <dl className="sheet">
         <dt>Koszt</dt><dd>{money(analysis.cost)}</dd>
         <dt>Czas prac</dt><dd>{analysis.weeks} tyg.</dd>
-        <dt>Płatności</dt><dd>{money(analysis.payments[0].amount)} na start, potem raty; ostatnia w tyg. {analysis.payments.at(-1)!.week} ({money(analysis.payments.at(-1)!.amount)})</dd>
-        <dt>Gotówka spółki teraz → po starcie</dt><dd>{money(analysis.cashNow)} → {money(analysis.cashAfterStart)}</dd>
+        {rules.investment ? (
+          <>
+            <dt>Płatności</dt><dd>przy odbiorze dostaw, ok. {money(Math.round(analysis.cost / Math.max(1, analysis.weeks - 1)))} tygodniowo; budżet z rezerwą {money(Math.round(analysis.cost * (1 + rules.investment.contingency)))}</dd>
+            <dt>Gotówka spółki teraz</dt><dd>{money(analysis.cashNow)}</dd>
+          </>
+        ) : (
+          <>
+            <dt>Płatności</dt><dd>{money(analysis.payments[0].amount)} na start, potem raty; ostatnia w tyg. {analysis.payments.at(-1)!.week} ({money(analysis.payments.at(-1)!.amount)})</dd>
+            <dt>Gotówka spółki teraz → po starcie</dt><dd>{money(analysis.cashNow)} → {money(analysis.cashAfterStart)}</dd>
+          </>
+        )}
       </dl>
+      {rules.investment && <SupplyRisk firmId={firmId} type={type} cost={analysis.cost} />}
       <p><b>Zmiany po ukończeniu:</b> {describe(analysis.before, analysis.after, type).join('; ') || 'brak zmian parametrów'}.</p>
       <div className="scroll">
         <table>
@@ -106,7 +117,7 @@ function Analysis({ firmId, type }: { firmId: string; type: ProjectType }) {
           <button type="button" className="primary" disabled={!check.ok} onClick={() => setErrors(queue(order))} data-testid="start-project">
             Zleć projekt
           </button>
-          {errors?.length === 0 && <p className="ok" role="status">Dodano do zleceń. Pierwsza rata po zakończeniu tygodnia.</p>}
+          {errors?.length === 0 && <p className="ok" role="status">Dodano do zleceń. {rules.investment ? 'Dostawy ruszą po tygodniu od zlecenia.' : 'Pierwsza rata po zakończeniu tygodnia.'}</p>}
         </>
       )}
     </div>
@@ -123,9 +134,11 @@ export function Investments({ firmId }: { firmId: string }) {
   const finished = firm.corp!.projects.filter((p) => !isOpen(p)).reverse();
   return (
     <div className="investments" data-testid="investments">
-      {running.map((p) => <Running key={p.id} firmId={firmId} project={p} owner={owner} />)}
+      {running.map((p) => p.orders
+        ? <SupplyProject key={p.id} firmId={firmId} project={p} owner={owner} />
+        : <Running key={p.id} firmId={firmId} project={p} owner={owner} />)}
       {running.length === 0 && <p className="muted">Spółka nie prowadzi teraz żadnego projektu.</p>}
-      {running.length > 0 && <p className="muted">Do zapłaty w projektach: {money(committedCapex(firm))}. Nowy projekt można zlecić po zakończeniu obecnego.</p>}
+      {running.length > 0 && !rules.investment && <p className="muted">Do zapłaty w projektach: {money(committedCapex(firm))}. Nowy projekt można zlecić po zakończeniu obecnego.</p>}
       {running.length === 0 && (
         <div className="scroll">
           <table>

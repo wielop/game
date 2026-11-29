@@ -11,6 +11,7 @@ import {
   type Cents,
   type FirmId,
   type FirmState,
+  type InvestmentRequest,
   type Qty,
   type SectorId,
 } from './types';
@@ -26,6 +27,8 @@ export function buildSnapshot(input: {
   expected?: Partial<BySector<Qty>>;
   wageFactor?: Partial<Record<FirmId, number>>;
   reserved?: Partial<Record<FirmId, Cents>>;
+  /** ECO-13A: requests of the week and the cash each buyer may use for them. */
+  investment?: { requests: InvestmentRequest[]; budgets: Record<AccountId, Cents> };
 }): MarketSnapshot {
   const { balance } = input;
   return {
@@ -36,6 +39,7 @@ export function buildSnapshot(input: {
     storageEnabled: input.storageEnabled,
     householdCash: input.accounts.households,
     externalCash: input.accounts.external,
+    ...(input.investment ? { investment: input.investment.requests } : {}),
     firms: input.firms.map((firm) => {
       const stock: Partial<BySector<Qty>> = {};
       let storageDue = 0;
@@ -65,6 +69,7 @@ export function buildSnapshot(input: {
         wageFactor: input.wageFactor?.[firm.id],
         reserved: input.reserved?.[firm.id],
         ...(firm.corp ? { tech: plant } : {}),
+        ...(input.investment?.budgets[firm.id] !== undefined ? { investBudget: input.investment.budgets[firm.id] } : {}),
         ...(Object.keys(restock).length ? { restock } : {}),
       };
     }),

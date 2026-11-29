@@ -5,6 +5,7 @@
  * Rules: never edit a published configuration. Derive a new one with a new
  * version and record the change with a before/after comparison in docs/.
  */
+import type { InvestmentRules } from './investment';
 import type { BySector, Cents, CyclePhase, DividendPolicy, MaintenanceLevel, SystemAccountId } from '../types';
 import type { CorpConfig } from './corp';
 import type { DynamicsConfig } from './dynamics';
@@ -55,6 +56,8 @@ export interface Balance {
   };
   /** Shorter windows for the bulkiest history of a large world. */
   history?: { ledgerWeeks: number; decisionWeeks: number };
+  /** ECO-13A: projects buy real goods on delivery; absent = money leaves the country. */
+  investment?: InvestmentRules;
   pricing: {
     pressureMin: number;
     pressureMax: number;
@@ -182,6 +185,8 @@ export interface Balance {
     extraHorizon: number;
     /** All rivals look the same distance ahead, so they can share projections. */
     sharedHorizon?: number;
+    /** Share of companies a competitor follows closely; others need a better case. */
+    watch?: { share: number; penalty: number };
   };
 }
 

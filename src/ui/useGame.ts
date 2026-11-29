@@ -1,7 +1,7 @@
 /** Session state: the engine does the economics, this keeps it saved. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CAREER_SCENARIO } from '../engine/config/scenarios';
-import { getBalance } from '../engine/config/versions';
+import { DEFAULT_BALANCE_VERSION } from '../engine/config/versions';
 import { checkOrders } from '../engine/orders';
 import { serializeSave, type SaveData } from '../engine/serialization';
 import { createGame, resolveTurn } from '../engine/turn';
@@ -13,8 +13,8 @@ export interface KeptSave {
   data: SaveData;
 }
 
-/** A career of a version before the current world. */
-export const isOldCareer = (data: SaveData): boolean => !getBalance(data.state.balanceVersion).worldId;
+/** A career started under earlier rules; it keeps them. */
+export const isOldCareer = (data: SaveData): boolean => data.state.balanceVersion !== DEFAULT_BALANCE_VERSION;
 
 interface Library {
   saved: SlotContent;

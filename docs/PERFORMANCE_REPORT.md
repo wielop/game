@@ -40,3 +40,17 @@ na tydzień, krótsza księga i historia decyzji.
 - Następne kroki (WORLD-02): zapamiętywanie `profile` w obrębie tury, zastąpienie klonowania przez JSON,
   Web Worker, rywale decydujący o podzbiorze obserwowanych spółek.
 - Pamięć mierzona próbkami sterty po turze, bez szczytów wewnątrz tury.
+
+## ECO-13A (0.1.6)
+
+Ten sam pomiar (48 spółek, 16 inwestorów, 52 tygodnie), oba balanse na kodzie 0.1.6:
+
+| Balans | Średnio | Mediana | p95 | Sterta | Zapis | Zapisywanie | Wczytanie |
+|---|---|---|---|---|---|---|---|
+| `world01` | 191 ms | 198 ms | 261 ms | 71 MB | 4,5 MB | 210 ms | 207 ms |
+| `eco13` | 189 ms | 175 ms | 285 ms | 67 MB | 4,8 MB | 229 ms | 251 ms |
+
+Zamówienia inwestycyjne nie zmieniają istotnie czasu tury; zapis rośnie o ok. 0,3 MB. Czasy tur z równoległych
+symulacji ekonomicznych (do 900 ms) pochodzą z obciążonej maszyny i nie są pomiarem wydajności. Tabele wyżej
+dotyczą `world01` z 0.1.5. `perf.ts 48` mierzy teraz `eco13` (`BALANCE=world01` dla poprzedniego).
+

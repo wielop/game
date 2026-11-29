@@ -240,7 +240,7 @@ test('invalid orders are explained and a damaged save is refused', async ({ page
 test('a career past one year: history is trimmed, saving and resuming still work', async ({ page }) => {
   const errors = watchErrors(page);
   await newGame(page, 'LONG');
-  await expect(page.getByTestId('balance')).toContainText('WORLD-01');
+  await expect(page.getByTestId('balance')).toContainText('ECO-13A');
   await trade(page, 'volta', 6);
   await trade(page, 'terra', 51);
   const started = Date.now();
@@ -275,7 +275,7 @@ test('a save from version 0.1.0 resumes under its original balance', async ({ pa
   await page.goto('/');
   await page.evaluate((text) => localStorage.setItem('capital-wars.save.v1', text), save);
   await page.reload();
-  await expect(page.getByTestId('old-save-note')).toContainText('małym świecie 12 spółek');
+  await expect(page.getByTestId('old-save-note')).toContainText('12 spółek');
   await page.getByTestId('continue').click();
   await expect(page.getByTestId('week')).toHaveText('Tydzień 4 / 12');
   await expect(page.getByTestId('old-career')).toBeVisible();
@@ -493,7 +493,7 @@ test('a career from 0.1.3 continues without investments', async ({ page }) => {
   await page.goto('/');
   await page.evaluate((text) => localStorage.setItem('capital-wars.save.v1', text), save);
   await page.reload();
-  await expect(page.getByTestId('old-save-note')).toContainText('małym świecie 12 spółek');
+  await expect(page.getByTestId('old-save-note')).toContainText('12 spółek');
   await page.getByTestId('continue').click();
   await expect(page.getByTestId('nav-empire')).toHaveCount(0);
   await endWeek(page);
@@ -563,11 +563,82 @@ test('the large world: search, filters, a small takeover and fifteen competitors
   expect(errors).toEqual([]);
 });
 
+test('an investment orders real supplies, producers deliver and the company changes', async ({ page }) => {
+  const errors = watchErrors(page);
+  const state = createGame({ scenarioId: 'expanded-economy', seed: 'E2E-SUPPLY', turns: null });
+  state.shares.crownref = { marketFund: 100 };
+  for (const [id, amount] of [['player', 80_000_000], ['crownref', 60_000_000]] as const) {
+    state.accounts.external -= amount - state.accounts[id];
+    state.accounts[id] = amount;
+  }
+  state.firms.crownref.bookEquityBase += 60_000_000 - state.openingAccounts.crownref;
+  for (const r of state.firms.crownref.reports) r.bookEquity += 60_000_000 - state.openingAccounts.crownref;
+  state.openingAccounts = { ...state.accounts };
+  state.checkpoint = { ...state.accounts };
+  state.wealthHistory = [wealthSnapshot(state, 0)];
+  await page.goto('/');
+  await putSave(page, serializeSave({ state, pending: [] }));
+  await page.reload();
+  await page.getByTestId('continue').click();
+  // Take the company over with a block from the fund.
+  await page.getByTestId('nav-market').click();
+  await page.getByTestId('trade-open-crownref').click();
+  await page.getByTestId('trade-crownref').getByTestId('to-control').click();
+  await page.getByTestId('trade-crownref').getByTestId('buy-block').click();
+  await endWeek(page);
+  await page.getByTestId('nav-empire').click();
+  const center = page.getByTestId('command-center');
+  if ((await center.getByTestId('project').count()) > 0) {
+    await center.getByTestId('cancel-project').click();
+    await center.getByTestId('cancel-project').click();
+    await endWeek(page);
+    await page.getByTestId('nav-empire').click();
+  }
+  await center.getByTestId('analyse-automation').click();
+  await expect(center.getByTestId('supply-risk')).toContainText('Elektronika');
+  await expect(center.getByTestId('analysis')).toContainText('przy odbiorze');
+  await shot(page, '40-supply-risk');
+  await center.getByTestId('start-project').click();
+  await endWeek(page);
+  await page.getByTestId('nav-empire').click();
+  await expect(center.getByTestId('materials')).toContainText('Oczekuje');
+  await endWeek(page);
+  await page.getByTestId('nav-empire').click();
+  await expect(center.getByTestId('materials')).toContainText('Częściowo');
+  await expect(center.getByTestId('project')).toContainText('Prognoza kosztu');
+  await shot(page, '41-supply-project');
+  await page.getByTestId('nav-economy').click();
+  await expect(page.getByTestId('backlog')).toContainText('Elektronika');
+  await expect(page.getByTestId('economy')).toContainText('Realna konsumpcja');
+  await shot(page, '42-economy');
+  // A producer shows what investment projects bought from it.
+  await page.getByTestId('nav-company').click();
+  await page.getByRole('combobox', { name: 'Wybierz spółkę' }).selectOption('quantum');
+  await expect(page.getByTestId('demand')).toContainText('Dostawy inwestycyjne tej spółki');
+  await shot(page, '43-supplier');
+  for (let week = 0; week < 30; week++) {
+    await page.getByTestId('nav-empire').click();
+    if ((await center.getByTestId('project').count()) === 0) break;
+    const raise = center.getByTestId('raise-budget');
+    if ((await raise.count()) > 0) await raise.click();
+    await endWeek(page);
+  }
+  await expect(center.getByTestId('investments')).toContainText('Automatyzacja — ukończony');
+  await page.getByTestId('empire').getByRole('button', { name: 'Crown Refining', exact: true }).click();
+  await expect(page.getByTestId('infrastructure')).toContainText('automatyzacja 1');
+  await shot(page, '44-after');
+  await reload(page);
+  await page.getByTestId('continue').click();
+  await page.getByTestId('nav-empire').click();
+  await expect(page.getByTestId('empire')).toContainText('Crown Refining');
+  expect(errors).toEqual([]);
+});
+
 for (const [label, width, height] of [['phone', 390, 844], ['laptop', 1280, 720]] as const) {
   test(`layout has no horizontal page scroll on a ${label}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await newGame(page, 'SIZE');
-    for (const screen of ['overview', 'empire', 'market', 'company', 'map', 'news', 'rivals', 'finance']) {
+    for (const screen of ['overview', 'empire', 'market', 'company', 'economy', 'map', 'news', 'rivals', 'finance']) {
       await page.getByTestId(`nav-${screen}`).click();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, screen).toBeLessThanOrEqual(1);

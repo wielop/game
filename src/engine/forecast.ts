@@ -26,7 +26,8 @@ import {
 } from './types';
 import { disruptionWeeks, lostEarnings } from './capital/outlook';
 import { profile } from './corp/profile';
-import { committedCapex, worksFactor } from './corp/projects';
+import { committedCapex, investableCash, worksFactor } from './corp/projects';
+import { copyProjects, settleSupply, weeklyRequests, type Delivery } from './corp/supply';
 import { sustainableEbitda, valueFirm } from './valuation';
 import type { PublicView } from './view';
 
@@ -110,7 +111,8 @@ export function forecast(view: PublicView, options: ForecastOptions): Forecast {
 function project(view: PublicView, options: ForecastOptions): Forecast {
   const balance = getBalance(view.balanceVersion);
   const firms: FirmState[] = worldOf(balance).firms.map(({ id }) => {
-    const firm = view.firms[id];
+    // Investment projects advance during the projection: work on copies.
+    const firm = balance.investment ? copyProjects({ ...view.firms[id], corp: view.firms[id].corp && { ...view.firms[id].corp! } }) : view.firms[id];
     return {
       ...firm,
       policy: options.policies?.[id] ?? firm.policy,
@@ -159,8 +161,13 @@ function project(view: PublicView, options: ForecastOptions): Forecast {
       units = Math.floor(units * worksFactor(balance, firm));
       capacity[firm.id] = Math.floor((units * firm.policy.outputLimitPct) / 100);
     }
+    const turn = view.turn + week;
+    const investable = (firm: FirmState) => investableCash(balance, firm, accounts[firm.id], prices);
+    const investment = balance.investment ? weeklyRequests(balance, firms, turn, investable) : undefined;
+    const spare = investment ? Object.fromEntries(firms.map((f) => [f.id, investable(f)])) : {};
     const solution = solveProduction(
       buildSnapshot({
+        investment,
         balance,
         expected,
         firms,
@@ -182,6 +189,15 @@ function project(view: PublicView, options: ForecastOptions): Forecast {
       accounts[flow.buyer] -= flow.amount;
       accounts[flow.seller] += flow.amount;
     }
+    const deliveries: Record<FirmId, Delivery[]> = {};
+    for (const flow of solution.flows) {
+      if (flow.order) (deliveries[flow.buyer] ??= []).push({ order: flow.order, from: flow.seller, qty: flow.qty, amount: flow.amount });
+    }
+    for (const item of solution.equipment) {
+      accounts[item.buyer] -= item.amount;
+      accounts.external += item.amount;
+      (deliveries[item.buyer] ??= []).push({ order: item.order, from: 'external', qty: item.qty, amount: item.amount });
+    }
     for (const firm of firms) {
       const plan = solution.firms[firm.id];
       const result = firmResult(balance, firm, plan, solution.flows, view.rules.storageEnabled);
@@ -190,6 +206,7 @@ function project(view: PublicView, options: ForecastOptions): Forecast {
       accounts.households += plan.wages;
       accounts.external += upkeepAndRent;
       firm.inventory = result.inventory;
+      if (investment) settleSupply(balance, firm, deliveries[firm.id] ?? [], investment.requests, spare[firm.id], prices, turn);
       firm.arrears += plan.fixedUnpaid + plan.storageUnpaid - plan.arrearsPaid;
       const instalment = observed?.instalments[firm.id];
       if (instalment && (firm.repairDue ?? 0) > 0) {

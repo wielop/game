@@ -317,3 +317,5 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
   .market .firm-cell { white-space: normal; }
   .market-tools label, .market-tools input, .market-tools select { width: 100%; }
 }
+.progress-row { display: grid; grid-template-columns: 96px minmax(80px, 1fr) auto; gap: 8px; align-items: center; margin: 4px 0; }
+@media (max-width: 620px) { .progress-row { grid-template-columns: 80px 1fr; } .progress-row .num { grid-column: 1 / -1; } }

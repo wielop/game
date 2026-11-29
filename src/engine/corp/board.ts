@@ -4,6 +4,9 @@
  * figures only; the same numbers are shown to the player.
  */
 import type { Balance } from '../config/balance';
+import { worldOf } from '../config/world';
+import { EQUIPMENT } from '../config/investment';
+import { backlog, projectRecipe } from './supply';
 import { FULL_CONDITION, capacityFactor, restoreCost, weeklyWear } from '../maintenance';
 import { cashReserve } from '../dividends';
 import { unitVariableCost } from '../production';
@@ -76,7 +79,12 @@ export function estimateProject(
   let benefit = 0;
   if (rule.expansion !== undefined) {
     // Only orders that nobody serves today, or a plant already running flat out.
-    const room = now.unmet + Math.max(0, now.utilisation - 0.95) * plant.units * 2;
+    let room = now.unmet + Math.max(0, now.utilisation - 0.95) * plant.units * 2;
+    if (balance.investment) {
+      // Order books count only in part: projects end. Capacity others are already building counts against.
+      room += orderRoom(balance, view, plant.sector) * balance.investment.backlogWeight;
+      room = Math.max(0, room - plannedUnits(balance, view, plant.sector, id));
+    }
     benefit = Math.min(grown.units - plant.units, room) * Math.max(0, margin) - carry;
   } else if (type === 'automation') {
     benefit = (plant.wage - grown.wage) * now.output - carry;
@@ -103,6 +111,54 @@ export function estimateProject(
     benefit,
     payback: benefit > 0 ? Math.ceil(quote.cost / benefit) : undefined,
   };
+}
+
+/**
+ * Weeks the busiest supplier of a project would need for its open investment
+ * orders with the output it has to spare (at least a twentieth of capacity).
+ */
+export function supplierQueue(balance: Balance, view: PublicView, id: FirmId, type: ProjectType): number {
+  const world = worldOf(balance);
+  const books = backlog(balance, world.firmIds.map((f) => view.firms[f]));
+  return Math.max(
+    0,
+    ...Object.keys(projectRecipe(balance, id, type)).map((supplier) => {
+      const open = books[supplier as SectorId]?.open ?? 0;
+      let spare = 0;
+      if (supplier === EQUIPMENT) spare = toQty(balance.investment!.equipment.units);
+      else {
+        for (const f of world.firms.filter((x) => x.sector === supplier)) {
+          const last = view.firms[f.id].reports.at(-1);
+          spare += last ? Math.max(last.capacity - last.output, last.capacity / 20) : toQty(f.capacity / 10);
+        }
+      }
+      return spare > 0 ? open / spare : 0;
+    }),
+  );
+}
+
+/** Weekly units open investment orders ask of a sector, beyond what its idle capacity covers. */
+export function orderRoom(balance: Balance, view: PublicView, sector: SectorId): number {
+  const world = worldOf(balance);
+  const open = toUnits(backlog(balance, world.firmIds.map((id) => view.firms[id]))[sector]?.weekly ?? 0);
+  const idle = world.firms
+    .filter((f) => f.sector === sector)
+    .reduce((a, f) => {
+      const last = view.firms[f.id].reports.at(-1);
+      return a + (last ? toUnits(last.capacity - last.output) : 0);
+    }, 0);
+  return Math.max(0, open - idle * 0.5);
+}
+
+/** Capacity other companies of the sector have under construction, in units per week. */
+export function plannedUnits(balance: Balance, view: PublicView, sector: SectorId, except: FirmId): number {
+  return worldOf(balance)
+    .firms.filter((f) => f.sector === sector && f.id !== except)
+    .reduce((a, f) => {
+      const project = openProject(view.firms[f.id]);
+      const added = project ? balance.corp!.projects[project.type].expansion : undefined;
+      return a + (added ? added * f.capacity : 0);
+    }, 0);
 }
 
 const MANDATE_PROJECTS: Record<MandateType, ProjectType[]> = {
@@ -138,6 +194,8 @@ export function planBoard(balance: Balance, view: PublicView, id: FirmId, mandat
     if (type === 'overhaul' && firm.condition > 0.85 * FULL_CONDITION) return [];
     const estimate = estimateProject(balance, view, id, type);
     if ('reason' in estimate || estimate.payback === undefined || estimate.payback > rules.maxPayback[mandate]) return [];
+    // Suppliers booked far ahead: wait rather than join the queue.
+    if (balance.investment && type !== 'overhaul' && supplierQueue(balance, view, id, type) > balance.investment.longestQueue) return [];
     return [estimate];
   });
   const best = candidates.sort((a, b) => a.payback! - b.payback!)[0];

@@ -40,6 +40,12 @@ porównuje się je tylko po wycenie w cenach bazowych.
 Projekty (automatyzacja, efektywność, rozbudowa, magazyn, remont) są wspólne dla wszystkich sektorów; różni je koszt
 budowy mocy, receptura i płaca, więc opłacalność zależy od spółki.
 
+## Inwestycje jako źródło popytu (`eco13`)
+
+Dostawcy projektów: budownictwo, hutnictwo, elektronika, a dla rozbudowy logistyki także motoryzacja; sprzęt
+specjalistyczny z zagranicy. Receptury i limity importu: `INVESTMENT_DEMAND_DESIGN.md`. Parametry sektorów poniżej
+są takie same jak w `world01`.
+
 ## Uproszczenia
 
 - **Ropa i gaz** to jeden produkt zbiorczy.

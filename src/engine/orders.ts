@@ -67,6 +67,11 @@ function projectError(
   if (!project || project.id !== order.projectId) return `${name}: ten projekt nie jest już w toku.`;
   if (order.action === 'pause' && project.held) return `${name}: projekt jest już wstrzymany.`;
   if (order.action === 'resume' && !project.held) return `${name}: projekt nie jest wstrzymany przez właściciela.`;
+  if (order.action === 'raise') {
+    if (!project.orders) return `${name}: ten projekt ma stałą cenę.`;
+    if ((project.raises ?? 0) >= balance.investment!.maxRaises) return `${name}: budżet powiększono już maksymalną liczbę razy.`;
+    return undefined;
+  }
   if (!['pause', 'resume', 'cancel'].includes(order.action)) return `${name}: nieznane polecenie.`;
   return undefined;
 }

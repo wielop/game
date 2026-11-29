@@ -156,11 +156,34 @@ czterech surowców i półproduktów, kalibrowane salda kont, 150 zleceń tygodn
 
 ### Wydatki inwestycyjne a popyt krajowy
 
+> **Od 0.1.6 (`eco13`) wdrożone** — patrz sekcja „Popyt inwestycyjny” niżej. Poniższy akapit opisuje `world01`.
+
 Nadal trafiają na rynek zewnętrzny. Prototyp (`scripts/lab/capex-orders.ts`, 104 tygodnie, 2 światy, założony podział
 50% budownictwo / 25% stal / 25% elektronika): jako zamówienia krajowe byłyby to średnio 9–12% produkcji budownictwa
 i 4–8% stali i elektroniki, ale w szczytach **44–49%** budownictwa i 22–33% pozostałych. Tak skokowy popyt wymaga
 kolejki zamówień, rezerwacji mocy i dostaw w czasie — inaczej wywoła skoki cen i niedokończone projekty. Przeniesione
 do ECO-13.
+
+## Popyt inwestycyjny (`eco13`, ECO-13A)
+
+Czwarta kategoria popytu obok gospodarstw, eksportu i przemysłu (zapasy surowców są częścią przemysłu). Zasady:
+`INVESTMENT_DEMAND_DESIGN.md`, `ORDER_BACKLOG_SYSTEM.md`. `engine/economy.ts` zapisuje co tydzień: płace, dochód i
+oszczędności gospodarstw, wydatki, **indeks cen koszyka** (stałe udziały popytu gospodarstw: Σ jednostki × cena /
+Σ jednostki × cena bazowa), realną konsumpcję (ilości w cenach bazowych), dobra podstawowe (energia, paliwa,
+transport, żywność, najem) i uznaniowe, eksport, inwestycje, produkcję brutto (nie PKB), wykorzystanie mocy,
+portfel zamówień, przepływy pieniądza i salda pięciu grup kont.
+
+### Obieg pieniądza — wszystkie transfery automatyczne
+
+| Transfer | Reguła w `world01` / `eco13` |
+|---|---|
+| Nadwyżka gospodarstw → zagranica | całość powyżej 25 mln $ (w praktyce nieosiągane) |
+| Nadwyżka funduszu → zagranica | całość powyżej 14 mln $ (**aktywne co tydzień**) |
+| Danina inwestorów | 5% gotówki powyżej 1 mln $ |
+| Danina spółek | 5% gotówki powyżej 5 rezerw (i zobowiązań inwestycyjnych) |
+
+Raport WORLD-01 pokazywał „daninę 0”, bo mierzył tylko daninę spółek. Transfer funduszu działał i był duży
+(rząd 0,3 mln $ tygodniowo). Pełna reforma obiegu: ECO-13B.
 
 ## Danina od bezczynnej gotówki — dług projektowy
 

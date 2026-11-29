@@ -7,6 +7,8 @@ Gra jest **karierą bez limitu czasu** (decyzja właściciela, 2026-11-29). Każ
 
 - **M0** silnik, **M1** pierwszy grywalny scenariusz (0.1.0).
 - **BAL-01** (0.1.1): wersjonowany balans, konserwacja, laboratorium, kariera bez limitu ze stabilną gospodarką.
+- **ECO-13A** (0.1.6): zamówienia inwestycyjne, portfele zamówień, ekran Gospodarka.
+  `INVESTMENT_DEMAND_DESIGN.md`, `ECO_13A_REPORT.md`.
 - **WORLD-01** (0.1.5): 48 spółek, 12 sektorów, 15 rywali, popyt z dochodów, zapisy w IndexedDB.
   `WORLD_DESIGN.md`, `SECTOR_MODEL.md`, `WORLD_01_REPORT.md`, `PERFORMANCE_REPORT.md`.
 - **CORP-01** (0.1.4): inwestycje, magazyny, import rudy, zarządy, „Moje imperium”.
@@ -20,8 +22,10 @@ Gra jest **karierą bez limitu czasu** (decyzja właściciela, 2026-11-29). Każ
 
 | # | Zadanie | Cel | Co rozwiązuje |
 |---|---|---|---|
-| 1 | **WORLD-02** żywy świat | nowe spółki, rynek pierwotny, ewolucja świata | stała lista 48 spółek, słaby wzrost |
-| 2 | **M2** finanse | kredyty, kontrakty dostaw, wierzytelności, upadłość i aukcje | THE CONTRACT; realne bankructwo (zastąpi ochronę gotówki obrotowej). Warunek: rentowność niższa niż koszt kredytu |
+| 1 | **CORP-02** konkurencja spółek | indywidualne ceny, wybór dostawców, udziały w rynku produktów | spółki sektora niczym nie konkurują |
+| 2 | **WORLD-02** żywy świat | nowe spółki, rynek pierwotny, ewolucja świata | stała lista 48 spółek |
+| 3 | **ECO-13B** obieg pieniądza | zastąpienie daniny i odpływu nadwyżek naturalnym obiegiem | sztuczne transfery |
+| 4 | **M2** finanse | kredyty, kontrakty dostaw, wierzytelności, upadłość i aukcje | THE CONTRACT; realne bankructwo (zastąpi ochronę gotówki obrotowej). Warunek: rentowność niższa niż koszt kredytu |
 
 Danina od gotówki to dług projektowy (właściciel jej nie akceptuje jako docelowej): zastąpić naturalnym obiegiem
 kapitału (ECO-13) przed ostatecznym balansem finansowania.

@@ -74,7 +74,8 @@ export function firmResult(
   let purchases = 0;
   let revenue = 0;
   for (const flow of flows) {
-    if (flow.buyer === firm.id) {
+    // Investment goods are capitalised through the project, not stocked.
+    if (flow.buyer === firm.id && !flow.order) {
       purchases += flow.amount;
       addStock(inventory, flow.sector, flow.qty, flow.amount);
     }

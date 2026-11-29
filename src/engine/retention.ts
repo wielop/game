@@ -45,6 +45,7 @@ export function compact(state: GameState): void {
   }
   state.sectorReports = state.sectorReports.filter((r) => r.energy.turn >= first);
   state.volumeHistory = state.volumeHistory.slice(-window);
+  if (state.economy) state.economy = state.economy.slice(-3 * window);
   const decisionFirst = Math.max(first, state.turn - (history?.decisionWeeks ?? window));
   state.decisions = state.decisions.filter((d) => d.turn >= decisionFirst);
   state.news = state.news.filter((n) => n.turn >= first);

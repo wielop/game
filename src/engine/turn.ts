@@ -33,6 +33,9 @@ import { bookInstitutions, distribute, exportFactor, openingBook, openInstitutio
 import { emptyFinance, financeNet, syncDebt } from './finance/books';
 import { boardFinance, settleFinance } from './finance/settle';
 import { closeFinance, covenant, serviceFirm, useProceeds } from './finance/service';
+import { boardContracts } from './ai/contracts';
+import { advancesHeld, emptyContracts, isRunning, syncContracts, unpaidClaims } from './contracts/books';
+import { bookDeliveries, contractDues, expireOffers, payClaims, settleContracts } from './contracts/settle';
 import { CAREER_HISTORY_WEEKS, compact } from './retention';
 import { scenarioConfig, type ScenarioConfig } from './config/scenarios';
 import { DEFAULT_BALANCE_VERSION, getBalance, balanceOf } from './config/versions';
@@ -125,7 +128,7 @@ import {
 import { sustainableEbitda, valueFirm } from './valuation';
 import { publicView } from './view';
 
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 /** The valuation window and the AI need a few past weeks. */
 export const MIN_HISTORY_WEEKS = 8;
@@ -302,6 +305,7 @@ export function createGame(options: GameOptions): GameState {
   }
   if (balance.savings) state.institutions = openInstitutions(state.shares, valuations);
   if (balance.finance) state.finance = emptyFinance(accounts);
+  if (balance.contracts) state.contracts = emptyContracts();
   if (balance.exchange) {
     state.market = openMarket(Object.fromEntries(worldOf(balance).firms.map((f) => [f.id, valuations[f.id].price])));
   }
@@ -456,6 +460,8 @@ export function resolveTurn(
   // FIN-01: credit and savings of the week; money lent now is at the borrower's disposal.
   const economyPhase = view.economy;
   const financed = balance.finance ? settleFinance(balance, draft, economyPhase, intents) : undefined;
+  // FIN-05: contract orders of the week; money paid in advance can finance this production.
+  const contracted = balance.contracts ? settleContracts(balance, draft, intents) : undefined;
   if (strict) applyPolicies();
   const volume: Record<FirmId, number> = Object.fromEntries(worldOf(balance).firms.map((f) => [f.id, 0]));
   if (settlement) for (const trade of settlement.trades) volume[trade.firmId] += trade.shares;
@@ -464,7 +470,7 @@ export function resolveTurn(
   for (const intent of intents) {
     const record: DecisionRecord = { turn, ...intent };
     const outcome = settlement?.outcomes.get(intent);
-    const credit = financed?.outcomes.get(intent);
+    const credit = financed?.outcomes.get(intent) ?? contracted?.outcomes.get(intent);
     if (credit) {
       record.status = credit.ok ? 'accepted' : 'rejected';
       record.note = credit.note;
@@ -547,6 +553,13 @@ export function resolveTurn(
       }
     }
   }
+  // FIN-05: boards answer offers of earlier weeks and look for new partners.
+  const contractNews: NewsItem[] = contracted?.news ?? [];
+  if (draft.contracts) {
+    boardContracts(balance, draft, contractNews);
+    expireOffers(draft);
+    syncContracts(draft);
+  }
   const inArrears = new Set(world ? list.filter((f) => f.arrears > 0).map((f) => f.id) : []);
   const capacity: Record<FirmId, Qty> = {};
   const worn: Record<FirmId, boolean> = {};
@@ -591,8 +604,10 @@ export function resolveTurn(
     Object.assign(investment.budgets, sites.budgets);
   }
   const spare = Object.fromEntries(list.map((f) => [f.id, balance.investment ? investable(f) : 0]));
+  const dues = draft.contracts ? contractDues(draft.contracts.contracts.filter(isRunning), turn, openingPrices) : undefined;
   const solution = solveProduction(
     buildSnapshot({
+      contracts: dues,
       investment,
       offers,
       balance,
@@ -662,7 +677,8 @@ export function resolveTurn(
       (deliveries[flow.buyer] ??= []).push({ order: flow.order, from: flow.seller, qty: flow.qty, amount: flow.amount });
       continue;
     }
-    pay(flow.buyer, flow.seller, flow.amount, 'goods', {
+    // FIN-05: the prepaid part of a contract delivery was paid before.
+    pay(flow.buyer, flow.seller, flow.amount - (flow.offset ?? 0), 'goods', {
       ref: `T${turn}-goods-${flow.sector}-${flow.buyer}-${flow.seller}`,
       firmId: flow.seller,
       sector: flow.sector,
@@ -672,7 +688,7 @@ export function resolveTurn(
   // Investment deliveries are paid on delivery: to the domestic producer or abroad.
   for (const flow of solution.flows) {
     if (!flow.order) continue;
-    pay(flow.buyer, flow.seller, flow.amount, 'capex', { ref: flow.order, firmId: flow.buyer, sector: flow.sector, qty: flow.qty });
+    pay(flow.buyer, flow.seller, flow.amount - (flow.offset ?? 0), 'capex', { ref: flow.order, firmId: flow.buyer, sector: flow.sector, qty: flow.qty });
   }
   for (const item of solution.equipment) {
     (deliveries[item.buyer] ??= []).push({ order: item.order, from: 'external', qty: item.qty, amount: item.amount });
@@ -688,6 +704,17 @@ export function resolveTurn(
       ref: `T${turn}-wages-${firm.id}`,
       firmId: firm.id,
     });
+  }
+
+  // FIN-05: contracts take note of the deliveries; overdue contract debts are bills like any other.
+  if (draft.contracts) {
+    bookDeliveries(balance, draft, solution.contracts ?? [], dues!, openingPrices, new Set(Object.keys(effects?.capacity ?? {})), contractNews);
+    for (const firm of list) {
+      const plant = profile(balance, firm);
+      const keep = workingCapital(balance, plant.sector, capacity[firm.id], openingPrices, effects?.wage[firm.id], plant);
+      payClaims(draft, firm.id, draft.accounts[firm.id] - keep);
+    }
+    syncContracts(draft);
   }
 
   // 6 & 7. Accounts and dividends.
@@ -770,6 +797,9 @@ export function resolveTurn(
 
     if (draft.finance) useProceeds(draft, firm.id, capex);
     const bound = draft.finance ? covenant(balance, draft, firm.id) : undefined;
+    // FIN-05: money paid in advance stays for production; unpaid contract debts come before owners.
+    const advanced = advancesHeld(draft.contracts, firm.id);
+    const owing = unpaidClaims(draft.contracts, firm.id) > 0;
     let dividends = 0;
     if (scenario.dividendsEnabled) {
       const policy = firm.controller
@@ -782,10 +812,10 @@ export function resolveTurn(
         balance,
         firm,
         draft.accounts[firm.id],
-        firm.arrears + (firm.repairDue ?? 0) + (bound?.blocked ? 1 : 0),
+        firm.arrears + (firm.repairDue ?? 0) + (bound?.blocked || owing ? 1 : 0),
         openingPrices,
         policy,
-        committedCapex(firm) + (bound?.keep ?? 0),
+        committedCapex(firm) + (bound?.keep ?? 0) + advanced,
       );
       if (perShare > 0) {
         for (const [owner, shares] of Object.entries(draft.shares[firm.id])) {
@@ -802,11 +832,25 @@ export function resolveTurn(
     const levy = firmLevy(
       balance,
       draft.accounts[firm.id],
-      cashReserve(balance, firm, openingPrices) + committedCapex(firm),
+      cashReserve(balance, firm, openingPrices) + committedCapex(firm) + advanced,
     );
     pay(firm.id, 'external', levy, 'circulation', { ref: `T${turn}-levy-${firm.id}`, firmId: firm.id });
 
     const sector = firmConfig(firm.id).sector;
+    // Penalties and idle fees of the week: charged is a cost, due to the company an income.
+    let penalties = 0;
+    let bought = 0;
+    let shipped = 0;
+    for (const c of draft.contracts?.claims ?? []) {
+      if (c.since !== turn || c.kind === 'refund') continue;
+      if (c.debtor === firm.id) penalties += c.amount;
+      if (c.creditor === firm.id) penalties -= c.amount;
+    }
+    for (const f of solution.flows) {
+      if (!f.contract) continue;
+      if (f.buyer === firm.id) bought += f.qty;
+      if (f.seller === firm.id) shipped += f.qty;
+    }
     const cash = draft.accounts[firm.id];
     const rivalry = offers ? marketPosition(solution, firm, sector, result.revenue, offers[firm.id]) : undefined;
     firm.reports.push({
@@ -831,7 +875,8 @@ export function resolveTurn(
       condition: firm.condition,
       ebitda,
       depreciation,
-      netIncome: ebitda - depreciation - levy - repairs - (impairment[firm.id] ?? 0) - interest,
+      netIncome: ebitda - depreciation - levy - repairs - (impairment[firm.id] ?? 0) - interest - penalties,
+      ...(draft.contracts ? { penalties, contractSold: shipped, contractBought: bought } : {}),
       ...(draft.finance ? { interest, debt: firm.debt ?? 0 } : {}),
       dividends,
       cash,
@@ -982,6 +1027,7 @@ export function resolveTurn(
     ...(financed?.news ?? []),
     ...boardNews,
     ...(closing?.news ?? []),
+    ...contractNews,
     ...(tendered?.news ?? []),
     ...announced,
     ...(rounds?.news ?? []),
@@ -1097,6 +1143,7 @@ export function resolveTurn(
     launchCompany(draft, venture, controller, valuations[venture.id], turn);
   }
   syncDebt(draft);
+  syncContracts(draft);
 
   // Offers the week's sales, instalments or enforcement left uncovered are withdrawn.
   releasePromises(draft);

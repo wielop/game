@@ -101,6 +101,33 @@ export function checkInvariants(state: GameState): void {
     }
   }
 
+  // FIN-05: contract amounts are sound and companies carry exactly what contracts leave them.
+  if (state.contracts) {
+    const book = state.contracts;
+    const assets: Record<string, number> = {};
+    const debts: Record<string, number> = {};
+    const add = (map: Record<string, number>, id: string, v: number) => (map[id] = (map[id] ?? 0) + v);
+    for (const c of book.contracts) {
+      if (c.advance < 0 || c.advance > c.prepaid || c.paid < 0 || c.paid > c.billed || c.delivered < 0 || c.backlog < 0) fail(`Invalid amounts of contract ${c.id}`);
+      if (c.closed !== undefined && c.advance !== 0) fail(`Closed contract ${c.id} still holds a prepayment`);
+      add(assets, c.buyer, c.advance);
+      add(debts, c.seller, c.advance);
+    }
+    for (const o of book.offers) {
+      if (o.escrow < 0 || (o.status !== 'open' && o.escrow !== 0)) fail(`Invalid money held for offer ${o.id}`);
+      if (o.status === 'open') add(assets, o.buyer, o.escrow);
+    }
+    for (const claim of book.claims) {
+      if (claim.paid < 0 || claim.paid > claim.amount) fail(`Invalid claim ${claim.id}`);
+      add(assets, claim.creditor, claim.amount - claim.paid);
+      add(debts, claim.debtor, claim.amount - claim.paid);
+    }
+    for (const firm of Object.values(state.firms)) {
+      if ((firm.advances ?? 0) !== (assets[firm.id] ?? 0)) fail(`Prepayments and claims of ${firm.id} do not match its contracts`);
+      if ((firm.owed ?? 0) !== (debts[firm.id] ?? 0)) fail(`Contract debts of ${firm.id} do not match its contracts`);
+    }
+  }
+
   // Standing promises are covered, so that next week's orders can be checked.
   for (const id of worldOf(balance).investorIds) {
     const cash =
@@ -112,6 +139,7 @@ export function checkInvariants(state: GameState): void {
   // Money held for bids is exactly what the open ones set aside.
   if (state.tenders || state.ventures) {
     const held =
+      (state.contracts?.offers ?? []).filter((o) => o.status === 'open').reduce((a, o) => a + o.escrow, 0) +
       (state.tenders ?? []).filter((t) => t.status === 'open').reduce((a, t) => a + t.escrow, 0) +
       (state.ventures ?? []).reduce((a, v) => a + ventureEscrow(v), 0);
     if ((state.accounts.escrow ?? 0) !== held) fail('Escrow does not match open bids');

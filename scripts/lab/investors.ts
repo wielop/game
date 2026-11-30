@@ -16,6 +16,15 @@
  *   debtbid               (FIN-01) as `accumulate`, borrowing against shares when cash limits a bid
  *   builder               (FIN-01) as `found`, borrowing for the building site and its own account
  *   lender                (FIN-01) passive portfolio, term savings and loans to applicants at a premium
+ *   picker                (D-39) buys the five best of the shared eight-week forecast, no debt
+ *   selective             (D-39) as `picker`, borrowing up to a quarter of its wealth only while that forecast
+ *                         beats the cheapest loan by five points, and repaying when it no longer does
+ *   owner                 (FIN-05) as `accumulate`, buying only on the open market
+ *   secure                (FIN-05) as `owner`, boards of its companies negotiate supplies
+ *   integrate             (FIN-05) as `owner`, contracts between its own companies
+ *   fixed                 (FIN-05) as `owner`, fixed-price purchases
+ *   prepay                (FIN-05) as `owner`, pays in advance for a discount
+ *   corner                (FIN-05) as `owner`, books as much supplier capacity as the rules allow
  */
 import { writeFileSync } from 'node:fs';
 import { decide } from '../../src/engine/ai/decide';
@@ -26,15 +35,20 @@ import { worldOf } from '../../src/engine/config/world';
 import { estimateProject } from '../../src/engine/corp/board';
 import { openProject } from '../../src/engine/corp/projects';
 import { holding } from '../../src/engine/exchange';
+import { committedOf, contractsOf, isRunning, plannedCapacity, related, weeklyNeed } from '../../src/engine/contracts/books';
+import { valueTerms } from '../../src/engine/contracts/assess';
+import { profile } from '../../src/engine/corp/profile';
+import { toQty } from '../../src/engine/resources';
 import { institutionalBid } from '../../src/engine/institutions';
 import { BANKS } from '../../src/engine/config/finance';
-import { debtOf, pledged } from '../../src/engine/finance/books';
+import { prospects } from '../../src/engine/prospects';
+import { debtOf, owed, pledged } from '../../src/engine/finance/books';
 import { assessCredit, bestBank, depositRate, depositRoom, mostCredit } from '../../src/engine/finance/credit';
 import { checkOrders } from '../../src/engine/orders';
 import { controlNeeded, sharesOf } from '../../src/engine/shares';
 import { ranking, scoreOf } from '../../src/engine/scoring';
 import { createGame, judgementSeed, resolveTurn } from '../../src/engine/turn';
-import type { AiMemory, GameState, Order, ProjectType } from '../../src/engine/types';
+import type { AiMemory, ContractTerms, GameState, Order, ProjectType, SectorId } from '../../src/engine/types';
 import { activeVentures, planVenture, ventureId } from '../../src/engine/ventures';
 import { publicView } from '../../src/engine/view';
 import { variant } from './variants';
@@ -89,6 +103,55 @@ function borrowAgainstShares(add: (o: Order) => boolean, limit: number): void {
   if (best && best.amount >= 1_000_000) add({ type: 'borrow', firmId: collateral[0].firmId, lender: best.bank, ...request, amount: Math.min(Math.round(limit), best.amount) });
 }
 
+const CONTRACTING = ['owner', 'secure', 'integrate', 'fixed', 'prepay', 'corner'];
+
+/** FIN-05: the player's contract habits, through the same orders as anyone. */
+function contractOrders(add: (o: Order) => boolean): void {
+  const balance = balanceOf(s);
+  if (!balance.contracts || kind === 'owner') return;
+  const world = worldOf(balance);
+  const mine = world.firmIds.filter((f) => s.firms[f].controller === 'player');
+  for (const offer of s.contracts!.offers) {
+    if (offer.status !== 'open' || offer.made >= s.turn || !mine.includes(offer.to) || s.firms[offer.to].contractsDelegated) continue;
+    const side = offer.to === offer.seller ? 'seller' : 'buyer';
+    const value = valueTerms(balance, { ...s, phase: publicView(s).economy?.phase }, side, offer.seller, offer.buyer, offer.terms, offer.amends);
+    add({ type: 'contract-reply', firmId: offer.to, offerId: offer.id, answer: !value.refuse && value.score > -0.01 ? 'accept' : 'reject' });
+  }
+  if (kind === 'secure') {
+    for (const f of mine) if (!s.firms[f].contractsDelegated) add({ type: 'contract-delegate', firmId: f, on: true });
+    return;
+  }
+  if (s.turn % 4 !== 1) return;
+  for (const buyer of mine) {
+    const recipe = profile(balance, s.firms[buyer]).recipe;
+    for (const product of Object.keys(recipe) as SectorId[]) {
+      const need = weeklyNeed(balance, s.firms[buyer], product).production;
+      const have = contractsOf(s.contracts, buyer).filter((c) => c.buyer === buyer && c.product === product && isRunning(c)).reduce((a, c) => a + c.weekly, 0);
+      const want = Math.floor(need * (kind === 'corner' ? 1.1 : 0.6)) - have;
+      if (want < need * 0.15) continue;
+      const sellers = world.firms
+        .filter((f) => f.sector === product && f.id !== buyer && (kind !== 'integrate' || mine.includes(f.id)))
+        .sort((a, b) => (s.firms[a.id].offer ?? 0) - (s.firms[b.id].offer ?? 0));
+      for (const seller of sellers.slice(0, 3)) {
+        const free = Math.floor(plannedCapacity(balance, s.firms[seller.id]) * (kind === 'corner' ? balance.contracts.maxReserved : balance.contracts.maxCommitted)) - committedOf(s.contracts, seller.id, s.turn, undefined, kind === 'corner');
+        const weekly = Math.min(want, free);
+        if (weekly < toQty(0.3)) continue;
+        const kin = related(balance, s, seller.id, buyer);
+        const ref = s.prices[product];
+        const asked = Math.max(0.95, Math.min(1.08, (s.firms[seller.id].offer ?? ref) / ref));
+        const terms: ContractTerms = {
+          product, weekly, weeks: kind === 'corner' ? 26 : 13, delay: 1, prepay: 0, reserved: false, penalty: kin ? 0 : 0.1, idleFee: kin ? 0 : 0.05,
+          pricing: { type: 'indexed', multiplier: kin ? 1 : asked },
+        };
+        if (!kin && kind === 'fixed') terms.pricing = { type: 'fixed', price: Math.round(ref * (asked + 0.02)) };
+        if (!kin && kind === 'prepay') Object.assign(terms, { prepay: 0.25, pricing: { type: 'indexed', multiplier: Math.max(0.93, asked - 0.03) } });
+        if (!kin && kind === 'corner') Object.assign(terms, { reserved: true, idleFee: 0.15, pricing: { type: 'indexed', multiplier: Math.max(1.03, asked) } });
+        if (add({ type: 'contract-offer', firmId: buyer, counterparty: seller.id, side: 'buy', terms, binding: false })) break;
+      }
+    }
+  }
+}
+
 function orders(): Order[] {
   if (kind === 'none') return [];
   if (kind === 'rival' || kind === 'mirror') {
@@ -114,6 +177,27 @@ function orders(): Order[] {
       if (n > 0 && add({ type: 'buy', firmId: f, shares: n, limit })) left -= n * limit;
     }
   };
+  if (kind === 'picker' || kind === 'selective') {
+    const top = prospects(publicView(s)).list.slice(0, 5);
+    if (kind === 'selective' && balance.finance && s.turn % 8 === 3) {
+      const expected = top.reduce((a, p) => a + p.expectedReturn, 0) / Math.max(1, top.length);
+      const cost = (Math.min(...BANKS.map((b) => balance.finance!.banks[b].baseRate)) * 8) / 52;
+      const wealth = scoreOf(s.wealthHistory.at(-1)!.values.player);
+      const debt = debtOf(s, 'player');
+      if (expected > cost + 0.05 && debt < wealth * 0.2) borrowAgainstShares(add, Math.round(wealth * 0.25) - debt);
+      else if (expected <= cost) {
+        for (const l of s.finance!.loans) {
+          if (l.borrower === 'player' && l.status === 'active') add({ type: 'repay', firmId: l.collateral[0]?.firmId ?? '', loanId: l.id, amount: Math.min(owed(l), s.accounts.player) });
+        }
+      }
+    }
+    let left = cash;
+    for (const p of top) {
+      const limit = Math.round(values()[p.firmId].price * 1.08);
+      const n = Math.min(8, Math.floor(Math.min(left, cash / 4) / limit));
+      if (n > 0 && s.firms[p.firmId].listed !== false && add({ type: 'buy', firmId: p.firmId, shares: n, limit })) left -= n * limit;
+    }
+  }
   if (kind === 'passive' || kind === 'lever' || kind === 'lender') {
     if (kind === 'lever' && s.turn % 13 === 3) borrowAgainstShares(add, 1_000_000_000);
     if (kind === 'lender' && balance.finance) {
@@ -144,7 +228,9 @@ function orders(): Order[] {
     }
     if (s.turn % 13 === 6) borrowAgainstShares(add, 8_000_000);
   }
-  if (kind === 'accumulate' || kind === 'turnaround' || kind === 'debtbid') {
+  const builds = kind === 'accumulate' || kind === 'debtbid' || CONTRACTING.includes(kind);
+  if (CONTRACTING.includes(kind)) contractOrders(add);
+  if (builds || kind === 'turnaround') {
     // Run what is owned: the board works, and the best project is ordered when none runs.
     for (const f of mine) {
       const project = openProject(s.firms[f]);
@@ -154,6 +240,17 @@ function orders(): Order[] {
       } else if (project.delay === 'budget') add({ type: 'project-control', firmId: f, projectId: project.id, action: 'raise' });
     }
     const open = (s.tenders ?? []).some((t) => t.status === 'open' && t.bidder === 'player');
+    // FIN-05: contract strategies first buy control of a small company that purchases goods.
+    if (CONTRACTING.includes(kind) && !open && mine.length === 0) {
+      const small = firms
+        .filter((f) => Object.keys(profile(balance, s.firms[f]).recipe).length > 0 && s.firms[f].listed !== false)
+        .sort((a, b) => values()[a].price - values()[b].price);
+      for (const f of small.slice(0, 5)) {
+        const need = controlNeeded(balance, s.firms[f]) - holding(s, f, 'player');
+        const price = Math.round(values()[f].price * (s.turn % 8 < 4 ? 1.35 : 1.6));
+        if (add({ type: 'tender', firmId: f, price, minShares: need, shares: Math.min(sharesOf(balance, s.firms[f]) - holding(s, f, 'player'), need + 5), requireControl: true })) return list;
+      }
+    }
     // Bid for the missing shares where the institutions' price is within what is justified.
     if (!open && mine.length < 4) {
       const candidates = byYield()
@@ -171,7 +268,7 @@ function orders(): Order[] {
         }
       }
     }
-    if (kind === 'accumulate' || kind === 'debtbid') {
+    if (builds) {
       // Stakes in a few promising companies, bought patiently at about the valuation.
       for (const f of byYield().filter((id) => s.firms[id].controller !== 'player').slice(0, 5)) {
         const limit = Math.round(values()[f].price * 1.05);
@@ -186,7 +283,7 @@ function orders(): Order[] {
       }
       spread(0.15, 10);
     }
-    if ((kind === 'accumulate' || kind === 'debtbid') && mine.length >= 4) spread(0.8, 16);
+    if (builds && mine.length >= 4) spread(0.8, 16);
   }
   if ((kind === 'found' || kind === 'builder') && balance.ventures && s.turn > 1) {
     for (const v of activeVentures(s)) {
@@ -219,6 +316,9 @@ const investors = [...worldOf(balanceOf(s)).investorIds];
 const empty = () => ({ dividends: 0, realized: 0, takeoverSpend: 0, takeoverPremium: 0, founding: 0, issues: 0, traded: 0, idleShare: 0, levy: 0, lossShare: 0, orders: 0, filled: 0 });
 const tally = Object.fromEntries(investors.map((i) => [i, empty()]));
 const basis = new Map<string, { shares: number; cost: number }>();
+/** Contracts the player's companies were party to, and what they paid in penalties and fees. */
+const deals = new Set<string>();
+let penalties = 0;
 for (let week = 1; week <= weeks; week++) {
   const before = values();
   s = resolveTurn(s, orders());
@@ -260,6 +360,9 @@ for (let week = 1; week <= weeks; week++) {
       tally[t.to].traded += t.amount;
     }
   }
+  const mineNow = (id: string) => s.firms[id]?.controller === 'player';
+  for (const c of s.contracts?.contracts ?? []) if (mineNow(c.seller) || mineNow(c.buyer)) deals.add(c.id);
+  for (const c of s.contracts?.claims ?? []) if (c.since === week && c.kind !== 'refund' && mineNow(c.debtor)) penalties += c.amount;
   for (const i of investors) tally[i].idleShare += s.accounts[i] / Math.max(1, scoreOf(s.wealthHistory.at(-1)!.values[i])) / weeks;
   for (const f of worldOf(balanceOf(s)).firmIds) {
     const owner = s.firms[f].controller;
@@ -300,8 +403,10 @@ const result = {
       takeoverSpend: dollars(t.takeoverSpend), takeoverPremium: dollars(t.takeoverPremium), founding: dollars(t.founding), underConstruction: dollars(underConstruction), reserved: dollars(reserved),
       finance: dollars(s.totals[id].parts.finance ?? 0), debt: dollars(debtOf(s, id)),
       defaults: (s.finance?.loans ?? []).filter((l) => l.borrower === id && (l.status === 'defaulted' || l.recovered > 0)).length,
+      interest: dollars((s.finance?.loans ?? []).filter((l) => l.borrower === id).reduce((a, l) => a + l.paidInterest, 0)),
       cash: dollars(s.accounts[id]), idleShare: +t.idleShare.toFixed(3), turnover: +(t.traded / Math.max(1, scoreOf(row))).toFixed(2),
       controlled: world.firmIds.filter((f) => s.firms[f].controller === id).length, lossOfControlled: dollars(t.lossShare),
+      contracts: id === 'player' ? deals.size : 0, penalties: id === 'player' ? dollars(penalties) : 0,
     };
   }),
 };

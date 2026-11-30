@@ -240,7 +240,7 @@ test('invalid orders are explained and a damaged save is refused', async ({ page
 test('a career past one year: history is trimmed, saving and resuming still work', async ({ page }) => {
   const errors = watchErrors(page);
   await newGame(page, 'LONG');
-  await expect(page.getByTestId('balance')).toContainText('FIN-01');
+  await expect(page.getByTestId('balance')).toContainText('FIN-05');
   await trade(page, 'volta', 6);
   await trade(page, 'terra', 51);
   const started = Date.now();

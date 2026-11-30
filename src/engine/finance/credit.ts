@@ -8,7 +8,9 @@ import type { Balance } from '../config/balance';
 import { BANKS, type BankId, type BankRules } from '../config/finance';
 import { firmConfig, worldOf } from '../config/world';
 import { FULL_CONDITION } from '../maintenance';
-import { clamp, sum } from '../resources';
+import { clamp, sum, toQty } from '../resources';
+import { isRunning } from '../contracts/books';
+import { profile } from '../corp/profile';
 import { sharesOf } from '../shares';
 import type { AccountId, Cents, FirmId, LoanPurpose, Pledge, Venture } from '../types';
 import type { PublicView } from '../view';
@@ -16,7 +18,7 @@ import { bankSheet, claimsOf, debtOf, financeNet, weeklyInterest, weeklyService 
 
 export type CreditContext = Pick<
   PublicView,
-  'balanceVersion' | 'turn' | 'accounts' | 'shares' | 'firms' | 'valuationHistory' | 'ventures' | 'companies' | 'finance'
+  'balanceVersion' | 'turn' | 'accounts' | 'shares' | 'firms' | 'valuationHistory' | 'ventures' | 'companies' | 'finance' | 'contracts'
 > & { economy?: PublicView['economy'] };
 
 export interface CreditRequest {
@@ -124,7 +126,9 @@ function judgeFirm(balance: Balance, view: CreditContext, rules: BankRules, requ
   const recent = firm.reports.slice(-8);
   const earned = recent.length ? Math.round(sum(recent.map((r) => r.ebitda)) / recent.length) : 0;
   const stress = balance.finance!.stress - (downturn ? 0.1 : 0);
-  const flow = Math.max(0, Math.round(Math.min(values.normalizedEbitda, earned) * stress));
+  // FIN-05: orders already agreed make income steadier; they are no money and no collateral.
+  const agreed = contractOutlook(balance, view, request.borrower);
+  const flow = Math.max(0, Math.round(Math.min(values.normalizedEbitda, earned) * Math.min(0.85, stress + 0.08 * agreed.secured)));
   const collateral = collateralValue(balance, view, request.collateral);
   if (firm.arrears > 0 && !(rules.rescues && request.purpose === 'liquidity')) refuse.push('spółka zalega z płatnościami');
   if (reports.length < 8 && collateral < 1.25 * request.amount) {
@@ -140,7 +144,9 @@ function judgeFirm(balance: Balance, view: CreditContext, rules: BankRules, requ
   else if (view.economy?.phase === 'slowdown') risk += 0.07;
   if (reports.length < 26) risk += 0.12;
   if (firm.arrears > 0) risk += 0.25;
-  const debt = debtOf(view, request.borrower);
+  risk += agreed.risk;
+  // Prepayments, refunds and penalties owed under contracts count like other debt.
+  const debt = debtOf(view, request.borrower) + (firm.owed ?? 0);
   // A loan backed by pledged shares may go beyond what the company alone would carry.
   const cap = Math.round(rules.firmDebt * values.enterpriseValue) - debt + Math.round(0.5 * collateral);
   const room = Math.floor(flow / rules.firmCover) - weeklyService(view, request.borrower);
@@ -153,6 +159,26 @@ function judgeFirm(balance: Balance, view: CreditContext, rules: BankRules, requ
       ? `dług spółki może sięgać ${Math.round(rules.firmDebt * 100)}% wartości przedsiębiorstwa`
       : `przepływy operacyjne po stresie (${money(flow)} tyg.) muszą pokrywać raty ${rules.firmCover.toFixed(2)} razy`,
   };
+}
+
+/**
+ * FIN-05: what public contract facts say about a company: the share of its capacity
+ * sold to sound buyers, and the risk of concentration, failing partners and failures.
+ */
+export function contractOutlook(balance: Balance, view: CreditContext, firmId: FirmId): { secured: number; risk: number } {
+  const book = balance.contracts ? view.contracts : undefined;
+  if (!book) return { secured: 0, risk: 0 };
+  const capacity = toQty(profile(balance, view.firms[firmId]).units);
+  const sales = book.contracts.filter((c) => c.seller === firmId && isRunning(c) && c.end > view.turn);
+  const sound = (id: FirmId) => view.firms[id] !== undefined && view.firms[id].arrears === 0;
+  const secured = Math.min(1, sum(sales.filter((c) => sound(c.buyer) && c.buyerStrikes === 0).map((c) => c.weekly)) / Math.max(1, capacity));
+  const buyers: Record<string, number> = {};
+  for (const c of sales) buyers[c.buyer] = (buyers[c.buyer] ?? 0) + c.weekly;
+  let risk = -0.08 * secured;
+  if (Math.max(0, ...Object.values(buyers)) > 0.5 * capacity) risk += 0.05;
+  if (sales.some((c) => !sound(c.buyer) || c.buyerStrikes > 0)) risk += 0.08;
+  if (sales.some((c) => c.sellerStrikes > 0)) risk += 0.05;
+  return { secured, risk };
 }
 
 /** A company still being built: own money first, real collateral, repayment after the start. */

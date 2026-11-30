@@ -250,3 +250,10 @@ instytucjach płacą inwestorzy i budowy, następuje egzekucja zabezpieczeń, wy
 
 Wycena spółki: `… − zaległości − zaległa konserwacja − dług`; pożyczona gotówka jest w gotówce, więc dług liczy się
 dokładnie raz. Kapitał księgowy odejmuje dług; odsetki są kosztem w wyniku netto (nie w EBITDA).
+
+## Kontrakty dostaw od 0.2.1 (`fin05`)
+
+Umowy między spółkami wchodzą w przydział towarów przed rynkiem otwartym: potrzeby podstawowe gospodarstw → umowy z
+rezerwacją → pozostałe umowy → rynek. Ilość z umowy zastępuje zamówienie na rynku, więc popytu nie liczy się dwa
+razy. Przed produkcją zarządy i strony negocjują; po dostawach zalicza się przedpłaty, nalicza kary i płaci zaległe
+roszczenia. Ceny z umów nie wpływają na cenę referencyjną. Szczegóły: `CONTRACT_SETTLEMENT_DESIGN.md`.

@@ -27,7 +27,9 @@ import {
   type BySector,
   type GameState,
   type FinanceState,
+  type ContractState,
 } from './types';
+import { checkContractOrder, isContractOrder } from './contracts/orders';
 import { checkFinanceOrder, isFinanceOrder } from './finance/orders';
 import { pledged } from './finance/books';
 import type { FirmDef } from './config/worldTypes';
@@ -48,6 +50,8 @@ export interface OrderContext {
   companies?: FirmDef[];
   /** FIN-01: loans, savings and applications. */
   finance?: FinanceState;
+  /** FIN-05: supply contracts and offers. */
+  contracts?: ContractState;
   prices: BySector<Cents>;
   sectorReports: GameState['sectorReports'];
 }
@@ -342,6 +346,13 @@ function checkMarketOrders(context: OrderContext, investorId: InvestorId, orders
         for (const p of checked.pledges) reserve(p.firmId, 'sell', p.shares, 0);
       }
       previews.push({ order, amount: checked.cash });
+      continue;
+    }
+    if (isContractOrder(order)) {
+      const checked = checkContractOrder(context, investorId, order);
+      if (!once(checked.key, 'To polecenie w sprawie kontraktu jest już w zleceniach.')) continue;
+      if (checked.error) errors.push(checked.error);
+      previews.push({ order, amount: 0 });
       continue;
     }
     if (order.type === 'found' || order.type === 'join' || order.type === 'venture') {

@@ -92,6 +92,85 @@ const tally = (week: number) => {
     }
   }
 };
+/** FIN-05: what contracts did, summed over the whole run. */
+const deals = {
+  signed: 0, fixed: 0, prepaidCount: 0, reserved: 0, investment: 0, related: 0, offers: 0, countered: 0, rejected: 0,
+  due: 0, delivered: 0, billed: 0, buyerCash: 0, sellerFail: {} as Record<string, number>, penalties: 0, prepaid: 0,
+  output: 0, contracted: 0, desired: 0, unmet: 0, firmIncome: 0, running: 0,
+};
+const known = new Set<string>();
+const offersSeen = new Set<string>();
+const claimsSeen = new Map<string, number>();
+const watch = (week: number) => {
+  for (const flow of Object.values(s.sectorReports.at(-1)!)) {
+    deals.desired += flow.desired;
+    deals.unmet += Math.max(0, flow.desired - flow.delivered - (flow.imported ?? 0));
+  }
+  for (const f of Object.values(s.firms)) {
+    const r = f.reports.at(-1);
+    if (!r || r.turn !== week) continue;
+    deals.output += r.output;
+    deals.contracted += r.contractSold ?? 0;
+    deals.firmIncome += r.netIncome / 100;
+  }
+  const book = s.contracts;
+  if (!book) return;
+  for (const c of book.contracts) {
+    if (!known.has(c.id)) {
+      known.add(c.id);
+      deals.signed++;
+      if (c.pricing.type === 'fixed') deals.fixed++;
+      if (c.prepaid > 0) deals.prepaidCount++;
+      if (c.reserved) deals.reserved++;
+      if (c.weeks === 4) deals.investment++;
+      if (!c.penalty) deals.related++;
+      deals.prepaid += c.prepaid / 100;
+    }
+    if (c.closed === undefined) deals.running++;
+    const h = c.history.at(-1);
+    if (h?.turn !== week) continue;
+    deals.due += h.due;
+    deals.delivered += h.delivered;
+    deals.billed += h.amount / 100;
+    if (h.reason === 'buyer-cash') deals.buyerCash++;
+    else if (h.reason !== 'none') deals.sellerFail[h.reason] = (deals.sellerFail[h.reason] ?? 0) + 1;
+  }
+  for (const o of book.offers) {
+    if (!offersSeen.has(o.id)) {
+      offersSeen.add(o.id);
+      deals.offers++;
+    }
+    for (const status of ['countered', 'rejected'] as const) {
+      if (o.status === status && !offersSeen.has(`${status}:${o.id}`)) {
+        offersSeen.add(`${status}:${o.id}`);
+        deals[status]++;
+      }
+    }
+  }
+  for (const c of book.claims) if (c.kind !== 'refund') claimsSeen.set(c.id, c.amount / 100);
+  deals.penalties = [...claimsSeen.values()].reduce((a, b) => a + b, 0);
+};
+/** Stability of margins: mean spread of the weekly operating margin of each company. */
+const marginSpread = (n: number) => {
+  const spreads = Object.values(s.firms).flatMap((f) => {
+    const m = f.reports.slice(-n).filter((r) => r.revenue > 0).map((r) => Math.max(-1, r.ebitda / r.revenue));
+    if (m.length < 8) return [];
+    const mean = m.reduce((a, b) => a + b, 0) / m.length;
+    return [Math.sqrt(m.reduce((a, b) => a + (b - mean) ** 2, 0) / m.length)];
+  });
+  return (100 * spreads.reduce((a, b) => a + b, 0)) / Math.max(1, spreads.length);
+};
+/** Contracted volume of each product taken by its largest buyer. */
+const concentration = () => {
+  const by: Record<string, Record<string, number>> = {};
+  for (const c of s.contracts?.contracts ?? []) {
+    if (c.closed !== undefined) continue;
+    const sector = (by[c.product] ??= {});
+    sector[c.buyer] = (sector[c.buyer] ?? 0) + c.weekly;
+  }
+  const shares = Object.values(by).map((buyers) => Math.max(...Object.values(buyers)) / Object.values(buyers).reduce((a, b) => a + b, 0));
+  return (100 * shares.reduce((a, b) => a + b, 0)) / Math.max(1, shares.length);
+};
 const horizons: Record<number, unknown> = {};
 mark(0);
 for (let week = 1; week <= weeks; week++) {
@@ -106,6 +185,7 @@ for (let week = 1; week <= weeks; week++) {
   }
   history.push(economyWeek(balanceOf(s), s, week));
   tally(week);
+  watch(week);
   for (const t of s.tenders ?? []) {
     if (t.made === week - 1 && t.status === 'completed') counts.tendersDone++;
     if (t.made === week - 1 && t.status === 'failed') counts.tendersFailed++;
@@ -158,6 +238,17 @@ for (let week = 1; week <= weeks; week++) {
         return [b, { cash: sheet.cash / 100, loans: sheet.loans / 100, equity: sheet.equity / 100, insolvent: !!f.banks[b].insolvent }];
       })) : undefined,
       ms: counts.ms / week,
+      marginSpread: marginSpread(n),
+      concentration: concentration(),
+      deals: { ...deals, sellerFail: { ...deals.sellerFail } },
+      unpaid$: (s.contracts?.claims ?? []).reduce((a, c) => a + c.amount - c.paid, 0) / 100,
+      runningMean: deals.running / week,
+      contractShare: (100 * deals.contracted) / Math.max(1, deals.output),
+      shortage: (100 * deals.unmet) / Math.max(1, deals.desired),
+      firmIncome$: deals.firmIncome / week,
+      firmLoans$: Object.entries(lent).filter(([k]) => k.startsWith('spolki')).reduce((a, [, v]) => a + v, 0),
+      arrearsAll: (100 * counts.arrearsWeeks) / counts.firmWeeks,
+      lossAll: (100 * counts.lossWeeks) / counts.firmWeeks,
     };
   }
 }

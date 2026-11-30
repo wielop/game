@@ -40,7 +40,12 @@ export function freeSlot(data: SaveData, kept: KeptSave[]): string | undefined {
 
 /** One slot per firm for trading, managing, each counterparty and each answer; a new order replaces its slot. */
 const slotOf = (o: Order): string =>
-  o.type === 'offer'
+  o.type === 'contract-offer'
+    ? `contract:${o.firmId}:${o.counterparty}:${o.terms.product}`
+    : o.type === 'contract-reply' ? `contract-reply:${o.offerId}`
+    : o.type === 'contract-act' ? `contract-act:${o.contractId}`
+    : o.type === 'contract-delegate' ? `contract-delegate:${o.firmId}`
+    : o.type === 'offer'
     ? `offer:${o.firmId}:${o.counterparty}`
     : o.type === 'offering' || o.type === 'subscribe'
       ? o.type === 'offering' ? `offering:${o.firmId}` : `subscribe:${o.offeringId}`

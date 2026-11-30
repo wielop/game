@@ -72,3 +72,9 @@ Zarządy bez właściciela i rywale dobierają politykę z wyników spółki: pr
 wojny cenowej; styl właściciela (dominacja, ekspansja, naprawa, dochód) decyduje o cenie i dostawcach. Rozbudowa w
 ocenie zarządu może zdobyć część klientów konkurencji, jeśli zakład jest pełny i nie droższy od rywali, przy
 niższej marży.
+
+## Kontrakty a wybór dostawcy (FIN-05)
+
+Wybór dostawcy opisany wyżej dotyczy rynku otwartego, czyli zamówień pomniejszonych o dostawy z umów. Producent
+najpierw planuje to, co obiecał, potem klientów, których spodziewa się pozyskać. Umowy z rezerwacją zmniejszają ilość
+dostępną dla pozostałych; spółka sprzedająca poniżej kosztów produkuje już tylko na umowy.

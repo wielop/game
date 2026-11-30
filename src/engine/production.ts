@@ -85,6 +85,8 @@ export interface MarketSnapshot {
   householdCash: Cents;
   externalCash: Cents;
   storageEnabled: boolean;
+  /** FIN-05: deliveries owed under contracts this week, in order of priority. */
+  contracts?: ContractDue[];
   /** ECO-13A: investment orders due this week, and what each buyer may spend on them. */
   investment?: InvestmentRequest[];
   investBudgets?: Record<AccountId, Cents>;
@@ -112,6 +114,32 @@ export interface FirmPlan {
   requested?: Qty;
 }
 
+export interface ContractDue {
+  id: string;
+  seller: FirmId;
+  buyer: FirmId;
+  sector: SectorId;
+  qty: Qty;
+  price: Cents;
+  reserved: boolean;
+  /** Prepayment left and the quantity it is spread over. */
+  advance: Cents;
+  remaining: Qty;
+  withheld: boolean;
+}
+
+export interface ContractOutcome {
+  id: string;
+  delivered: Qty;
+  amount: Cents;
+  /** Part of the amount covered by the prepayment; the rest is paid in cash. */
+  offset: Cents;
+  sellerShort: Qty;
+  buyerShort: Qty;
+  sellerReason?: 'capacity' | 'inputs' | 'cash' | 'withheld';
+  buyerReason?: 'buyer-cash' | 'buyer-need';
+}
+
 export interface GoodsFlow {
   buyer: AccountId;
   seller: FirmId;
@@ -120,6 +148,9 @@ export interface GoodsFlow {
   amount: Cents;
   /** Delivery of an investment order: capitalised by the buyer, never an input. */
   order?: string;
+  /** FIN-05: delivery under a contract; `offset` of the amount was prepaid. */
+  contract?: string;
+  offset?: Cents;
 }
 
 export interface SectorFlow {
@@ -140,6 +171,28 @@ export interface Solution {
   sectors: BySector<SectorFlow>;
   /** Specialist equipment bought abroad for investment orders. */
   equipment: { buyer: FirmId; order: string; qty: Qty; amount: Cents }[];
+  /** FIN-05: what became of each contract due. */
+  contracts?: ContractOutcome[];
+}
+
+/** Weeks of use a buyer keeps in stock before it refuses contracted storable goods. */
+const CONTRACT_STOCK_WEEKS = 3;
+
+/** Cash a buyer pays for `qty` of a due delivery, after setting off the prepayment. */
+const offsetOf = (due: ContractDue, qty: Qty, amount: Cents): Cents =>
+  Math.min(amount, Math.floor((due.advance * qty) / Math.max(1, due.remaining)));
+
+function affordableContract(due: ContractDue, qty: Qty, cash: Cents): Qty {
+  const need = (q: Qty) => valueOf(q, due.price) - offsetOf(due, q, valueOf(q, due.price));
+  if (need(qty) <= cash) return qty;
+  let low = 0;
+  let high = qty;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (need(mid) <= cash) low = mid;
+    else high = mid - 1;
+  }
+  return low;
 }
 
 /** The price buyers face on average: offers weighted by capacity. */
@@ -247,8 +300,32 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
   const households = affordableDemand(snapshot.demand.households, snapshot.householdCash, prices);
   const external = affordableDemand(snapshot.demand.external, snapshot.externalCash, prices);
 
+  const dues = snapshot.contracts ?? [];
+  /** What a company expects to pay for inputs: contracted quantities at contract prices. */
+  const costs = (firm: FirmInput): BySector<Cents> => {
+    const mine = dues.filter((d) => d.buyer === firm.id && !d.withheld);
+    if (mine.length === 0) return prices;
+    const result = { ...prices };
+    for (const [input, perMille] of recipeEntries(balance, firm.sector, firm.tech)) {
+      const own = mine.filter((d) => d.sector === input);
+      const need = inputNeeded(firm.capacity, perMille);
+      if (own.length === 0 || need <= 0) continue;
+      let covered = 0;
+      let value = 0;
+      for (const d of own) {
+        const q = Math.min(d.qty, need - covered);
+        covered += q;
+        value += (q * d.price) / need;
+      }
+      result[input] = Math.round(value + (prices[input] * (need - covered)) / need);
+    }
+    return result;
+  };
+
   const plans: Record<FirmId, FirmPlan> = {};
   const limits: Record<FirmId, { qty: Qty; reason: LimitingFactor }> = {};
+  /** What cash and capacity allow regardless of margin: contracts must be served. */
+  const possible: Record<FirmId, Qty> = {};
 
   // Obligations come before production.
   for (const firm of firms) {
@@ -262,10 +339,12 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
     const cashLeft = firm.cash - arrearsPaid - fixedPaid - storagePaid;
 
     // An owner who set a price by hand may sell below cost, if the cash allows.
+    const own = costs(firm);
     const profitable =
       firm.market?.manual ||
-      offerOf(firm) > unitVariableCost(balance, firm.sector, prices, firm.wageFactor, firm.tech);
-    const affordable = profitable ? affordableOutput(balance, firm, cashLeft, firm.capacity, prices) : 0;
+      offerOf(firm) > unitVariableCost(balance, firm.sector, own, firm.wageFactor, firm.tech);
+    possible[firm.id] = dues.length ? affordableOutput(balance, firm, cashLeft, firm.capacity, own) : 0;
+    const affordable = profitable ? affordableOutput(balance, firm, cashLeft, firm.capacity, own) : 0;
     limits[firm.id] = {
       qty: affordable,
       reason: !profitable ? 'margin' : affordable < firm.capacity ? 'cash' : 'capacity',
@@ -299,7 +378,11 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
     /** Units that can be paid for at the domestic price. */
     home: Qty;
     got: Qty;
+    /** FIN-05: the part of the order served by this contract. */
+    due?: ContractDue;
   }
+  /** Quantity of each contract already given to an investment order. */
+  const investDue: Record<string, Qty> = {};
   const wanted: Wanted[] = [];
   const purse: Record<FirmId, Cents> = {};
   const reserved: Record<FirmId, Cents> = {};
@@ -313,7 +396,19 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
         workingCapital(balance, firm.sector, firm.capacity, prices, firm.wageFactor, firm.tech);
       let budget = Math.max(0, Math.min(firm.investBudget ?? 0, spare));
       reserved[firm.id] = budget;
-      for (const request of own) {
+      for (const order of own) {
+        let request = order;
+        // A contract for the same goods serves the order first, at its own price.
+        for (const due of dues) {
+          if (due.buyer !== firm.id || due.sector !== request.supplier || due.withheld) continue;
+          const open = Math.min(request.qty, due.qty - (investDue[due.id] ?? 0));
+          const qty = open > 0 ? affordableContract(due, open, Math.max(0, budget - 100)) : 0;
+          if (qty <= 0) continue;
+          investDue[due.id] = (investDue[due.id] ?? 0) + qty;
+          budget -= valueOf(qty, due.price) - offsetOf(due, qty, valueOf(qty, due.price));
+          wanted.push({ request: { ...request, qty }, home: qty, got: 0, due });
+          request = { ...request, qty: request.qty - qty };
+        }
         const price = request.supplier === EQUIPMENT ? rules.equipment.price : prices[request.supplier];
         // A few cents are kept back: sales are rounded seller by seller.
         const affordable = Math.max(0, Math.floor(((budget - 100) * 1_000_000) / price));
@@ -355,15 +450,48 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
     return { ...habit, preferred: f.market?.suppliers?.[sector], history: f.market?.history?.[sector] };
   };
 
+  /** Quantity each contract's buyer is ready to take this week, input and investment. */
+  const takes: Record<string, { input: Qty; invest: Qty }> = {};
+
   // Pass 1: derive demand from final targets and recipes.
   for (const sector of [...order].reverse()) {
     const producers = firms.filter((f) => f.sector === sector);
-    const invest = sum(wanted.filter((w) => w.request.supplier === sector).map((w) => w.home));
+    const invest = sum(wanted.filter((w) => w.request.supplier === sector && !w.due).map((w) => w.home));
+    // Contracted quantities: a buyer's plan is already set, its sector lies downstream.
+    const covered: Record<FirmId, Qty> = {};
+    const committed = producers.map(() => 0);
+    for (const due of dues) {
+      if (due.sector !== sector) continue;
+      const buyer = firms.find((f) => f.id === due.buyer);
+      const at = producers.findIndex((f) => f.id === due.seller);
+      if (!buyer || at < 0) continue;
+      const wanting = (plans[buyer.id].orders[sector] ?? 0) + (restock[buyer.id]?.[sector] ?? 0);
+      // Storable goods may be taken into stock for a few weeks of full use.
+      const perMille = (buyer.tech?.recipe ?? balance.sectors[buyer.sector].recipe)[sector] ?? 0;
+      const room =
+        snapshot.storageEnabled && balance.sectors[sector].storable && perMille > 0
+          ? Math.max(0, CONTRACT_STOCK_WEEKS * inputNeeded(buyer.capacity, perMille) - (buyer.stock[sector] ?? 0))
+          : 0;
+      const investing = investDue[due.id] ?? 0;
+      if (due.withheld) {
+        takes[due.id] = { input: 0, invest: 0 };
+        continue;
+      }
+      const input = Math.max(0, Math.min(due.qty - investing, Math.max(0, wanting - (covered[buyer.id] ?? 0)) + room));
+      takes[due.id] = { input, invest: investing };
+      covered[buyer.id] = (covered[buyer.id] ?? 0) + input;
+      committed[at] += input + investing;
+    }
+    /** Industrial demand left for the open market. */
+    const openOrder = (f: FirmInput): Qty =>
+      Math.max(0, (plans[f.id].orders[sector] ?? 0) + (restock[f.id]?.[sector] ?? 0) - (covered[f.id] ?? 0));
+    const bound = sum(committed);
     const desired =
       invest +
       (households[sector] ?? 0) +
       (external[sector] ?? 0) +
-      sum(firms.map((f) => (plans[f.id].orders[sector] ?? 0) + (restock[f.id]?.[sector] ?? 0)));
+      sum(firms.map(openOrder)) +
+      bound;
     sectors[sector] = { desired, produced: 0, delivered: 0, offered: 0 };
 
     const stock = sum(producers.map((f) => f.stock[sector] ?? 0));
@@ -387,14 +515,17 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
       };
       ask(households[sector] ?? 0, chooserOf(compete, 'households'));
       ask(external[sector] ?? 0, chooserOf(compete, 'external'));
-      for (const f of firms) ask((plans[f.id].orders[sector] ?? 0) + (restock[f.id]?.[sector] ?? 0), buyerOf(f, sector));
+      for (const f of firms) ask(openOrder(f), buyerOf(f, sector));
       for (const w of wanted) {
-        if (w.request.supplier === sector) ask(w.home, chooserOf(compete, 'investment'), producers.findIndex((f) => f.id === w.request.buyer));
+        if (w.request.supplier === sector && !w.due) ask(w.home, chooserOf(compete, 'investment'), producers.findIndex((f) => f.id === w.request.buyer));
       }
-      requested[sector] = demand.map((d) => Math.round(d));
-      const scale = desired > 0 ? target / desired : 0;
-      const own = producers.map((f, i) => Math.max(0, Math.round(demand[i] * scale) - (f.stock[sector] ?? 0)));
-      const caps = producers.map((f) => limits[f.id].qty);
+      requested[sector] = demand.map((d, i) => Math.round(d) + committed[i]);
+      const scale = desired > bound ? Math.max(0, target - bound) / (desired - bound) : 0;
+      const own = producers.map((f, i) => Math.max(0, Math.round(demand[i] * scale) + committed[i] - (f.stock[sector] ?? 0)));
+      // A company that sells below cost still produces what it has promised.
+      const caps = producers.map((f, i) =>
+        limits[f.id].reason === 'margin' ? Math.min(possible[f.id], Math.max(0, committed[i] - (f.stock[sector] ?? 0))) : limits[f.id].qty,
+      );
       planned = own.map((n, i) => Math.min(n, caps[i]));
       // Orders a producer cannot take move to those with room, by their attraction.
       const spill = Math.max(0, Math.min(needed, sum(own)) - sum(planned));
@@ -415,9 +546,10 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
       plan.planned = planned[i];
       const atLimit = planned[i] >= limits[firm.id].qty && sum(planned) < needed;
       plan.limiting = atLimit || limits[firm.id].reason === 'margin' ? limits[firm.id].reason : 'demand';
+      const buyingAt = costs(firm);
       let spare =
         firm.cash - plan.fixedPaid - plan.arrearsPaid - plan.storagePaid - (firm.reserved ?? 0) - (reserved[firm.id] ?? 0);
-      spare -= cashNeeded(balance, firm, planned[i], prices);
+      spare -= cashNeeded(balance, firm, planned[i], buyingAt);
       for (const [input, perMille] of recipeEntries(balance, sector, firm.tech)) {
         const need = inputNeeded(planned[i], perMille);
         const buy = Math.max(0, need - (firm.stock[input] ?? 0));
@@ -455,6 +587,7 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
 
   // Pass 2: produce and deliver, upstream first.
   const flows: GoodsFlow[] = [];
+  const outcomes: ContractOutcome[] = [];
   for (const sector of order) {
     const producers = firms.filter((f) => f.sector === sector);
     for (const firm of producers) {
@@ -530,11 +663,15 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
         flows.push({ buyer: firm.id, seller: 'external', sector, qty, amount: valueOf(qty, importPrice) });
       });
     };
+    const mine = dues.filter((d) => d.sector === sector && takes[d.id]);
+    /** Contracted quantity still on its way: not bought abroad meanwhile. */
+    const pending: Record<FirmId, Qty> = {};
+    for (const d of mine) pending[d.buyer] = (pending[d.buyer] ?? 0) + takes[d.id].input;
     const industry = () =>
       firms
         .map((f) => ({
           firm: f,
-          qty: (plans[f.id].orders[sector] ?? 0) + (restock[f.id]?.[sector] ?? 0) - (plans[f.id].received[sector] ?? 0),
+          qty: (plans[f.id].orders[sector] ?? 0) + (restock[f.id]?.[sector] ?? 0) - (plans[f.id].received[sector] ?? 0) - (pending[f.id] ?? 0),
         }))
         .filter((b) => b.qty > 0);
     if (foreign && importPrice < prices[sector]) importFor(industry());
@@ -549,26 +686,144 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
       })),
       { buyer: 'external', qty: external[sector] ?? 0, priority: false },
       ...wanted
-        .filter((w) => w.request.supplier === sector)
+        .filter((w) => w.request.supplier === sector && !w.due)
         .map((w) => ({ buyer: w.request.buyer, qty: w.home, priority: false, wanted: w })),
-    ].filter((r) => r.qty > 0);
+    ].filter((r) => r.qty > 0 || ('wanted' in r && mine.length > 0));
 
     let available = offered;
     const granted = new Map<Request, Qty>();
-    for (const group of [requests.filter((r) => r.priority), requests.filter((r) => !r.priority)]) {
+    const remaining = [...supply];
+    const grant = (group: Request[]) => {
       const asked = group.map((r) => r.qty);
       const total = sum(asked);
       const parts = total <= available ? asked : allocateProportional(available, asked);
       group.forEach((r, i) => granted.set(r, parts[i]));
       available -= sum(parts);
-    }
+    };
+    /** Supply held for contracts; households' essential needs still come first. */
+    const held = producers.map((f, i) =>
+      Math.min(supply[i], sum(mine.filter((d) => d.seller === f.id && !d.withheld).map((d) => takes[d.id].input + takes[d.id].invest))),
+    );
 
-    const remaining = [...supply];
+    /** Contract deliveries: reserved volume first, the rest in proportion. */
+    const deliver = () => {
+      for (const id of Object.keys(pending)) delete pending[id];
+      const shipped: Record<string, Qty> = {};
+      producers.forEach((f, i) => {
+        for (const tier of [true, false]) {
+          const group = mine.filter((d) => d.seller === f.id && d.reserved === tier && !d.withheld);
+          const asked = group.map((d) => takes[d.id].input + takes[d.id].invest);
+          const parts = sum(asked) <= remaining[i] ? asked : allocateProportional(remaining[i], asked);
+          group.forEach((d, k) => {
+            shipped[d.id] = parts[k];
+            remaining[i] -= parts[k];
+          });
+        }
+      });
+      for (const due of mine) {
+        const i = producers.findIndex((f) => f.id === due.seller);
+        const take = takes[due.id];
+        const asked = take.input + take.invest;
+        const offeredQty = due.withheld ? 0 : (shipped[due.id] ?? 0);
+        const investing = Math.min(offeredQty, take.invest);
+        const forInput = offeredQty - investing;
+        const wallet = wallets[due.buyer];
+        const input = wallet ? affordableContract(due, forInput, wallet.cash) : 0;
+        // The prepayment is shared between the two parts without counting it twice.
+        let advance = due.advance;
+        let outcomeAmount = 0;
+        let outcomeOffset = 0;
+        const book = (qty: Qty, order?: string): Cents => {
+          const amount = valueOf(qty, due.price);
+          const offset = Math.min(advance, offsetOf(due, qty, amount));
+          advance -= offset;
+          outcomeAmount += amount;
+          outcomeOffset += offset;
+          flows.push({ buyer: due.buyer, seller: due.seller, sector, qty, amount, contract: due.id, offset, ...(order ? { order } : {}) });
+          plans[due.seller].sold += qty;
+          return amount - offset;
+        };
+        let invested = 0;
+        for (const w of wanted) {
+          if (w.due?.id !== due.id) continue;
+          const qty = Math.min(w.home, investing - invested);
+          if (qty > 0) book(qty, w.request.order);
+          invested += qty;
+          w.got = qty;
+          const missing = w.home - qty;
+          w.home = qty;
+          w.request = { ...w.request, qty };
+          // What the contract did not bring may be bought on the market.
+          const market = wanted.find((m) => !m.due && m.request.order === w.request.order && m.request.supplier === sector);
+          if (missing <= 0 || !market) continue;
+          market.request = { ...market.request, qty: market.request.qty + missing };
+          if (prices[sector] > market.request.maxPrice) continue;
+          // Only the money the contract did not take is spent on the replacement.
+          const freed = valueOf(missing, due.price) - offsetOf(due, missing, valueOf(missing, due.price));
+          market.home += Math.min(missing, Math.floor((freed * 1_000_000) / prices[sector]));
+        }
+        if (input > 0) {
+          wallet.cash -= book(input);
+          bought[due.buyer] = (bought[due.buyer] ?? 0) + input;
+          plans[due.buyer].received[sector] = (plans[due.buyer].received[sector] ?? 0) + input;
+        }
+        // Supply the buyer could not pay for goes back to the market.
+        if (i >= 0) remaining[i] += forInput - input;
+        const delivered = input + invested;
+        const buyerShortCash = forInput - input;
+        const sellerShort = Math.max(0, asked - offeredQty);
+        // What the buyer did not want although the seller could have shipped it.
+        const unwanted = due.withheld ? 0 : Math.max(0, due.qty - asked);
+        const plan = plans[due.seller];
+        outcomes.push({
+          id: due.id, delivered, amount: outcomeAmount, offset: outcomeOffset,
+          sellerShort: due.withheld ? due.qty : sellerShort,
+          buyerShort: buyerShortCash + unwanted,
+          ...(due.withheld
+            ? { sellerReason: 'withheld' as const }
+            : sellerShort > 0
+              ? { sellerReason: plan.limiting === 'cash' ? ('cash' as const) : plan.limiting === 'capacity' || plan.limiting === 'demand' || plan.limiting === 'margin' ? ('capacity' as const) : ('inputs' as const) }
+              : {}),
+          ...(buyerShortCash > 0 ? { buyerReason: 'buyer-cash' as const } : unwanted > 0 ? { buyerReason: 'buyer-need' as const } : {}),
+        });
+      }
+    };
+
+    if (!mine.length) {
+      grant(requests.filter((r) => r.priority));
+      grant(requests.filter((r) => !r.priority));
+    }
     if (compete) {
       const sellers = sellersOf(producers).map((s, i) => ({ ...s, capacity: Math.max(s.capacity, supply[i]) }));
       const offers = sellers.map((s) => s.offer);
-      // Essential household goods are served first, then everyone else together.
-      for (const group of [requests.filter((r) => r.priority), requests.filter((r) => !r.priority)]) {
+      // Essential household goods are served first, then contracts, then everyone else.
+      for (const first of [true, false]) {
+        let group = requests.filter((r) => r.priority === first);
+        let from = remaining;
+        let reserve: Qty[] | undefined;
+        if (mine.length) {
+          if (first) {
+            grant(group);
+            const need = sum(group.map((r) => granted.get(r) ?? 0));
+            const free = remaining.map((r, i) => r - held[i]);
+            const deficit = Math.max(0, Math.min(need - sum(free), sum(held)));
+            reserve = deficit > 0 ? allocateProportional(deficit, held).map((d, i) => held[i] - d) : [...held];
+            from = remaining.map((r, i) => r - reserve![i]);
+          } else {
+            deliver();
+            // Requests shrink by what contracts brought; investment orders grow by what they did not.
+            group = requests.filter((r) => !r.priority).map((r) =>
+              r.wanted
+                ? { ...r, qty: r.wanted.home }
+                : firms.some((f) => f.id === r.buyer)
+                  ? { ...r, qty: (plans[r.buyer].orders[sector] ?? 0) + (restock[r.buyer]?.[sector] ?? 0) - (bought[r.buyer] ?? 0) }
+                  : r,
+            ).filter((r) => r.qty > 0);
+            available = sum(remaining);
+            grant(group);
+            from = remaining;
+          }
+        }
         const purchases = group.map((r) => {
           const firm = firms.find((f) => f.id === r.buyer);
           const chooser = r.wanted
@@ -584,7 +839,7 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
             exclude: r.wanted ? producers.findIndex((f) => f.id === r.buyer) : undefined,
           };
         });
-        const parts = distribute(purchases, remaining, offers);
+        const parts = distribute(purchases, from, offers);
         group.forEach((request, b) => {
           let qty = 0;
           parts[b].forEach((part, i) => {
@@ -630,6 +885,7 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
     }
     if (foreign && importPrice >= prices[sector]) importFor(industry());
 
+
     const homeInvest = wanted.filter((w) => w.request.supplier === sector);
     // Late or overpriced orders buy a limited amount abroad with what is left of the budget.
     const substitute = rules?.imports[sector];
@@ -671,7 +927,8 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
       let amount = 0;
       let qty = 0;
       for (const f of flows) {
-        if (f.sector !== sector || f.seller === 'external') continue;
+        // Contract prices stay out of the average: the reference price must not follow itself.
+        if (f.sector !== sector || f.seller === 'external' || f.contract) continue;
         amount += f.amount;
         qty += f.qty;
       }
@@ -707,5 +964,5 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
     });
   }
 
-  return { firms: plans, flows, sectors, equipment };
+  return { firms: plans, flows, sectors, equipment, ...(snapshot.contracts ? { contracts: outcomes } : {}) };
 }

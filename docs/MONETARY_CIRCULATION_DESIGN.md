@@ -142,3 +142,8 @@ danina inwestorów. Naturalne ujście (depozyty pożyczane dalej) wymaga bankowo
 Dodane drogi powrotu bezczynnej gotówki: lokaty (inwestor → bank) i kredyty (bank lub inwestor → spółka lub inwestor).
 Tylko kredyt dla spółki lub budowy finansuje popyt produkcyjny (zamówienia ECO-13A); kredyt na zakup istniejących
 udziałów przekłada gotówkę między inwestorami i instytucjami. Pomiar: `FIN_01_REPORT.md`.
+
+## Kontrakty (FIN-05)
+
+Przedpłaty i roszczenia przesuwają pieniądze między spółkami, nie tworzą ich i nie wyprowadzają od inwestorów.
+Pomiar bez daniny (`FIN_05_REPORT.md`): załamanie jak wcześniej.

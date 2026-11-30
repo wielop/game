@@ -137,3 +137,12 @@ automatycznie maksimum.
 
 Ranking „Perspektywy” (`prospects.ts`) to ta sama funkcja `assess` z przeciętnym zaufaniem do sygnałów i bez błędu
 osądu.
+
+## Kontrakty (FIN-05, `ai/contracts.ts`)
+
+Negocjują zarządy (spółki bez właściciela, spółki rywali z ich charakterem, spółki gracza tylko po delegacji), tymi
+samymi ofertami i sprawdzeniem warunków co gracz. Ocena `valueTerms` używa cen, niezaspokojonych zamówień, mocy,
+gotówki i zaległości kontrahenta oraz opublikowanej koniunktury — bez prywatnych warunków cudzych umów i bez wiedzy o
+przyszłości. Odpowiedź przychodzi najwcześniej tydzień po ofercie. Charaktery: `CONTRACT_SYSTEM_DESIGN.md`.
+Słabości: zarząd proponuje najwyżej jedną umowę co 6 tygodni, nie renegocjuje z własnej woli i nie rozwiązuje
+niekorzystnej umowy za opłatą.

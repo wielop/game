@@ -324,3 +324,26 @@ daniny; D-38 zaakceptowane; wersja w przeglądarce przed testami.
 Otwarte: **D-37** czym zastąpić daninę (potrzebny trwały popyt na kredyt albo inne ujście oszczędności); **D-39** czy
 wczesny kredyt nie jest zbyt tani wobec wzrostu udziałów w pierwszym roku; D-35 (limit 24 spółek, bankructwa).
 D-38: wykonane.
+
+---
+
+# FIN-05 (0.2.1)
+
+Decyzje właściciela: FIN-01 zaakceptowane; FIN-05 przed TIME-01; 48/12/15/250 tys. i kariera bez limitu zostają;
+danina tymczasowo bez zmian; bez podnoszenia stóp bez diagnostyki, wydatków przymusowych, sztucznego popytu na
+kredyt i osłabiania rywali.
+
+| # | Decyzja (wykonawcy, do potwierdzenia) |
+|---|---|
+| C-01 | Umowy najwyżej na 85% mocy dostawcy (rezerwacje 50%), 120% potrzeb odbiorcy, 6 na spółkę. |
+| C-02 | Cena stała 70–140%, indeks 85–115%, przedpłata do 40%, kara 5–25% z limitem 8 tygodni. |
+| C-03 | Spółki powiązane (kontrola + 10%): tylko indeks 97–103%, bez przedpłat, kar i opłat. |
+| C-04 | Odbiorca magazynowalnego towaru przyjmuje do 3 tygodni zapasu; reszta = „nie potrzebuje” i opłata. |
+| C-05 | Priorytet: potrzeby podstawowe gospodarstw → rezerwacje → umowy → rynek. |
+| C-06 | Szczegóły publiczne tylko dla umów od 25% mocy dostawcy. |
+| C-07 | Spółka gracza negocjuje sama dopiero po delegacji. |
+| C-08 | `fin05` domyślne; schemat 12; kariery 0.2.0 grają dalej na `fin01`. |
+
+Otwarte: **D-37** czym zastąpić daninę (kontrakty tego nie rozwiązują); **D-39** zdiagnozowane: wyceny startowe za
+niskie (wynik 1,8–1,9× szacunku), a po normalizacji dywidendy przewyższają koszt kredytu — do kompleksowego balansu;
+**D-40** czy kontrakty mają być ważniejsze (dziś ok. 10% produkcji i brak wyraźnej przewagi dla gracza).

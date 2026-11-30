@@ -1,0 +1,25 @@
+/**
+ * FIN-05: what the market knows about contracts: who supplies whom, how much and
+ * until when, and whether deliveries fail. Prices and other terms are published
+ * only for large contracts; negotiations and debts stay between the parties.
+ */
+import type { Balance } from '../config/balance';
+import type { ContractState, GameState } from '../types';
+import { isMaterial, isRunning } from './books';
+
+export function publicContracts(balance: Balance, state: GameState): ContractState {
+  return {
+    seq: 0,
+    offers: [],
+    claims: [],
+    contracts: state.contracts!.contracts.filter(isRunning).map((c) =>
+      isMaterial(balance, state, c)
+        ? c
+        : {
+            ...c,
+            pricing: { type: 'indexed', multiplier: 1 }, prepay: 0, penalty: 0, idleFee: 0,
+            value: 0, billed: 0, paid: 0, advance: 0, prepaid: 0, penaltiesCharged: 0, history: [],
+          },
+    ),
+  };
+}

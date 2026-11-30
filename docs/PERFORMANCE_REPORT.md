@@ -93,3 +93,8 @@ zapis 5,9 MB, wczytanie 255 ms; `world02` w tym samym pomiarze 244 / 373 ms i 5,
 
 48 spółek, 52 tygodnie, jeden wątek (`BALANCE=fin01 npx tsx scripts/lab/perf.ts 48 52`): mediana 219 ms, p95 306 ms,
 zapis 6,0 MB, wczytanie 248 ms; `eco13b` w tym samym pomiarze 244 / 342 ms i 5,9 MB.
+
+## FIN-05 (0.2.1)
+
+48 spółek, 52 tygodnie, jeden wątek (`BALANCE=fin05 npx tsx scripts/lab/perf.ts 48 52`): mediana 266 ms, p95 400 ms,
+zapis 6,3 MB, wczytanie 289 ms; `fin01` w tym samym pomiarze 229 / 329 ms i 6,0 MB.

@@ -57,6 +57,27 @@ export function compact(state: GameState): void {
     f.applications = f.applications.filter((a) => a.status === 'open' || a.made >= state.turn - 13);
     f.offers = f.offers.filter((o) => o.status === 'offered' || o.made >= state.turn - 13);
   }
+  if (state.contracts) {
+    const book = state.contracts;
+    book.offers = book.offers.filter((o) => o.status === 'open' || o.made >= state.turn - 13);
+    // Settled contracts stay for three windows, then only their totals; debts stay however old.
+    const keep = first - 2 * window;
+    const owed = new Set(book.claims.filter((c) => c.paid < c.amount).map((c) => c.contractId));
+    const gone = book.contracts.filter((c) => c.closed !== undefined && c.closed < keep && !owed.has(c.id));
+    if (gone.length) {
+      const a = (book.archive ??= { completed: 0, terminated: 0, billed: 0, penalties: 0, short: 0 });
+      for (const c of gone) {
+        a[c.status === 'completed' ? 'completed' : 'terminated'] += 1;
+        a.billed += c.billed;
+        a.penalties += c.penaltiesCharged;
+        a.short += c.sellerShort + c.buyerShort;
+      }
+      const ids = new Set(gone.map((c) => c.id));
+      book.contracts = book.contracts.filter((c) => !ids.has(c.id));
+      book.claims = book.claims.filter((c) => !ids.has(c.contractId));
+    }
+    for (const c of book.contracts) if (c.closed !== undefined && c.closed < first) c.history = [];
+  }
   const decisionFirst = Math.max(first, state.turn - (history?.decisionWeeks ?? window));
   state.decisions = state.decisions.filter((d) => d.turn >= decisionFirst);
   state.news = state.news.filter((n) => n.turn >= first);

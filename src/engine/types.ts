@@ -56,6 +56,10 @@ export type TransactionReason =
   | 'redemption'
   /** Household purchases abroad. */
   | 'consumerImports'
+  /** FIN-05: prepayments of supply contracts, their refunds, penalties and idle fees. */
+  | 'prepayment'
+  | 'contractRefund'
+  | 'penalty'
   /** FIN-01: loans, their principal and interest, savings and their return. */
   | 'loan'
   | 'repayment'
@@ -353,6 +357,11 @@ export type LimitingFactor = 'demand' | 'capacity' | 'cash' | 'margin' | SectorI
 
 export interface FirmReport {
   turn: number;
+  /** FIN-05: penalties and fees charged (a cost) and received this week. */
+  penalties?: Cents;
+  /** FIN-05: quantity delivered and bought under contracts. */
+  contractSold?: Qty;
+  contractBought?: Qty;
   /** FIN-01: interest charged this week (a cost, not part of EBITDA) and debt at its end. */
   interest?: Cents;
   debt?: Cents;
@@ -510,6 +519,105 @@ export interface BankBooks {
   insolvent?: boolean;
 }
 
+/** FIN-05: price of a supply contract: fixed per unit, or a multiple of the sector's reference price at the opening of each week. */
+export type ContractPricing = { type: 'fixed'; price: Cents } | { type: 'indexed'; multiplier: number };
+
+export interface ContractTerms {
+  product: SectorId;
+  /** Quantity due each week. */
+  weekly: Qty;
+  weeks: number;
+  /** First delivery this many weeks after acceptance (1 = the following week). */
+  delay: number;
+  pricing: ContractPricing;
+  /** Share of the estimated value paid in advance, set off against deliveries. */
+  prepay: number;
+  /** Reserved capacity: served before other contracts; unused volume costs the idle fee. */
+  reserved: boolean;
+  /** Share of the price paid for quantity the buyer does not take although offered. */
+  idleFee: number;
+  /** Share of the price owed for quantity a party fails to deliver or pay for. */
+  penalty: number;
+}
+
+export type ContractStatus = 'active' | 'breached' | 'suspended' | 'completed' | 'terminated';
+export type Shortfall = 'none' | 'capacity' | 'inputs' | 'failure' | 'cash' | 'withheld' | 'buyer-cash' | 'buyer-need';
+
+export interface SupplyContract extends ContractTerms {
+  id: string;
+  seller: FirmId;
+  buyer: FirmId;
+  signed: number;
+  start: number;
+  end: number;
+  /** Estimate of the whole value at signature; not an asset of anyone. */
+  value: Cents;
+  status: ContractStatus;
+  delivered: Qty;
+  /** Value of what was delivered, and the cash part of it. */
+  billed: Cents;
+  paid: Cents;
+  /** Prepayment received and not yet set off: the seller owes it back if undelivered. */
+  advance: Cents;
+  prepaid: Cents;
+  /** Missed storable quantity still to be made up. */
+  backlog: Qty;
+  sellerShort: Qty;
+  buyerShort: Qty;
+  /** Weeks in a row each side failed. */
+  sellerStrikes: number;
+  buyerStrikes: number;
+  penaltiesCharged: Cents;
+  /** The seller withholds deliveries on purpose. */
+  withheld?: boolean;
+  closed?: number;
+  note?: string;
+  /** `market` is the reference price of the opening of that week. */
+  history: { turn: number; due: Qty; delivered: Qty; price: Cents; market: Cents; amount: Cents; reason: Shortfall }[];
+}
+
+/** A debt left by a contract: an unpaid refund, penalty or fee. The id is stable (for FIN-07). */
+export interface ContractClaim {
+  id: string;
+  contractId: string;
+  debtor: FirmId;
+  creditor: FirmId;
+  kind: 'refund' | 'penalty' | 'idle';
+  amount: Cents;
+  paid: Cents;
+  since: number;
+}
+
+export interface ContractOffer {
+  id: string;
+  /** Company that proposes and the one that answers. */
+  from: FirmId;
+  to: FirmId;
+  seller: FirmId;
+  buyer: FirmId;
+  terms: ContractTerms;
+  /** Binding offers hold the prepayment (buyer) or the capacity (seller) until answered. */
+  binding: boolean;
+  escrow: Cents;
+  made: number;
+  expires: number;
+  /** Counter offers before this one in the same negotiation. */
+  round: number;
+  /** Changes an existing contract instead of making a new one. */
+  amends?: string;
+  status: 'open' | 'accepted' | 'rejected' | 'countered' | 'expired';
+  note?: string;
+}
+
+export interface ContractState {
+  contracts: SupplyContract[];
+  offers: ContractOffer[];
+  claims: ContractClaim[];
+  seq: number;
+  /** Totals of contracts closed long ago and fully settled. */
+  archive?: { completed: number; terminated: number; billed: Cents; penalties: Cents; short: Qty };
+}
+
 export interface FinanceState {
   loans: Loan[];
   deposits: Deposit[];
@@ -523,6 +631,12 @@ export interface FirmState {
   id: FirmId;
   /** FIN-01: principal and interest the company owes. */
   debt?: Cents;
+  /** FIN-05: prepayments paid and not yet delivered (an asset). */
+  advances?: Cents;
+  /** FIN-05: prepayments received and unpaid penalties and refunds (a debt). */
+  owed?: Cents;
+  /** FIN-05: the board negotiates standard contracts for its owner. */
+  contractsDelegated?: boolean;
   /** WORLD-02: shares in existence when not the usual 100. */
   issued?: number;
   /** WORLD-02: false for a private company, not quoted on the exchange. */
@@ -597,6 +711,9 @@ export interface Valuation {
   backlog: Cents;
   /** FIN-01: loans and unpaid interest, owed before shareholders. */
   debt?: Cents;
+  /** FIN-05: advances paid (asset) and contract debts. */
+  advances?: Cents;
+  owed?: Cents;
   equity: Cents;
   /** Fundamental price of one share. */
   price: Cents;
@@ -724,6 +841,11 @@ export interface WorldState {
 
 export type Order =
   /** `limit` (highest price paid / lowest accepted) is required on the capital market (MKT-01). */
+  /** FIN-05: propose, answer and manage supply contracts of a company one runs. */
+  | { type: 'contract-offer'; firmId: FirmId; counterparty: FirmId; side: 'buy' | 'sell'; terms: ContractTerms; binding: boolean; amends?: string }
+  | { type: 'contract-reply'; firmId: FirmId; offerId: string; answer: 'accept' | 'reject' | 'counter'; terms?: ContractTerms }
+  | { type: 'contract-act'; firmId: FirmId; contractId: string; action: 'terminate' | 'withhold' | 'resume' }
+  | { type: 'contract-delegate'; firmId: FirmId; on: boolean }
   /** FIN-01: a bank loan to oneself or to a company one runs. */
   | { type: 'borrow'; firmId: FirmId; borrower: AccountId; lender: AccountId; amount: Cents; term: number; purpose: LoanPurpose; collateral: Pledge[] }
   | { type: 'repay'; firmId: FirmId; loanId: string; amount: Cents }
@@ -956,6 +1078,8 @@ export interface GameState {
   external?: { income: Cents; baseline: Cents };
   /** FIN-01: loans, savings, applications and bank books. */
   finance?: FinanceState;
+  /** FIN-05: supply contracts, negotiations and contract debts. */
+  contracts?: ContractState;
   /** ECO-13B: books of the market maker and of the household savings fund. */
   institutions?: { marketFund: Institution; savingsFund: Institution };
   /** WORLD-02: share offerings of the retained history. */

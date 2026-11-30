@@ -81,3 +81,8 @@ lokaty i pożyczki”; dług spółek obniża jej gotówkę netto.
 FIN-07 (handel wierzytelnościami): `Loan.id` jest stały, a właścicielem należności jest `lender` — przelew
 wierzytelności to zapłata i zmiana tego pola. FIN-13 (bankructwa): niewykonane kredyty zostają jawne z resztą
 długu.
+
+## Kontrakty (FIN-05)
+
+Przedpłata to zobowiązanie dostawcy i należność odbiorcy, nie przychód; roszczenia o zwroty i kary mają stałe
+identyfikatory pod FIN-07. Wpływ umów na ocenę kredytową: `CONTRACT_SETTLEMENT_DESIGN.md`.

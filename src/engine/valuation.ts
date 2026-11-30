@@ -59,7 +59,7 @@ export function sustainableEbitda(balance: Balance, history: Cents[], phase?: Cy
 
 export function valueFirm(
   balance: Balance,
-  firm: Pick<FirmState, 'id' | 'ppe' | 'arrears' | 'inventory' | 'ebitdaHistory' | 'condition' | 'repairDue' | 'corp' | 'issued' | 'founded' | 'debt'>,
+  firm: Pick<FirmState, 'id' | 'ppe' | 'arrears' | 'inventory' | 'ebitdaHistory' | 'condition' | 'repairDue' | 'corp' | 'issued' | 'founded' | 'debt' | 'advances' | 'owed'>,
   cash: Cents,
   outlook: ValuationOutlook = {},
 ): Valuation {
@@ -85,7 +85,11 @@ export function valueFirm(
   // Companies hold no receivables yet. Loans (FIN-01) are owed before shareholders;
   // the borrowed cash itself is in `cash`, so debt is counted exactly once.
   const debt = firm.debt ?? 0;
-  const equity = Math.max(0, enterpriseValue + cash + inventory - firm.arrears - backlog - debt);
+  // FIN-05: money paid for goods not yet received counts for the buyer and is owed by the
+  // seller; a signed contract is worth only what its deliveries later earn.
+  const advances = firm.advances ?? 0;
+  const owed = firm.owed ?? 0;
+  const equity = Math.max(0, enterpriseValue + cash + inventory + advances - firm.arrears - backlog - debt - owed);
   return {
     normalizedEbitda: ebitda,
     earningsValue,
@@ -96,6 +100,8 @@ export function valueFirm(
     arrears: firm.arrears,
     backlog,
     ...(debt ? { debt } : {}),
+    ...(advances ? { advances } : {}),
+    ...(owed ? { owed } : {}),
     equity,
     price: Math.round(equity / sharesOf(balance, firm)),
     atAssetFloor: floorValue >= earningsValue,

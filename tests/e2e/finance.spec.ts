@@ -42,7 +42,7 @@ async function open(page: Page, state: GameState) {
   );
   await page.reload();
   await page.getByTestId('continue').click();
-  await expect(page.getByTestId('balance')).toContainText('FIN-01');
+  await expect(page.getByTestId('balance')).toContainText('FIN-05');
 }
 
 async function endWeek(page: Page, weeks = 1) {

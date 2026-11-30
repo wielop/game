@@ -4,6 +4,7 @@
  */
 import { scenarioConfig, type ScenarioConfig } from './config/scenarios';
 import { balanceOf } from './config/versions';
+import { publicContracts } from './contracts/public';
 import { publicEvents } from './domino/world';
 import type { ActiveEvent, CyclePhase, GameState, InvestorId } from './types';
 
@@ -38,6 +39,7 @@ export type PublicView = Readonly<
     | 'external'
     | 'institutions'
     | 'finance'
+    | 'contracts'
   > & {
     rules: PublicRules;
     investors: InvestorId[];
@@ -79,6 +81,7 @@ export function publicView(state: GameState): PublicView {
     ...(state.households ? { households: state.households } : {}),
     ...(state.external ? { external: state.external, institutions: state.institutions } : {}),
     ...(state.finance ? { finance: state.finance } : {}),
+    ...(state.contracts ? { contracts: publicContracts(balanceOf(state), state) } : {}),
     ...(state.world
       ? {
           events: publicEvents(balanceOf(state), state.world, state.turn),

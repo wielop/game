@@ -46,7 +46,7 @@ describe('opening position', () => {
   const old = start('eco', 'world02');
 
   it('is the default and leaves WORLD-02 as it was', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe('fin01');
+    expect(DEFAULT_BALANCE_VERSION).toBe('fin05');
     expect(getBalance('world02').savings).toBeUndefined();
     expect(old.accounts.savingsFund).toBeUndefined();
     expect(old.shares[FIRM]).toEqual({ marketFund: 100 });

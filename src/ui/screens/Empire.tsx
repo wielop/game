@@ -12,6 +12,7 @@ import { FirmLink, Panel, SectorTag, Stat } from '../components/common';
 import { Investments } from '../components/Investments';
 import { Management } from '../components/Management';
 import { CompanyDebt } from '../components/CreditResult';
+import { EmpireContracts } from '../components/ContractViews';
 import { useUi } from '../context';
 import { capacityUnits, money, percent, sectorName, units } from '../format';
 
@@ -131,6 +132,7 @@ export function Empire() {
           </table>
         </div>
       </Panel>
+      <EmpireContracts />
       {rules.finance && <CompanyDebt firms={controlled.map((f) => f.id)} />}
       <div className="screen" data-testid="command-center">
         <Panel title={`Polityka: ${rows.find((r) => r.id === active)!.name}`}>

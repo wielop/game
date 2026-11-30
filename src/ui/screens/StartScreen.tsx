@@ -33,6 +33,7 @@ export function StartScreen({ api }: { api: GameApi }) {
             <li>Zakładaj nowe spółki, ogłaszaj wezwania i przejmuj konkurentów</li>
             <li>Spółki konkurują cenami o klientów; ustalasz politykę i dostawców swoich firm</li>
             <li>Inwestycje zamawiają prawdziwe dostawy u krajowych producentów</li>
+            <li>Kontrakty dostaw: negocjuj ceny, przedpłaty i rezerwacje mocy</li>
             <li>Koniunktura, awarie, popyt zależny od płac i import</li>
           </ul>
         </div>

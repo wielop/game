@@ -14,6 +14,7 @@ import { Investments } from '../components/Investments';
 import { Management } from '../components/Management';
 import { MarketDesk, OfferInbox } from '../components/MarketDesk';
 import { TradeBox } from '../components/TradeBox';
+import { CompanyContracts } from '../components/ContractViews';
 import { useUi } from '../context';
 import { capacityUnits, compact, firmName, investorName, money, percent, SECTOR_COLORS, sectorName, signedMoney, units } from '../format';
 
@@ -135,6 +136,7 @@ export function Company() {
 
       {rules.competition && <MarketPosition firmId={id} />}
       {rules.investment && <FirmDemand firmId={id} />}
+      <CompanyContracts firmId={id} />
 
       <Panel title={`Branża: ${sectorName(config.sector)}`} testId="peers">
         <div className="scroll">
@@ -239,6 +241,7 @@ export function Company() {
             <dt>Majątek produkcyjny</dt><dd>{money(firm.ppe)}</dd>
             {firm.corp && <><dt>Inwestycje w budowie</dt><dd>{money(firm.corp.inProgress)}</dd></>}
             <dt>Zobowiązania (zaległości)</dt><dd>{money(firm.arrears)}</dd>
+            {rules.contracts && <><dt>Przedpłaty i należności z kontraktów</dt><dd>{money(firm.advances ?? 0)}</dd><dt>Zobowiązania z kontraktów</dt><dd>{money(firm.owed ?? 0)}</dd></>}
             <dt className="strong">Kapitał własny księgowy</dt><dd className="strong">{money(bookEquity(firm, cash))}</dd>
             {rules.maintenance.enabled && (
               <><dt>Naprawa do stanu 100% kosztowałaby</dt><dd>{money(restoreCost(rules, firm, FULL_CONDITION - firm.condition))}</dd></>

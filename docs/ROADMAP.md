@@ -7,6 +7,8 @@ Gra jest **karierą bez limitu czasu** (decyzja właściciela, 2026-11-29). Każ
 
 - **M0** silnik, **M1** pierwszy grywalny scenariusz (0.1.0).
 - **BAL-01** (0.1.1): wersjonowany balans, konserwacja, laboratorium, kariera bez limitu ze stabilną gospodarką.
+- **FIN-05** (0.2.1): kontrakty dostaw — negocjacje, ceny stałe i indeksowane, przedpłaty, rezerwacje, kontrakty
+  inwestycyjne, kary. `CONTRACT_SYSTEM_DESIGN.md`, `CONTRACT_SETTLEMENT_DESIGN.md`, `FIN_05_REPORT.md`.
 - **FIN-01** (0.2.0): banki, lokaty, kredyty spółek i inwestorów, pożyczki prywatne, zastawy, perspektywy; danina
   została. `FINANCIAL_SYSTEM_DESIGN.md`, `CREDIT_AND_COLLATERAL_DESIGN.md`, `FIN_01_REPORT.md`.
 - **ECO-13B** (0.1.9): animator i fundusz oszczędnościowy, dochody kapitałowe, jawny obieg z zagranicą, równe prawa
@@ -30,8 +32,9 @@ Gra jest **karierą bez limitu czasu** (decyzja właściciela, 2026-11-29). Każ
 
 | # | Zadanie | Cel | Co rozwiązuje |
 |---|---|---|---|
-| 1 | **TIME-01** (kolejność wg właściciela) | czas gry | — |
-| 2 | **M2** reszta finansów (wierzytelności, bankructwa, kontrakty) | kontrakty dostaw, handel wierzytelnościami, upadłość i aukcje | THE CONTRACT; realne bankructwo (zastąpi ochronę gotówki obrotowej). Warunek: rentowność niższa niż koszt kredytu |
+| 1 | **FIN-07** (kolejność wg właściciela) | handel wierzytelnościami, faktoring, inwestowanie w zadłużone spółki | należności z FIN-01 i FIN-05 mają stałe identyfikatory |
+| 2 | **M2** reszta finansów (FIN-13) | upadłość, restrukturyzacja i aukcje | realne bankructwo (zastąpi ochronę gotówki obrotowej). Warunek: rentowność niższa niż koszt kredytu (D-39) |
+| 3 | **TIME-01** | czas gry | odłożone przez właściciela |
 
 Danina od gotówki inwestorów to nadal dług projektowy (właściciel jej nie akceptuje jako docelowej): ECO-13B
 pokazało, że potrzebne jest ujście oszczędności, a FIN-01, że same lokaty i kredyty nim nie są (D-37).

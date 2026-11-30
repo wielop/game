@@ -26,6 +26,7 @@ export function buildSnapshot(input: {
   demand: FinalDemand;
   storageEnabled: boolean;
   expected?: Partial<BySector<Qty>>;
+  contracts?: MarketSnapshot['contracts'];
   wageFactor?: Partial<Record<FirmId, number>>;
   reserved?: Partial<Record<FirmId, Cents>>;
   /** CORP-02: offer price of every company this week. */
@@ -41,6 +42,7 @@ export function buildSnapshot(input: {
     prices: input.prices,
     demand: input.demand,
     storageEnabled: input.storageEnabled,
+    ...(input.contracts ? { contracts: input.contracts } : {}),
     householdCash: input.accounts.households,
     externalCash: input.accounts.external,
     ...(input.investment ? { investment: input.investment.requests, investBudgets: input.investment.budgets } : {}),

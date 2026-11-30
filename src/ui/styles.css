@@ -327,3 +327,10 @@ table.sector td:first-child { white-space: nowrap; }
 table.sector th, table.sector td { padding-left: 6px; padding-right: 6px; }
 .management input[type='text'] { width: 100%; }
 .management dl.sheet dt { min-width: 170px; }
+
+/* FIN-05 */
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 12px; margin-bottom: 8px; }
+.form-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.form-grid label.check, label.check { flex-direction: row; align-items: center; gap: 6px; }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
+.card h3 { margin: 4px 0; font-size: 14px; }

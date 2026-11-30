@@ -16,6 +16,7 @@ import { autonomousLevel, capacityFactor, FULL_CONDITION, maintenanceStep, repla
 import { marketPressure, nextQuote, safetyStock } from './market';
 import { solveProduction, workingCapital, type SectorFlow } from './production';
 import { toQty } from './resources';
+import { contractDues } from './contracts/settle';
 import { buildSnapshot, weekOffers } from './snapshot';
 import { sourcesOf } from './rivalry';
 import {
@@ -137,6 +138,8 @@ function project(view: PublicView, options: ForecastOptions): Forecast {
     series[f.id] = { ebitda: [], output: [] };
   }
   const sectors: Forecast['sectors'] = [];
+  // FIN-05: running contracts keep binding the projected weeks, as far as they are public.
+  const contracts = view.contracts?.contracts.map((c) => ({ ...c }));
   // In the living economy the projection starts from the conditions observed today.
   const observed =
     view.events && options.conditions !== 'normal' ? observedConditions(balance, view) : undefined;
@@ -174,8 +177,10 @@ function project(view: PublicView, options: ForecastOptions): Forecast {
     const investment = balance.investment ? weeklyRequests(balance, firms, turn, investable) : undefined;
     const spare = investment ? Object.fromEntries(firms.map((f) => [f.id, investable(f)])) : {};
     const offers = balance.competition ? weekOffers(balance, firms, prices, wageFactor) : undefined;
+    const dues = contracts ? contractDues(contracts, turn, prices) : undefined;
     const solution = solveProduction(
       buildSnapshot({
+        contracts: dues,
         investment,
         offers,
         balance,
@@ -195,9 +200,13 @@ function project(view: PublicView, options: ForecastOptions): Forecast {
         storageEnabled: view.rules.storageEnabled,
       }),
     );
+    for (const o of solution.contracts ?? []) {
+      const c = contracts!.find((x) => x.id === o.id)!;
+      c.advance -= o.offset;
+    }
     for (const flow of solution.flows) {
-      accounts[flow.buyer] -= flow.amount;
-      accounts[flow.seller] += flow.amount;
+      accounts[flow.buyer] -= flow.amount - (flow.offset ?? 0);
+      accounts[flow.seller] += flow.amount - (flow.offset ?? 0);
     }
     const deliveries: Record<FirmId, Delivery[]> = {};
     for (const flow of solution.flows) {

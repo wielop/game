@@ -86,7 +86,7 @@ function lend(s: GameState, lender: string, borrower: string, amount: number, te
 
 describe('opening and the published balances', () => {
   it('is the default, uses the money the institutions already had and leaves ECO-13B alone', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe('fin01');
+    expect(DEFAULT_BALANCE_VERSION).toBe('fin05');
     const s = start();
     const old = createGame({ scenarioId: CAREER_SCENARIO, seed: 'fin', turns: null, balanceVersion: 'eco13b' });
     expect(s.accounts).toEqual(old.accounts);

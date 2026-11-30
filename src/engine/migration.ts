@@ -162,6 +162,13 @@ function fromSchema10(data: SaveData): SaveData {
   return copy;
 }
 
+/** Schema 11 (game 0.2.0) -> 12: optional supply contracts; older careers keep their rules. */
+function fromSchema11(data: SaveData): SaveData {
+  const copy = JSON.parse(JSON.stringify(data)) as SaveData;
+  copy.state.schemaVersion = 12;
+  return copy;
+}
+
 export function migrateSave(data: SaveData): SaveData {
   let current = data;
   if (current.state.schemaVersion === 1) current = fromSchema1(current);
@@ -174,5 +181,6 @@ export function migrateSave(data: SaveData): SaveData {
   if (current.state.schemaVersion === 8) current = fromSchema8(current);
   if (current.state.schemaVersion === 9) current = fromSchema9(current);
   if (current.state.schemaVersion === 10) current = fromSchema10(current);
+  if (current.state.schemaVersion === 11) current = fromSchema11(current);
   return current;
 }

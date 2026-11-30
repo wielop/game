@@ -113,3 +113,27 @@ automatycznych. Korzystają tylko z publicznych danych; nie planują wielu tur n
 - Crowe gromadzi gotówkę, ale kupuje podobne spółki co Voss.
 - Kane przegrywa, bo kontrola jest nieopłacalna (BALANCE_REPORT F-04).
 - Brak poziomów trudności.
+
+## Finansowanie (FIN-01, `ai/finance.ts`)
+
+Rywale składają te same zlecenia co gracz i przechodzą tę samą ocenę (`assessCredit`) i walidację. Każdy ma profil:
+docelowy dług wobec majątku, udział wolnej gotówki na lokaty i na pożyczki, wymaganą nadwyżkę oczekiwanego zwrotu nad
+kosztem kredytu, skłonność do finansowania projektów spółek.
+
+| Rywal | Dług docelowy | Lokaty | Pożycza innym | Uwagi |
+|---|---|---|---|---|
+| Kane | 30% | — | — | przejęcia i spółki strategiczne |
+| Hale | 15% | 10% | — | kredyty na projekty swoich spółek |
+| Crowe | 10% | 15% | 50% | przyjmuje wyższe ryzyko przy mocnym zastawie |
+| Sterling | 0 | 60% | 30% | ostrożny |
+| Wolfe | 45% | — | — | największa dźwignia |
+| Voss | 20% | 25% | 20% | żąda dużej nadwyżki zwrotu nad kosztem |
+| pozostali | 0–35% | 0–50% | 0–30% | według charakteru |
+
+Zasady wspólne: dług tylko przy małej gotówce i oczekiwanym zwrocie ponad koszt, najwyżej 80% tego, co da bank;
+najpierw publiczny wniosek, potem bank; przedterminowa spłata po pół roku, gdy gotówka leży bezczynnie; rezerwa na
+8 tygodni rat; lokata także po to, by uniknąć daniny (to ta sama możliwość, którą ma gracz). Żaden nie bierze
+automatycznie maksimum.
+
+Ranking „Perspektywy” (`prospects.ts`) to ta sama funkcja `assess` z przeciętnym zaufaniem do sygnałów i bez błędu
+osądu.

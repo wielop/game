@@ -21,6 +21,7 @@ export function WealthSources() {
           ['Narzut za wielkość pakietu', a.slippage, 'Poślizg cenowy: duże zlecenia i duże pozycje'] as [string, number, string],
         ]),
     ...(rules.circulation.enabled ? [['Danina od gotówki', a.levy, 'Opłata od bezczynnej gotówki ponad próg'] as [string, number, string]] : []),
+    ...(rules.finance ? [['Kredyty, lokaty i pożyczki', a.finance ?? 0, 'Odsetki otrzymane i zapłacone, straty na należnościach i lokatach'] as [string, number, string]] : []),
     ['Pozostałe', a.arrears + a.other, 'Zaległości spółek i zaokrąglenia kursu'],
   ];
   const largest = Math.max(1, ...rows.map(([, v]) => Math.abs(v)));

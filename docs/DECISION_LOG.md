@@ -301,3 +301,26 @@ posiadanie pieniędzy; serwer z wersją roboczą przed testami; testy zakończy�
 Otwarte: **D-37** czym zastąpić daninę inwestorów (bankowość FIN-01, wydatki prywatne wszystkich, podatek
 dochodowy); **D-38** czy pokazać graczowi ranking perspektyw, którego używa komputer; D-35 (limit 24 spółek bywa
 osiągany). D-31 i D-34: wyjaśnione — różnica strategii, nie uprawnień (`AI_PARITY_AUDIT.md`). D-29: zamknięte.
+
+---
+
+# FIN-01 (0.2.0)
+
+Decyzje właściciela: ECO-13B zaakceptowane funkcjonalnie; FIN-01 przed TIME-01; zachować 48/12/15/250 tys.; podział
+30/50/20 i wypłata 75% zaakceptowane roboczo; bez osłabiania AI, wydatków przymusowych, podatku dochodowego i większej
+daniny; D-38 zaakceptowane; wersja w przeglądarce przed testami.
+
+| # | Decyzja (wykonawcy, do potwierdzenia) |
+|---|---|
+| F-01 | Union Bank ostrożny (24% + dopłaty), Sterling Capital odważny (34% + dopłaty); stopy roczne, tydzień = 1/52. |
+| F-02 | Kredyt: równe raty kapitału; inwestycje do 8 tyg. samych odsetek; budowa do startu + 4 tyg. |
+| F-03 | Niewykonanie po 4 tyg.; egzekucja udziałów po 85% wyceny; reszta długu zostaje jawna. |
+| F-04 | Lokaty idą za kredytami; stopa lokat zależy od wykorzystania środków. |
+| F-05 | Zastaw tylko na udziałach; gotówka i majątek trwały pominięte. |
+| F-06 | W spółkach młodszych niż 26 tyg. dochód inwestora liczy także 40% udziału w zyskach. |
+| F-07 | **Danina inwestorów zostaje** (bez niej załamanie, także z bankami); definicja bez zmian (od gotówki). |
+| F-08 | `fin01` domyślne; schemat 11; kariery 0.1.9 grają dalej na `eco13b`. |
+
+Otwarte: **D-37** czym zastąpić daninę (potrzebny trwały popyt na kredyt albo inne ujście oszczędności); **D-39** czy
+wczesny kredyt nie jest zbyt tani wobec wzrostu udziałów w pierwszym roku; D-35 (limit 24 spółek, bankructwa).
+D-38: wykonane.

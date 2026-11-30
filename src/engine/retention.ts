@@ -49,6 +49,14 @@ export function compact(state: GameState): void {
   if (state.ventures) state.ventures = state.ventures.filter((v) => v.closed === undefined || v.closed >= first);
   if (state.tenders) state.tenders = state.tenders.filter((t) => t.status === 'open' || t.made >= first);
   if (state.economy) state.economy = state.economy.slice(-3 * window);
+  if (state.finance) {
+    const f = state.finance;
+    // Closed agreements leave after the window; open ones stay however old.
+    f.loans = f.loans.filter((l) => l.closed === undefined || l.closed >= first);
+    f.deposits = f.deposits.filter((d) => d.closed === undefined || d.closed >= first);
+    f.applications = f.applications.filter((a) => a.status === 'open' || a.made >= state.turn - 13);
+    f.offers = f.offers.filter((o) => o.status === 'offered' || o.made >= state.turn - 13);
+  }
   const decisionFirst = Math.max(first, state.turn - (history?.decisionWeeks ?? window));
   state.decisions = state.decisions.filter((d) => d.turn >= decisionFirst);
   state.news = state.news.filter((n) => n.turn >= first);

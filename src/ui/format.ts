@@ -43,6 +43,12 @@ export const investorName = (id: string): string =>
   INVESTOR_NAMES[id as InvestorId] ??
   (isInstitution(id) ? (rules ? institutionName(rules, id) : 'Fundusz rynku') : id);
 
+/** Name of an investor, an institution or a company. */
+export const partyLabel = (id: string): string => {
+  const name = investorName(id);
+  return name === id ? firmName(id) : name;
+};
+
 export const sectorName = (id: SectorId): string => SECTOR_NAMES[id];
 export const firmName = (id: string): string => {
   try {
@@ -102,6 +108,13 @@ export function orderLabel(order: Order): string {
   if (order.type === 'venture') return `${firmName(order.firmId)}: ${{ cancel: 'porzuć budowę', pause: 'wstrzymaj budowę', resume: 'wznów budowę', fund: `dopłać ${order.shares} ud.` }[order.action]}`;
   if (order.type === 'tender') return `Wezwanie na ${firmName(order.firmId)}: do ${order.shares} ud. po ${money(order.price)}`;
   if (order.type === 'tender-reply') return `Odpowiedź na wezwanie ${firmName(order.firmId)}: sprzedaję ${order.shares} ud.`;
+  if (order.type === 'borrow') return `Kredyt ${money(order.amount)} z ${investorName(order.lender)} dla: ${partyLabel(order.borrower)}, ${order.term} tyg.`;
+  if (order.type === 'repay') return `Spłata kredytu ${order.loanId}: do ${money(order.amount)}`;
+  if (order.type === 'deposit') return `Lokata ${money(order.amount)} w ${investorName(order.bank)} na ${order.term} tyg.`;
+  if (order.type === 'withdraw') return `Zerwanie lokaty ${order.depositId}`;
+  if (order.type === 'apply') return `Wniosek o pożyczkę ${money(order.amount)} dla: ${partyLabel(order.borrower)} (do ${percent(order.maxRate)} rocznie)`;
+  if (order.type === 'lend') return `Oferta pożyczki ${money(order.amount)} na ${percent(order.rate)} rocznie`;
+  if (order.type === 'accept-loan') return `Przyjęcie oferty pożyczki ${order.offerId}`;
   if (order.type === 'reply') return `${order.accept ? 'Przyjmij' : 'Odrzuć'} ofertę: ${firmName(order.firmId)}`;
   const limit = order.limit ? ` ${order.type === 'buy' ? 'do' : 'od'} ${money(order.limit)}` : '';
   return `${order.type === 'buy' ? 'Kup' : 'Sprzedaj'} ${order.shares} ud. ${firmName(order.firmId)}${limit}`;

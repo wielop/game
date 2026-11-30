@@ -7,6 +7,8 @@ Gra jest **karierą bez limitu czasu** (decyzja właściciela, 2026-11-29). Każ
 
 - **M0** silnik, **M1** pierwszy grywalny scenariusz (0.1.0).
 - **BAL-01** (0.1.1): wersjonowany balans, konserwacja, laboratorium, kariera bez limitu ze stabilną gospodarką.
+- **FIN-01** (0.2.0): banki, lokaty, kredyty spółek i inwestorów, pożyczki prywatne, zastawy, perspektywy; danina
+  została. `FINANCIAL_SYSTEM_DESIGN.md`, `CREDIT_AND_COLLATERAL_DESIGN.md`, `FIN_01_REPORT.md`.
 - **ECO-13B** (0.1.9): animator i fundusz oszczędnościowy, dochody kapitałowe, jawny obieg z zagranicą, równe prawa
   rywali; danina inwestorów została. `MONETARY_CIRCULATION_DESIGN.md`, `ECO_13B_REPORT.md`, `AI_PARITY_AUDIT.md`.
 - **WORLD-02** (0.1.8): zakładanie spółek, zmienna liczba udziałów, emisje, debiuty, wezwania, domyślny zarząd.
@@ -28,10 +30,11 @@ Gra jest **karierą bez limitu czasu** (decyzja właściciela, 2026-11-29). Każ
 
 | # | Zadanie | Cel | Co rozwiązuje |
 |---|---|---|---|
-| 1 | **FIN-01 / M2** finanse | kredyty, kontrakty dostaw, wierzytelności, upadłość i aukcje | THE CONTRACT; realne bankructwo (zastąpi ochronę gotówki obrotowej). Warunek: rentowność niższa niż koszt kredytu |
+| 1 | **TIME-01** (kolejność wg właściciela) | czas gry | — |
+| 2 | **M2** reszta finansów (wierzytelności, bankructwa, kontrakty) | kontrakty dostaw, handel wierzytelnościami, upadłość i aukcje | THE CONTRACT; realne bankructwo (zastąpi ochronę gotówki obrotowej). Warunek: rentowność niższa niż koszt kredytu |
 
 Danina od gotówki inwestorów to nadal dług projektowy (właściciel jej nie akceptuje jako docelowej): ECO-13B
-pokazało, że potrzebne jest ujście oszczędności, np. depozyty pożyczane dalej (D-37).
+pokazało, że potrzebne jest ujście oszczędności, a FIN-01, że same lokaty i kredyty nim nie są (D-37).
 
 ## Dalej (M3)
 

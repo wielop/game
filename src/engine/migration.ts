@@ -155,6 +155,13 @@ function fromSchema9(data: SaveData): SaveData {
   return copy;
 }
 
+/** Schema 10 (game 0.1.9) -> 11: optional banks, loans and savings; older careers keep their rules. */
+function fromSchema10(data: SaveData): SaveData {
+  const copy = JSON.parse(JSON.stringify(data)) as SaveData;
+  copy.state.schemaVersion = 11;
+  return copy;
+}
+
 export function migrateSave(data: SaveData): SaveData {
   let current = data;
   if (current.state.schemaVersion === 1) current = fromSchema1(current);
@@ -166,5 +173,6 @@ export function migrateSave(data: SaveData): SaveData {
   if (current.state.schemaVersion === 7) current = fromSchema7(current);
   if (current.state.schemaVersion === 8) current = fromSchema8(current);
   if (current.state.schemaVersion === 9) current = fromSchema9(current);
+  if (current.state.schemaVersion === 10) current = fromSchema10(current);
   return current;
 }

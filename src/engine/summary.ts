@@ -105,7 +105,8 @@ export interface CompetitorImpact {
 export function competitorImpact(state: GameState, names: Record<InvestorId, string>): CompetitorImpact[] {
   const result: CompetitorImpact[] = [];
   for (const d of state.decisions) {
-    const name = firmConfig(d.order.firmId).name;
+    // Savings and some loan orders concern no company, so a name is read only where one is meant.
+    const name = () => firmConfig(d.order.firmId).name;
     if (d.investorId === 'player') {
       if (!state.market && d.order.type === 'buy' && (d.filledShares ?? 0) < d.order.shares) {
         const rivals = state.decisions.filter(
@@ -117,11 +118,11 @@ export function competitorImpact(state: GameState, names: Record<InvestorId, str
         );
         result.push({
           turn: d.turn,
-          text: `Zlecenie kupna ${d.order.shares} ud. ${name} zrealizowano w ${d.filledShares} ud. O te same udziały walczyli: ${rivals.map((r) => names[r.investorId]).join(', ') || '—'}.`,
+          text: `Zlecenie kupna ${d.order.shares} ud. ${name()} zrealizowano w ${d.filledShares} ud. O te same udziały walczyli: ${rivals.map((r) => names[r.investorId]).join(', ') || '—'}.`,
         });
       }
     } else if (d.order.type === 'policy' && d.order.outputLimitPct < 100) {
-      result.push({ turn: d.turn, text: `Decyzja: ${names[d.investorId]} — produkcja ${name} ograniczona do ${d.order.outputLimitPct}%.` });
+      result.push({ turn: d.turn, text: `Decyzja: ${names[d.investorId]} — produkcja ${name()} ograniczona do ${d.order.outputLimitPct}%.` });
     }
   }
   for (const n of state.news) {

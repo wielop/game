@@ -2,8 +2,8 @@
 
 Nadrzędny dokument: `CODEX_SPEC.md`. **Gra jest karierą bez limitu czasu** (decyzja właściciela) — nie dodawaj
 trybów o ustalonej długości. `createGame({ turns: liczba })` istnieje tylko dla referencji, zgodności i laboratorium.
-Stan: M0, M1, BAL-01, DOM-01, MKT-01, CORP-01, WORLD-01, ECO-13A, CORP-02, WORLD-02 i ECO-13B gotowe (0.1.9).
-**Dalsza rozbudowa zatrzymana — nie zaczynaj FIN-01 ani niczego nowego bez polecenia właściciela.** Właściciel chce
+Stan: M0, M1, BAL-01, DOM-01, MKT-01, CORP-01, WORLD-01, ECO-13A, CORP-02, WORLD-02, ECO-13B i FIN-01 gotowe (0.2.0).
+**Dalsza rozbudowa zatrzymana — następne w kolejce TIME-01, nie zaczynaj niczego nowego bez polecenia właściciela.** Właściciel chce
 wersję roboczą w grze (serwer i link) przed testami i bardzo krótkie testy. Otwarte decyzje: `docs/DECISION_LOG.md`.
 
 ## Polecenia
@@ -44,6 +44,7 @@ npx tsx scripts/lab/takeover.ts 78 2 eco13 ABCDEFG      # strategie przejęć
 bash scripts/lab/batch.sh 156 "1 2" world02 eco13b      # przepływy pieniądza (flows.ts), równolegle
 python3 scripts/lab/compare.py 156 world02 eco13b       # zestawienie wariantów (variants.ts: baza+część)
 npx tsx scripts/lab/investors.ts eco13b 156 1 rival:voss  # źródła majątku, strategie gracza
+bash scripts/lab/fin-queue.sh reports/fin01/queue.txt   # FIN-01: przepływy i strategie z kredytem
 bash scripts/lab/mirror.sh 156 "1 2" "voss:reyes" eco13b  # test lustrzany; potem scripts/lab/mirror.py
 ```
 
@@ -60,6 +61,8 @@ Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
 4. Δ kapitału spółki = wynik netto − dywidendy.
 5. Brak NaN i Infinity.
 6. Stan techniczny w zakresie 0–100%.
+7. Od `fin01`: każdy kredyt to jeden rekord (należność = dług), `firm.debt` równa się jego sumie, zastawionych udziałów
+   nie można mieć mniej, niż zastawiono, i nie wolno ich sprzedać; pożyczkodawca nie daje pieniędzy, których nie ma.
 
 ## Reguły kodu
 
@@ -73,7 +76,7 @@ Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
 - Listę spółek, sektorów i inwestorów bierz ze świata (`worldOf(balance)`), nigdy ze stałych. Testy starych
   zachowań przypinaj do `balanceVersion`.
 - Moce, płace, receptury, koszty i wartość majątku spółki czytaj przez `corp/profile.ts`, nie z `firmConfig`.
-- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`, `dom01`, `mkt01`, `corp01`, `world01`, `eco13`, `corp02`, `world02`, `eco13b`) nie zmieniaj** — utwórz nową przez
+- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`, `dom01`, `mkt01`, `corp01`, `world01`, `eco13`, `corp02`, `world02`, `eco13b`, `fin01`) nie zmieniaj** — utwórz nową przez
   `deriveBalance`, zarejestruj w `versions.ts`, porównaj w laboratorium na tych samych seedach i opisz.
   Stare zapisy grają dalej na swojej konfiguracji.
 - Zmiana kształtu stanu: podnieś `SCHEMA_VERSION`, dopisz migrację w `migration.ts` i test na starym zapisie.

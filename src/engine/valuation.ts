@@ -59,7 +59,7 @@ export function sustainableEbitda(balance: Balance, history: Cents[], phase?: Cy
 
 export function valueFirm(
   balance: Balance,
-  firm: Pick<FirmState, 'id' | 'ppe' | 'arrears' | 'inventory' | 'ebitdaHistory' | 'condition' | 'repairDue' | 'corp' | 'issued' | 'founded'>,
+  firm: Pick<FirmState, 'id' | 'ppe' | 'arrears' | 'inventory' | 'ebitdaHistory' | 'condition' | 'repairDue' | 'corp' | 'issued' | 'founded' | 'debt'>,
   cash: Cents,
   outlook: ValuationOutlook = {},
 ): Valuation {
@@ -82,8 +82,10 @@ export function valueFirm(
   const backlog =
     (balance.maintenance.enabled ? restoreCost(balance, firm, FULL_CONDITION - firm.condition) : 0) +
     (firm.repairDue ?? 0);
-  // Eligible receivables are zero until contracts and credit exist (M2).
-  const equity = Math.max(0, enterpriseValue + cash + inventory - firm.arrears - backlog);
+  // Companies hold no receivables yet. Loans (FIN-01) are owed before shareholders;
+  // the borrowed cash itself is in `cash`, so debt is counted exactly once.
+  const debt = firm.debt ?? 0;
+  const equity = Math.max(0, enterpriseValue + cash + inventory - firm.arrears - backlog - debt);
   return {
     normalizedEbitda: ebitda,
     earningsValue,
@@ -93,6 +95,7 @@ export function valueFirm(
     inventoryValue: inventory,
     arrears: firm.arrears,
     backlog,
+    ...(debt ? { debt } : {}),
     equity,
     price: Math.round(equity / sharesOf(balance, firm)),
     atAssetFloor: floorValue >= earningsValue,

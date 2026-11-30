@@ -136,3 +136,9 @@ Szczegóły: `AI_PARITY_AUDIT.md`.
 Jedyne drogi powrotu gotówki inwestorów to zakup udziałów od instytucji, emisje i zakładanie spółek. Gdy rywale
 wykupią większość udziałów, a nowych spółek jest najwyżej 24, dywidendy zostają na ich kontach — dlatego została
 danina inwestorów. Naturalne ujście (depozyty pożyczane dalej) wymaga bankowości z FIN-01.
+
+## 6. FIN-01 (`fin01`)
+
+Dodane drogi powrotu bezczynnej gotówki: lokaty (inwestor → bank) i kredyty (bank lub inwestor → spółka lub inwestor).
+Tylko kredyt dla spółki lub budowy finansuje popyt produkcyjny (zamówienia ECO-13A); kredyt na zakup istniejących
+udziałów przekłada gotówkę między inwestorami i instytucjami. Pomiar: `FIN_01_REPORT.md`.

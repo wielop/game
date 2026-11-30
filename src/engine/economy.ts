@@ -44,6 +44,20 @@ export function economyWeek(balance: Balance, state: GameState, turn: number): E
     week.cash.savingsFund = state.accounts.savingsFund;
     week.capital = state.households?.capital ?? 0;
   }
+  if (state.finance) {
+    const loans = state.finance.loans.filter((l) => l.status !== 'repaid' && l.status !== 'closed');
+    const owedBy = (pick: (borrower: string) => boolean) => loans.filter((l) => pick(l.borrower)).reduce((a, l) => a + l.outstanding + l.accrued, 0);
+    week.credit = {
+      firms: owedBy((id) => !isInvestor.has(id)),
+      investors: owedBy((id) => isInvestor.has(id)),
+      private: loans.filter((l) => isInvestor.has(l.lender)).reduce((a, l) => a + l.outstanding + l.accrued, 0),
+      late: loans.filter((l) => l.status !== 'active').reduce((a, l) => a + l.outstanding + l.accrued, 0),
+      deposits: state.finance.deposits.filter((d) => d.status !== 'paid').reduce((a, d) => a + d.amount, 0),
+      lentFirms: 0, lentInvestors: 0, repaid: 0, interest: 0,
+      losses: loans.filter((l) => l.status === 'defaulted').reduce((a, l) => a + l.provision, 0),
+    };
+    week.cash.banks = state.accounts.unionBank + state.accounts.sterlingCapital;
+  }
   const abroad = new Set(['fixedCosts', 'arrears', 'storage', 'maintenance', 'repair']);
   const real = (t: Transaction) => valueOf(t.qty!, balance.sectors[t.sector!].basePrice);
   for (let i = state.ledger.length - 1; i >= 0 && state.ledger[i].turn >= turn; i--) {
@@ -61,6 +75,13 @@ export function economyWeek(balance: Balance, state: GameState, turn: number): E
       else if (t.to === 'external' && (t.reason === 'dividend' || t.reason === 'distribution' || t.reason === 'redemption')) week.flows.foreignDividends! += t.amount;
       else if (t.to === 'external' && (t.reason === 'sharePurchase' || t.reason === 'shareSale')) week.flows.foreignSales! += t.amount;
       else if (t.from === 'external' && (t.reason === 'sharePurchase' || t.reason === 'issue')) week.flows.foreignPurchases! += t.amount;
+    }
+    if (week.credit) {
+      if (t.reason === 'loan') {
+        if (isInvestor.has(t.to)) week.credit.lentInvestors += t.amount;
+        else week.credit.lentFirms += t.amount;
+      } else if (t.reason === 'repayment') week.credit.repaid += t.amount;
+      else if (t.reason === 'interest') week.credit.interest += t.amount;
     }
     if (t.reason === 'wages') week.wages += t.amount;
     else if (t.reason === 'dividend') week.flows.dividends += t.amount;

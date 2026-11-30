@@ -4,6 +4,9 @@
 > prywatne (bez kursu), wezwania do akcjonariuszy zastąpiły u rywali oferty pakietowe po kontrolę, a premia funduszu
 > zależy od pakietu, kontroli, jego gotówki i rentowności spółki. `PRIMARY_MARKET_DESIGN.md`.
 
+> **FIN-01 (`fin01`)**: zastawione udziały są niezbywalne; banki sprzedają przejęte udziały po wycenie i odpowiadają
+> na wezwania. `CREDIT_AND_COLLATERAL_DESIGN.md`.
+
 > **ECO-13B (`eco13b`)**: Fundusz rynku jest tylko animatorem (30 udziałów każdej spółki); obok niego handluje
 > fundusz oszczędnościowy, a właściciele zagraniczni sprzedają w wezwaniach. `MONETARY_CIRCULATION_DESIGN.md`.
 

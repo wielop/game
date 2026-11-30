@@ -1,5 +1,6 @@
 /** Hard checks run after every resolved week and after loading a save. */
 import { ventureEscrow } from './ventures';
+import { isOpen, owed } from './finance/books';
 import { sharesOf } from './shares';
 import { worldOf } from './config/world';
 import { balanceOf } from './config/versions';
@@ -73,6 +74,39 @@ export function checkInvariants(state: GameState): void {
         if ((basis[firm.id]?.cost ?? 0) < 0) fail(`Negative cost basis of ${holder} in ${firm.id}`);
       }
     }
+  }
+
+  // FIN-01: debts are whole, backed pledges exist once and companies carry exactly their loans.
+  if (state.finance) {
+    const pledges: Record<string, number> = {};
+    for (const loan of state.finance.loans) {
+      if (loan.outstanding < 0 || loan.accrued < 0 || loan.overdue < 0 || loan.overdue > loan.outstanding || loan.outstanding > loan.principal) {
+        fail(`Invalid amounts of loan ${loan.id}`);
+      }
+      if (loan.recovered === 0 && loan.outstanding !== loan.principal - loan.paidPrincipal) {
+        fail(`Principal of loan ${loan.id} does not match its repayments`);
+      }
+      if (!Object.hasOwn(state.accounts, loan.lender) || !Object.hasOwn(state.accounts, loan.borrower)) fail(`Unknown party of loan ${loan.id}`);
+      if (!isOpen(loan) && owed(loan) !== 0) fail(`Closed loan ${loan.id} still owed`);
+      if (isOpen(loan)) for (const p of loan.collateral) pledges[`${p.firmId}|${p.owner}`] = (pledges[`${p.firmId}|${p.owner}`] ?? 0) + p.shares;
+    }
+    for (const [key, shares] of Object.entries(pledges)) {
+      const [firmId, owner] = key.split('|');
+      if (shares > (state.shares[firmId]?.[owner] ?? 0)) fail(`${owner} pledged more shares of ${firmId} than held`);
+    }
+    for (const d of state.finance.deposits) if (d.amount < 0 || d.accrued < 0) fail(`Invalid deposit ${d.id}`);
+    for (const firm of Object.values(state.firms)) {
+      const debt = state.finance.loans.filter((l) => l.borrower === firm.id).reduce((a, l) => a + owed(l), 0);
+      if ((firm.debt ?? 0) !== debt) fail(`Debt of ${firm.id} does not match its loans`);
+    }
+  }
+
+  // Standing promises are covered, so that next week's orders can be checked.
+  for (const id of worldOf(balance).investorIds) {
+    const cash =
+      (state.finance?.offers ?? []).filter((o) => o.status === 'offered' && o.lender === id).reduce((a, o) => a + o.amount, 0) +
+      (state.market?.offers ?? []).filter((o) => o.from === id && o.side === 'buy').reduce((a, o) => a + o.shares * o.price, 0);
+    if (cash > (state.accounts[id] ?? 0)) fail(`${id} promised more money than held`);
   }
 
   // Money held for bids is exactly what the open ones set aside.

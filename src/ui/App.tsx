@@ -17,6 +17,8 @@ import { Economy } from './screens/Economy';
 import { EconomicNetwork } from './screens/EconomicNetwork';
 import { Empire } from './screens/Empire';
 import { Finance } from './screens/Finance';
+import { Financing } from './screens/Financing';
+import { Prospects } from './screens/Prospects';
 import { GameSummary } from './screens/GameSummary';
 import { Intelligence } from './screens/Intelligence';
 import { Market } from './screens/Market';
@@ -30,6 +32,8 @@ const NAV: { id: ScreenId; label: string }[] = [
   { id: 'market', label: 'Rynek' },
   { id: 'company', label: 'Spółki' },
   { id: 'business', label: 'Rozwój biznesu' },
+  { id: 'financing', label: 'Finansowanie' },
+  { id: 'prospects', label: 'Perspektywy' },
   { id: 'competition', label: 'Konkurencja' },
   { id: 'economy', label: 'Gospodarka' },
   { id: 'map', label: 'Mapa' },
@@ -45,6 +49,8 @@ const HELP: Record<ScreenId, string> = {
   company: 'Raport jednej spółki: właściciele, wycena, wyniki, dostawcy i odbiorcy. Przy 51 udziałach pojawi się panel zarządu.',
   business: 'Zakładasz nowe spółki, obejmujesz udziały w cudzych i pilnujesz budów. Nowa spółka kupuje prawdziwe dostawy, a po starcie konkuruje o tych samych klientów.',
   competition: 'Wszystkie spółki jednej branży: ceny, sprzedaż, udział w rynku i niezawodność. Ceny swoich spółek ustawiasz w „Moje imperium”.',
+  financing: 'Banki, lokaty, kredyty i pożyczki. Kredyt to pieniądze, które ktoś naprawdę ma: trzeba je spłacać co tydzień, a zastawione udziały można stracić.',
+  prospects: 'Wspólna prognoza dla wszystkich spółek z publicznych danych. Perspektywa spółki to nie to samo co dobra cena zakupu.',
   economy: 'Realny popyt (konsumpcja, eksport, inwestycje), gospodarstwa domowe, obieg pieniądza i zamówienia, które projekty spółek składają u producentów.',
   map: 'Kto od kogo kupuje. Symulator po prawej liczy skutki założonej awarii na tym samym modelu, którym działa gospodarka.',
   news: 'Ceny towarów, niedobory z przyczynami i serwis informacyjny. Ostrzeżenia nie są pewnością.',
@@ -128,7 +134,7 @@ export function App() {
         </div>
         <div className={`layout ${shown === 'summary' ? 'no-orders' : ''}`}>
           <nav aria-label="Główne ekrany">
-            {NAV.filter((item) => (item.id !== 'empire' || rules.corp) && (item.id !== 'economy' || rules.investment) && (item.id !== 'competition' || rules.competition) && (item.id !== 'business' || rules.ventures)).map((item) => (
+            {NAV.filter((item) => (item.id !== 'empire' || rules.corp) && (item.id !== 'economy' || rules.investment) && (item.id !== 'competition' || rules.competition) && (item.id !== 'business' || rules.ventures) && ((item.id !== 'financing' && item.id !== 'prospects') || rules.finance)).map((item) => (
               <button type="button" key={item.id} className={shown === item.id ? 'on' : ''} aria-current={shown === item.id ? 'page' : undefined} onClick={() => open(item.id)} data-testid={`nav-${item.id}`}>
                 {item.label}
               </button>
@@ -144,6 +150,8 @@ export function App() {
             {shown === 'market' && (game.market ? <CapitalMarket /> : <Market />)}
             {shown === 'company' && <Company />}
             {shown === 'map' && <EconomicNetwork />}
+            {shown === 'financing' && <Financing />}
+            {shown === 'prospects' && <Prospects />}
             {shown === 'economy' && <Economy />}
             {shown === 'competition' && <Competition />}
             {shown === 'business' && <Business />}

@@ -12,6 +12,7 @@ import { CAREER_SCENARIO } from '../../src/engine/config/scenarios';
 import { balanceOf } from '../../src/engine/config/versions';
 import { worldOf } from '../../src/engine/config/world';
 import { economyWeek } from '../../src/engine/economy';
+import { bankSheet } from '../../src/engine/finance/books';
 import { createGame, resolveTurn } from '../../src/engine/turn';
 import type { EconomyWeek, GameState } from '../../src/engine/types';
 import { variant } from './variants';
@@ -63,6 +64,35 @@ const mark = (week: number) => {
     investorCash: total,
   };
 };
+/** FIN-01: money lent by kind of borrower and purpose, and what savings keep from the charge. */
+const lent: Record<string, number> = {};
+const credit = { loans: 0, defaults: 0, rateSum: 0, levy: 0, shielded: 0, interest: 0 };
+const seen = new Set<string>();
+const tally = (week: number) => {
+  for (const l of s.finance?.loans ?? []) {
+    if (!seen.has(l.id)) {
+      seen.add(l.id);
+      const who = investors.has(l.borrower) ? 'inwestorzy' : 'spolki';
+      const from = investors.has(l.lender) ? 'prywatne' : 'bank';
+      lent[`${who}:${l.purpose}:${from}`] = (lent[`${who}:${l.purpose}:${from}`] ?? 0) + l.principal / 100;
+      credit.loans++;
+      credit.rateSum += l.rate * (l.principal / 100);
+    }
+    if (l.status === 'defaulted' || (l.status === 'closed' && l.recovered > 0)) seen.add(`d:${l.id}`);
+  }
+  credit.defaults = [...seen].filter((k) => k.startsWith('d:')).length;
+  const rules = balanceOf(s).circulation;
+  for (const t of s.ledger) if (t.turn === week && t.reason === 'circulation' && investors.has(t.from)) credit.levy += t.amount / 100;
+  for (const t of s.ledger) if (t.turn === week && t.reason === 'interest') credit.interest += t.amount / 100;
+  if (rules.enabled && s.finance) {
+    for (const id of investors) {
+      const saved = s.finance.deposits.filter((d) => d.owner === id && d.status !== 'paid').reduce((a, d) => a + d.amount, 0);
+      const levy = (cash: number) => Math.max(0, cash - rules.investors.above) * rules.investors.rate;
+      credit.shielded += (levy(s.accounts[id] + saved) - levy(s.accounts[id])) / 100;
+    }
+  }
+};
+const horizons: Record<number, unknown> = {};
 mark(0);
 for (let week = 1; week <= weeks; week++) {
   const at = performance.now();
@@ -75,6 +105,7 @@ for (let week = 1; week <= weeks; week++) {
     flows[key] = (flows[key] ?? 0) + t.amount / 100;
   }
   history.push(economyWeek(balanceOf(s), s, week));
+  tally(week);
   for (const t of s.tenders ?? []) {
     if (t.made === week - 1 && t.status === 'completed') counts.tendersDone++;
     if (t.made === week - 1 && t.status === 'failed') counts.tendersFailed++;
@@ -90,6 +121,45 @@ for (let week = 1; week <= weeks; week++) {
   counts.trades += s.market!.trades.filter((t) => t.turn === week).reduce((a, t) => a + t.shares, 0);
   if (s.accounts.marketFund <= balanceOf(s).exchange!.fund.reserve) counts.fundDry++;
   if (week % 26 === 0 || week === weeks) mark(week);
+  if (week === 52 || week === 156 || week === weeks) {
+    const n = Math.min(26, Math.floor(week / 2));
+    const part = (from: number, to: number, f: (w: EconomyWeek) => number) => history.slice(from, to).reduce((a, w) => a + f(w), 0) / Math.max(1, to - from);
+    const index = (f: (w: EconomyWeek) => number) => (100 * part(week - n, week, f)) / part(1, 9, f);
+    const markup = balanceOf(s).households?.imports?.markup ?? 1;
+    const firms = Object.values(s.firms).flatMap((f) => f.reports.slice(-n));
+    const f = s.finance;
+    horizons[week] = {
+      consumption: index((w) => w.realConsumption),
+      domestic: index((w) => w.realConsumption - Math.round((w.flows.consumerImports ?? 0) / markup)),
+      wages: index((w) => w.wages),
+      output: index((w) => w.grossOutput),
+      utilisation: 100 * part(week - n, week, (w) => w.utilisation),
+      prices: part(week - n, week, (w) => w.priceIndex),
+      investment$: part(0, week, (w) => w.flows.capexDomestic) / 100,
+      arrears: (100 * firms.filter((r) => r.arrears > 0).length) / firms.length,
+      losses: (100 * firms.filter((r) => r.ebitda < 0).length) / firms.length,
+      external$: s.accounts.external / 100,
+      investorCash$: [...investors].reduce((a, i) => a + s.accounts[i], 0) / 100,
+      traded: counts.trades / week,
+      lent: { ...lent },
+      loans: credit.loans,
+      meanRate: credit.rateSum / Math.max(1, Object.values(lent).reduce((a, b) => a + b, 0)),
+      defaults: credit.defaults,
+      levy$: credit.levy,
+      shielded$: credit.shielded,
+      interest$: credit.interest,
+      debtFirms$: Object.values(s.firms).reduce((a, x) => a + (x.debt ?? 0), 0) / 100,
+      debtInvestors$: (f?.loans ?? []).filter((l) => investors.has(l.borrower) && l.status !== 'repaid' && l.status !== 'closed').reduce((a, l) => a + l.outstanding + l.accrued, 0) / 100,
+      troubled$: (f?.loans ?? []).filter((l) => l.status === 'late' || l.status === 'defaulted').reduce((a, l) => a + l.outstanding + l.accrued, 0) / 100,
+      deposits$: (f?.deposits ?? []).filter((d) => d.status !== 'paid').reduce((a, d) => a + d.amount, 0) / 100,
+      waiting: (f?.deposits ?? []).filter((d) => d.status === 'waiting').length,
+      banks: f ? Object.fromEntries(['unionBank', 'sterlingCapital'].map((b) => {
+        const sheet = bankSheet(s, b);
+        return [b, { cash: sheet.cash / 100, loans: sheet.loans / 100, equity: sheet.equity / 100, insolvent: !!f.banks[b].insolvent }];
+      })) : undefined,
+      ms: counts.ms / week,
+    };
+  }
 }
 
 const part = (from: number, to: number, f: (w: EconomyWeek) => number) => {
@@ -100,6 +170,7 @@ const n = Math.min(26, Math.floor(weeks / 2));
 const index = (f: (w: EconomyWeek) => number) => (100 * part(weeks - n, weeks, f)) / part(1, 9, f);
 const world = worldOf(balanceOf(s));
 const result = {
+  horizons,
   variant: name,
   weeks,
   seed,

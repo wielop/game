@@ -102,6 +102,7 @@ export function Company() {
         <div className="stats">
           <Stat label={game.market ? 'Wycena udziału' : 'Kurs udziału'} value={<>{money(quote.price)} <Delta value={previous ? quote.price / previous - 1 : 0} /></>} />
           <Stat label="Gotówka spółki" value={money(cash)} />
+          {rules.finance && <Stat label="Dług spółki" value={money(firm.debt ?? 0)} hint="Kredyty i niezapłacone odsetki; odjęte w wycenie" />}
           <Stat label={game.market ? 'Trwały zysk oper. / tydz.' : 'Średni zysk oper. / tydz.'} value={money(quote.normalizedEbitda)} hint={game.market ? 'Szacunek: długa średnia bez skrajności i tygodni awarii, ostatnie tygodnie i koniunktura' : 'Średnia z ostatnich 4 tygodni'} />
           <Stat label="Zarząd" value={firm.controller ? investorName(firm.controller) : 'Autonomiczny'} />
           <Stat label="Produkcja" value={last ? `${units(last.output)} / ${units(last.capacity)} jedn.` : `moce ${capacityUnits(config.capacity)} jedn.`} />

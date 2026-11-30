@@ -14,6 +14,7 @@
  *  9. Invariant checks. Any failure aborts the whole week.
  */
 import { announceOfferings, settleOfferings } from './capital/offering';
+import { releasePromises } from './capital/release';
 import { activeVentures, advanceVentures, launchCompany, openVentures, settleVentures, ventureRequests, ventureValue } from './ventures';
 import { announceTenders, settleTenders } from './capital/tender';
 import { controlNeeded, sharesOf } from './shares';
@@ -29,6 +30,9 @@ import { openMarket, settleMarket, type Settlement } from './capital/settle';
 import { accumulate, emptyTotals } from './analysis';
 import { depreciationOf, firmLevy, levyOn } from './circulation';
 import { bookInstitutions, distribute, exportFactor, openingBook, openInstitutions } from './institutions';
+import { emptyFinance, financeNet, syncDebt } from './finance/books';
+import { boardFinance, settleFinance } from './finance/settle';
+import { closeFinance, covenant, serviceFirm, useProceeds } from './finance/service';
 import { CAREER_HISTORY_WEEKS, compact } from './retention';
 import { scenarioConfig, type ScenarioConfig } from './config/scenarios';
 import { DEFAULT_BALANCE_VERSION, getBalance, balanceOf } from './config/versions';
@@ -121,10 +125,12 @@ import {
 import { sustainableEbitda, valueFirm } from './valuation';
 import { publicView } from './view';
 
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 /** The valuation window and the AI need a few past weeks. */
 export const MIN_HISTORY_WEEKS = 8;
+
+const FINANCE_REASONS = new Set(['loan', 'repayment', 'interest', 'deposit', 'withdrawal']);
 
 export const DEFAULT_POLICY: FirmPolicy = {
   dividend: 'standard',
@@ -295,6 +301,7 @@ export function createGame(options: GameOptions): GameState {
     state.external = { income: openingAbroad, baseline: exports };
   }
   if (balance.savings) state.institutions = openInstitutions(state.shares, valuations);
+  if (balance.finance) state.finance = emptyFinance(accounts);
   if (balance.exchange) {
     state.market = openMarket(Object.fromEntries(worldOf(balance).firms.map((f) => [f.id, valuations[f.id].price])));
   }
@@ -446,6 +453,9 @@ export function resolveTurn(
   if (tendered) {
     fills.push(...tendered.trades.map((t) => ({ investorId: t.investorId, order: { type: t.side, firmId: t.firmId, shares: t.shares } as TradeOrder, shares: t.shares, amount: t.amount })));
   }
+  // FIN-01: credit and savings of the week; money lent now is at the borrower's disposal.
+  const economyPhase = view.economy;
+  const financed = balance.finance ? settleFinance(balance, draft, economyPhase, intents) : undefined;
   if (strict) applyPolicies();
   const volume: Record<FirmId, number> = Object.fromEntries(worldOf(balance).firms.map((f) => [f.id, 0]));
   if (settlement) for (const trade of settlement.trades) volume[trade.firmId] += trade.shares;
@@ -454,7 +464,12 @@ export function resolveTurn(
   for (const intent of intents) {
     const record: DecisionRecord = { turn, ...intent };
     const outcome = settlement?.outcomes.get(intent);
-    if (outcome) {
+    const credit = financed?.outcomes.get(intent);
+    if (credit) {
+      record.status = credit.ok ? 'accepted' : 'rejected';
+      record.note = credit.note;
+      record.amount = credit.amount;
+    } else if (outcome) {
       record.status = outcome.status;
       record.note = outcome.note;
       record.filledShares = outcome.shares;
@@ -483,6 +498,7 @@ export function resolveTurn(
     activate(balance, draft.seed, world, draft.firms, turn);
     effects = weekEffects(balance, world, turn);
   }
+  const boardNews: NewsItem[] = [];
   // Boards of companies without an owner, or with one who delegates, review investments.
   if (balance.corp) {
     const every = balance.corp.boards.reviewEvery;
@@ -501,6 +517,11 @@ export function resolveTurn(
         if (balance.investment) createOrders(balance, project, draft.prices);
       }
       firm.corp!.saving = plan.saving;
+      // FIN-01: the board of a company without an owner may ask for credit.
+      if (draft.finance && !firm.controller) {
+        if (firm.arrears > 0) boardFinance(balance, draft, economyPhase, firm.id, { amount: firm.arrears, purpose: 'liquidity' }, boardNews);
+        else if (plan.saving && plan.gap) boardFinance(balance, draft, economyPhase, firm.id, { amount: plan.gap, purpose: 'investment' }, boardNews);
+      }
       // The board of a company without an owner decides everything; under a player it
       // keeps handling whatever the owner has not taken over (WORLD-02).
       const assisting = helped;
@@ -690,6 +711,16 @@ export function resolveTurn(
       firm.repairDue! -= repairs;
     }
 
+    // FIN-01: debt comes before upkeep, investments and dividends, from cash above
+    // what next week's production needs.
+    let interest = 0;
+    if (draft.finance) {
+      const plant = profile(balance, firm);
+      const keep = workingCapital(balance, plant.sector, capacity[firm.id], openingPrices, wageFactor, plant);
+      interest = serviceFirm(balance, draft, firm.id, Math.max(0, draft.accounts[firm.id] - keep), boardNews);
+      syncDebt(draft);
+    }
+
     // Upkeep is paid from the cash on hand after this week's sales and bills.
     const helped = balance.ventures !== undefined && (balance.parity || firm.controller === 'player');
     const level = firm.controller && !(helped && !firm.policy.manual?.maintenance)
@@ -737,6 +768,8 @@ export function resolveTurn(
       }
     }
 
+    if (draft.finance) useProceeds(draft, firm.id, capex);
+    const bound = draft.finance ? covenant(balance, draft, firm.id) : undefined;
     let dividends = 0;
     if (scenario.dividendsEnabled) {
       const policy = firm.controller
@@ -749,10 +782,10 @@ export function resolveTurn(
         balance,
         firm,
         draft.accounts[firm.id],
-        firm.arrears + (firm.repairDue ?? 0),
+        firm.arrears + (firm.repairDue ?? 0) + (bound?.blocked ? 1 : 0),
         openingPrices,
         policy,
-        committedCapex(firm),
+        committedCapex(firm) + (bound?.keep ?? 0),
       );
       if (perShare > 0) {
         for (const [owner, shares] of Object.entries(draft.shares[firm.id])) {
@@ -798,7 +831,8 @@ export function resolveTurn(
       condition: firm.condition,
       ebitda,
       depreciation,
-      netIncome: ebitda - depreciation - levy - repairs - (impairment[firm.id] ?? 0),
+      netIncome: ebitda - depreciation - levy - repairs - (impairment[firm.id] ?? 0) - interest,
+      ...(draft.finance ? { interest, debt: firm.debt ?? 0 } : {}),
       dividends,
       cash,
       inventoryValue: inventoryValue(firm.inventory),
@@ -837,6 +871,10 @@ export function resolveTurn(
   // ECO-13B: institutions book what the week brought them, then pay what is due.
   bookInstitutions(draft, turn);
   distribute(balance, draft, turn);
+
+  // FIN-01: investors pay their instalments out of what the week brought them; then
+  // collateral of loans in default is enforced and savers are paid.
+  const closing = draft.finance ? closeFinance(balance, draft, economyPhase) : undefined;
 
   // 8. Quotes, valuations, control, news, ranking.
   const capacityCauses = worldOf(balance).firms.flatMap((f) =>
@@ -941,6 +979,9 @@ export function resolveTurn(
   draft.valuationHistory.push(valuations);
   draft.news.push(
     ...(settlement?.news ?? []),
+    ...(financed?.news ?? []),
+    ...boardNews,
+    ...(closing?.news ?? []),
     ...(tendered?.news ?? []),
     ...announced,
     ...(rounds?.news ?? []),
@@ -1001,7 +1042,8 @@ export function resolveTurn(
     );
     draft.external!.income = Math.round(draft.external!.income + balance.foreign.smoothing * (earned - draft.external!.income));
   }
-  draft.wealthHistory.push(wealthSnapshot(draft, turn));
+  // Savings and claims are judged as at the close of this week.
+  draft.wealthHistory.push(wealthSnapshot({ ...draft, turn: turn + 1 }, turn));
   if (balance.investment) {
     (draft.economy ??= []).push(economyWeek(balance, draft, turn));
     draft.news.push(...economyNews(balance, turn, draft));
@@ -1010,7 +1052,30 @@ export function resolveTurn(
 
   const paidNow = draft.ledger.filter((t) => t.turn === turn && t.reason === 'dividend');
   const before = draft.valuationHistory[draft.valuationHistory.length - 2];
+  // Pledged shares that changed hands count as a trade at the debt they settled.
+  for (const f of closing?.foreclosures ?? []) {
+    for (const [investorId, type] of [[f.owner, 'sell'], [f.lender, 'buy']] as const) {
+      if (scenario.investors.includes(investorId)) {
+        fills.push({ investorId, order: { type, firmId: f.firmId, shares: f.shares } as TradeOrder, shares: f.shares, amount: f.credit });
+      }
+    }
+  }
   for (const id of scenario.investors) {
+    let finance: Cents | undefined;
+    if (draft.finance) {
+      // Change of savings, claims and debts, plus the money they moved. Shares taken
+      // as collateral are booked above as if paid for, so that money is added here.
+      finance = financeNet({ ...draft, turn: turn + 1 }, id) - financeNet(state, id);
+      for (const t of draft.ledger) {
+        if (t.turn !== turn || !FINANCE_REASONS.has(t.reason)) continue;
+        if (t.to === id) finance += t.amount;
+        if (t.from === id) finance -= t.amount;
+      }
+      for (const f of closing!.foreclosures) {
+        if (f.lender === id) finance += f.credit;
+        if (f.owner === id) finance -= f.credit;
+      }
+    }
     accumulate(balance.market, draft.totals[id], {
       issued: Object.fromEntries(list.filter((f) => f.issued !== undefined).map((f) => [f.id, f.issued!])),
       before,
@@ -1022,6 +1087,7 @@ export function resolveTurn(
       dividends: paidNow.filter((t) => t.to === id).map((t) => ({ firmId: t.firmId!, amount: t.amount })),
       levy: investorLevy[id] ?? 0,
       costs: balance.savings !== undefined,
+      finance,
     });
   }
 
@@ -1030,7 +1096,10 @@ export function resolveTurn(
     const controller = controllerOf(holders, Math.floor(venture.issued / 2) + 1, worldOf(balance).investorIds);
     launchCompany(draft, venture, controller, valuations[venture.id], turn);
   }
+  syncDebt(draft);
 
+  // Offers the week's sales, instalments or enforcement left uncovered are withdrawn.
+  releasePromises(draft);
   draft.turn += 1;
   if (draft.turns !== null && turn >= draft.turns) draft.status = 'finished';
   compact(draft);

@@ -3,6 +3,8 @@
  * from the public view; character changes the judgement, not the information.
  */
 import { planEnterprise } from '../ai/enterprise';
+import { planCredit } from '../ai/finance';
+import { financeNet, weeklyService } from '../finance/books';
 import type { Assessment } from '../ai/decide';
 import { controlNeeded, shareScale, sharesOf } from '../shares';
 import { hashString } from '../random';
@@ -40,6 +42,8 @@ export function netWorth(view: PublicView, investorId: InvestorId): Cents {
       const shares = holding(view, id, investorId);
       if (shares !== 0) worth += shares * valueOfFirm(view, id);
     }
+    // FIN-01: savings and claims add to it, debts come off.
+    worth += financeNet(view, investorId);
     known.set(investorId, worth);
   }
   return worth;
@@ -82,7 +86,8 @@ export function planMarket(
   const controlOf = (id: FirmId) => controlNeeded(balance, view.firms[id]);
   const scaled = (id: FirmId, shares: number) => Math.round(shares * shareScale(balance, view.firms[id]));
   const cash = view.accounts[investorId];
-  const reserve = wealth * (next.mode === 'defensive' ? p.defensiveReserve : p.reserve);
+  // FIN-01: the coming instalments are not money to invest.
+  const reserve = wealth * (next.mode === 'defensive' ? p.defensiveReserve : p.reserve) + 8 * weeklyService(view, investorId);
   const rel = relativeOutlook(assessment);
   const decisions = [...taken];
   const trading = new Set<FirmId>();
@@ -254,6 +259,8 @@ export function planMarket(
     Math.max(0, cash - reserve - sum(decisions.map((d) => (d.order.type === 'tender' || (d.order.type === 'offer' && d.order.side === 'buy') ? d.order.shares * d.order.price : 0)))),
     add,
   );
+  // FIN-01: debt, savings and lending, from what is not yet committed.
+  const credit = planCredit(balance, view, investorId, p, assessment, { cash, reserve, wealth, committed: promised + enterprise }, add);
   // Purchases: the most attractive first, while spare cash lasts.
   const accepted = sum(
     decisions.map((d) => {
@@ -263,7 +270,7 @@ export function planMarket(
       return offer.side === 'sell' ? offer.shares * offer.price : 0;
     }),
   );
-  let budget = Math.max(0, cash - reserve - promised - accepted - enterprise);
+  let budget = Math.max(0, cash - reserve - promised - accepted - enterprise - credit);
   // Money piling up makes any reasonable return worth paying a little more for.
   const eager = cash > Math.max(2 * reserve, 0.2 * wealth) ? 0.04 : 0;
   // Nobody follows everything: a competitor looks at its own watch list first.

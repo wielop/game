@@ -88,3 +88,12 @@ Premie i wkład w spółki są częścią tych pozycji, nie dodatkowymi.
 D-31 i D-34 nie wynikają z uprawnień. Strategia dobra dla rywala działa tak samo w rękach gracza. Rywali nie
 osłabiono. Otwarte: czy człowiek z narzędziami interfejsu dorówna prognozie, której używa komputer — rozważyć pokazanie
 graczowi tego samego rankingu perspektyw (D-38).
+
+## Uzupełnienie FIN-01
+
+- Zlecenia finansowe sprawdza jedna funkcja `checkFinanceOrder`; kolejność rozliczenia konkurujących wniosków losuje
+  seed.
+- D-38 wykonane: gracz ma zakładkę „Perspektywy” z tą samą prognozą (bez indywidualnych błędów i gustów rywali).
+- Zarządy spółek bez właściciela same szukają kredytu; w spółce z właścicielem decyduje właściciel (gracz lub rywal).
+- Pozostała asymetria tury (odpowiedź gracza po tygodniu) dotyczy też ofert pożyczek: rywal przyjmuje je w tym samym
+  rytmie co gracz — w tygodniu następującym po ofercie.

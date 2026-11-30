@@ -26,7 +26,10 @@ import {
   type Offering,
   type BySector,
   type GameState,
+  type FinanceState,
 } from './types';
+import { checkFinanceOrder, isFinanceOrder } from './finance/orders';
+import { pledged } from './finance/books';
 import type { FirmDef } from './config/worldTypes';
 
 export interface OrderContext {
@@ -43,6 +46,8 @@ export interface OrderContext {
   /** Weeks of operating history per company. */
   reportWeeks?: Partial<Record<FirmId, number>>;
   companies?: FirmDef[];
+  /** FIN-01: loans, savings and applications. */
+  finance?: FinanceState;
   prices: BySector<Cents>;
   sectorReports: GameState['sectorReports'];
 }
@@ -297,6 +302,14 @@ function checkMarketOrders(context: OrderContext, investorId: InvestorId, orders
       reservedShares[offering.firmId] = (reservedShares[offering.firmId] ?? 0) + offering.secondaryShares;
     }
   }
+  // FIN-01: pledged shares cannot be promised to anyone, and open loan offers keep their money.
+  for (const firm of worldOf(balance).firms) {
+    const held = pledged(context, investorId, firm.id);
+    if (held > 0) reservedShares[firm.id] = (reservedShares[firm.id] ?? 0) + held;
+  }
+  for (const offer of context.finance?.offers ?? []) {
+    if (offer.status === 'offered' && offer.lender === investorId) reservedCash += offer.amount;
+  }
   // Offers made earlier and still open keep their reservation.
   for (const offer of standing) {
     if (offer.from === investorId) reserve(offer.firmId, offer.side, offer.shares, offer.price);
@@ -320,6 +333,17 @@ function checkMarketOrders(context: OrderContext, investorId: InvestorId, orders
   };
 
   for (const order of orders) {
+    if (isFinanceOrder(order)) {
+      const checked = checkFinanceOrder(context, investorId, order);
+      if (!once(checked.key, 'To polecenie finansowe jest już w zleceniach.')) continue;
+      if (checked.error) errors.push(checked.error);
+      else {
+        reservedCash += checked.cash;
+        for (const p of checked.pledges) reserve(p.firmId, 'sell', p.shares, 0);
+      }
+      previews.push({ order, amount: checked.cash });
+      continue;
+    }
     if (order.type === 'found' || order.type === 'join' || order.type === 'venture') {
       if (!once(`venture:${order.firmId}`, 'Jedno polecenie na przedsięwzięcie w tygodniu.')) continue;
       const checked = ventureError(context, investorId, order, orders);

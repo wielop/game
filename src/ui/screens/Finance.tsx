@@ -6,6 +6,7 @@ import type { TransactionReason } from '../../engine/types';
 import { FirmLink, Panel, Stat } from '../components/common';
 import { WealthSources } from '../components/WealthSources';
 import { CapitalResult } from '../components/CapitalResult';
+import { CreditResult } from '../components/CreditResult';
 import { useUi } from '../context';
 import { firmName, investorName, money, percent, signedMoney } from '../format';
 
@@ -13,6 +14,7 @@ const REASONS: Record<TransactionReason, string> = {
   goods: 'Dostawa', wages: 'Płace', fixedCosts: 'Koszty stałe', arrears: 'Zaległości',
   storage: 'Magazynowanie', maintenance: 'Konserwacja', repair: 'Naprawa awarii', capex: 'Inwestycja', circulation: 'Danina od bezczynnej gotówki', escrow: 'Pieniądze zablokowane na ofertę', refund: 'Zwrot zablokowanych pieniędzy', issue: 'Zakup nowych udziałów',
   sharePurchase: 'Zakup udziałów', shareSale: 'Sprzedaż udziałów', dividend: 'Dywidenda',
+  loan: 'Wypłata kredytu', repayment: 'Spłata kapitału', interest: 'Odsetki', deposit: 'Wpłata na lokatę', withdrawal: 'Wypłata lokaty',
   services: 'Usługi krajowe', distribution: 'Wypłata dochodu', redemption: 'Zwrot kapitału', consumerImports: 'Zakupy gospodarstw za granicą',
 };
 
@@ -49,7 +51,7 @@ export function Finance() {
           <Stat label="Majątek papierowy" value={money(wealth.paper)} hint="Gotówka + udziały po kursie" />
           <Stat label={game.market ? 'Bez pewnego nabywcy' : 'Koszt upłynnienia portfela'} value={money(wealth.paper - wealth.realizable)} />
           <Stat label="Płynność" value={percent(wealth.cash / Math.max(1, scoreOf(wealth)))} hint="Udział gotówki w majątku" />
-          <Stat label="Zadłużenie" value="brak" hint="Kredyty nie są dostępne w tym etapie gry" />
+          {!rules.finance && <Stat label="Zadłużenie" value="brak" hint="Kredyty nie są dostępne w tej karierze" />}
         </div>
       </Panel>
       {rules.circulation.enabled && (
@@ -58,6 +60,7 @@ export function Finance() {
           {percent(rules.circulation.investors.rate)} nadwyżki na rzecz gospodarki. Dotyczy tak samo rywali.
         </p>
       )}
+      {rules.finance && <CreditResult />}
       {rules.savings && <CapitalResult />}
       <WealthSources />
       <Panel title="Wynik na spółkach">

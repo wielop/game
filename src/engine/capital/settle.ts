@@ -27,6 +27,10 @@ import {
 } from '../types';
 import { runAuction, type AuctionOrder } from './auction';
 import { fundQuotes } from './fund';
+import { BANKS } from '../config/finance';
+import { pledged } from '../finance/books';
+import { inOfferings } from './release';
+import { shareScale as scaleOf } from '../shares';
 import { institutionName, isInstitution, savingsQuotes } from '../institutions';
 import { inTurnOrder } from './order';
 
@@ -136,7 +140,7 @@ export function settleMarket(
   /** Whether the owner can still promise this to a block, ignoring its auction orders. */
   const canPromise = (owner: AccountId, firmId: FirmId, side: 'buy' | 'sell', shares: number, price: Cents) =>
     side === 'sell'
-      ? holding(state, firmId, owner) - (blockShares[`${owner}:${firmId}`] ?? 0) >= shares
+      ? holding(state, firmId, owner) - pledged(state, owner, firmId) - inOfferings(state, owner, firmId) - (blockShares[`${owner}:${firmId}`] ?? 0) >= shares
       : state.accounts[owner] - (blockCash[owner] ?? 0) >= shares * price;
   /** Cuts the owner's auction orders until they fit beside its block promises. */
   const makeRoom = (owner: AccountId) => {
@@ -148,7 +152,7 @@ export function settleMarket(
     for (const i of mine) {
       const order = i.order as TradeOrder;
       if (order.type === 'sell') {
-        const free = holding(state, order.firmId, owner) - (blockShares[`${owner}:${order.firmId}`] ?? 0);
+        const free = holding(state, order.firmId, owner) - pledged(state, owner, order.firmId) - inOfferings(state, owner, order.firmId) - (blockShares[`${owner}:${order.firmId}`] ?? 0);
         if (sharesOf(i) > free) cut(i, free);
       } else {
         const fits = Math.min(sharesOf(i), Math.floor(Math.max(0, cash) / order.limit!));
@@ -215,7 +219,8 @@ export function settleMarket(
   const execute = (offer: StandingOffer, acceptor: AccountId): boolean => {
     const buyer = offer.side === 'buy' ? offer.from : offer.to;
     const seller = offer.side === 'buy' ? offer.to : offer.from;
-    if (state.accounts[buyer] < offer.shares * offer.price || holding(state, offer.firmId, seller) < offer.shares) {
+    // Pledged shares cannot change hands.
+    if (state.accounts[buyer] < offer.shares * offer.price || holding(state, offer.firmId, seller) - pledged(state, seller, offer.firmId) - inOfferings(state, seller, offer.firmId) < offer.shares) {
       return false;
     }
     exchange(offer.firmId, buyer, seller, offer.shares, offer.price, 'block', [offer.id, `accept:${acceptor}`]);
@@ -286,7 +291,7 @@ export function settleMarket(
     const free = firmOffers
       ? canPromise(offer.to, order.firmId, wants, order.shares, order.price)
       : wants === 'sell'
-        ? holding(state, order.firmId, offer.to) - (sharesHeld[`${offer.to}:${order.firmId}`] ?? 0) >= order.shares
+        ? holding(state, order.firmId, offer.to) - pledged(state, offer.to, order.firmId) - inOfferings(state, offer.to, order.firmId) - (sharesHeld[`${offer.to}:${order.firmId}`] ?? 0) >= order.shares
         : state.accounts[offer.to] - (cashHeld[offer.to] ?? 0) >= order.shares * order.price;
     if (answer.decision === 'accept' && free && execute(offer, offer.to)) {
       hold(offer.to, order.firmId, wants, order.shares, order.price);
@@ -374,6 +379,13 @@ export function settleMarket(
       ...submitted.filter((i) => i.order.type === 'sell').map(line),
       ...fund.asks.map((q, k) => ({ ref: `marketFund:sell:${k}`, owner: 'marketFund', shares: q.shares, limit: q.price })),
       ...own.asks.map((q, k) => ({ ref: `savingsFund:sell:${k}`, owner: 'savingsFund', shares: q.shares, limit: q.price })),
+      // FIN-01: banks sell, at the valuation, what they took over as collateral.
+      ...(balance.finance && state.firms[firmId].listed !== false
+        ? BANKS.map((bank) => ({
+            ref: `${bank}:sell:0`, owner: bank, limit: values[firmId].price,
+            shares: Math.min(Math.round(balance.finance!.bankSells * scaleOf(balance, state.firms[firmId])), holding(state, firmId, bank)),
+          })).filter((o) => o.shares > 0 && o.limit > 0)
+        : []),
     ];
     const reference = referencePrice(market, firmId, turn, rules.staleAfter, values[firmId].price);
     const result = runAuction(bids, asks, reference, rngFor(state.seed, 'auction', turn, firmId));
@@ -422,7 +434,7 @@ export function settleMarket(
     const covered =
       offer.side === 'buy'
         ? state.accounts[offer.from] >= offer.shares * offer.price + sum(promised.filter((o) => o.side === 'buy').map((o) => o.shares * o.price))
-        : holding(state, offer.firmId, offer.from) >=
+        : holding(state, offer.firmId, offer.from) - pledged(state, offer.from, offer.firmId) - inOfferings(state, offer.from, offer.firmId) >=
           offer.shares + sum(promised.filter((o) => o.side === 'sell' && o.firmId === offer.firmId).map((o) => o.shares));
     if (!covered) {
       if (intent) {

@@ -12,6 +12,10 @@
  *   accumulate            builds stakes on the exchange, then bids for the rest while the price is justified
  *   turnaround            bids only up to a justified price, modernises, sells after the improvement
  *   found                 founds companies with partners and takes them public
+ *   lever                 (FIN-01) borrows all a bank gives against its shares every quarter and buys more
+ *   debtbid               (FIN-01) as `accumulate`, borrowing against shares when cash limits a bid
+ *   builder               (FIN-01) as `found`, borrowing for the building site and its own account
+ *   lender                (FIN-01) passive portfolio, term savings and loans to applicants at a premium
  */
 import { writeFileSync } from 'node:fs';
 import { decide } from '../../src/engine/ai/decide';
@@ -23,6 +27,9 @@ import { estimateProject } from '../../src/engine/corp/board';
 import { openProject } from '../../src/engine/corp/projects';
 import { holding } from '../../src/engine/exchange';
 import { institutionalBid } from '../../src/engine/institutions';
+import { BANKS } from '../../src/engine/config/finance';
+import { debtOf, pledged } from '../../src/engine/finance/books';
+import { assessCredit, bestBank, depositRate, depositRoom, mostCredit } from '../../src/engine/finance/credit';
 import { checkOrders } from '../../src/engine/orders';
 import { controlNeeded, sharesOf } from '../../src/engine/shares';
 import { ranking, scoreOf } from '../../src/engine/scoring';
@@ -68,6 +75,20 @@ const justified = (id: string) => {
   return 0.04 + Math.min(0.2, Math.max(0, gain)) + Math.max(0, Math.min(0.05, 2 * (yieldOf(id) - 0.02)));
 };
 
+/** Borrows what a bank gives against every free share, up to `limit`. */
+function borrowAgainstShares(add: (o: Order) => boolean, limit: number): void {
+  const balance = balanceOf(s);
+  if (!balance.finance || s.finance!.loans.some((l) => l.borrower === 'player' && (l.status === 'late' || l.status === 'defaulted'))) return;
+  const collateral = worldOf(balance).firmIds.flatMap((firmId) => {
+    const shares = holding(s, firmId, 'player') - pledged(s, 'player', firmId);
+    return shares > 0 && s.firms[firmId].listed !== false ? [{ owner: 'player', firmId, shares }] : [];
+  });
+  if (!collateral.length) return;
+  const request = { borrower: 'player', amount: Math.round(limit), term: 104, purpose: 'shares' as const, collateral };
+  const best = mostCredit(balance, publicView(s), request);
+  if (best && best.amount >= 1_000_000) add({ type: 'borrow', firmId: collateral[0].firmId, lender: best.bank, ...request, amount: Math.min(Math.round(limit), best.amount) });
+}
+
 function orders(): Order[] {
   if (kind === 'none') return [];
   if (kind === 'rival' || kind === 'mirror') {
@@ -93,8 +114,37 @@ function orders(): Order[] {
       if (n > 0 && add({ type: 'buy', firmId: f, shares: n, limit })) left -= n * limit;
     }
   };
-  if (kind === 'passive') spread(1, 16);
-  if (kind === 'accumulate' || kind === 'turnaround') {
+  if (kind === 'passive' || kind === 'lever' || kind === 'lender') {
+    if (kind === 'lever' && s.turn % 13 === 3) borrowAgainstShares(add, 1_000_000_000);
+    if (kind === 'lender' && balance.finance) {
+      const view = publicView(s);
+      for (const a of s.finance!.applications) {
+        if (a.status !== 'open' || a.made >= s.turn) continue;
+        const d = assessCredit(balance, view, { borrower: a.borrower, amount: a.amount, term: a.term, purpose: a.purpose, collateral: a.collateral }, 'player');
+        if (d.approved && a.maxRate >= d.rate) add({ type: 'lend', firmId: s.firms[a.borrower] ? a.borrower : a.collateral[0]?.firmId ?? '', applicationId: a.id, amount: Math.min(a.amount, Math.floor(s.accounts.player / 3)), rate: Math.min(a.maxRate, d.rate + 0.02) });
+      }
+      if (s.turn % 4 === 0 && s.accounts.player > 3_000_000) {
+        const bank = [...BANKS].sort((a, b) => depositRate(balance, view, b, 26) - depositRate(balance, view, a, 26))[0];
+        add({ type: 'deposit', firmId: '', bank, amount: Math.min(Math.floor(s.accounts.player / 2), depositRoom(balance, view, bank)), term: 26 });
+      }
+      spread(0.5, 12);
+    } else spread(1, 16);
+  }
+  if (kind === 'debtbid' && s.turn % 8 === 4 && s.accounts.player < 15_000_000) borrowAgainstShares(add, 10_000_000);
+  if (kind === 'builder' && balance.finance) {
+    for (const v of activeVentures(s)) {
+      if (v.founder !== 'player' || v.status !== 'building' || v.project?.delay !== 'budget') continue;
+      const collateral = worldOf(balance).firmIds.flatMap((firmId) => {
+        const shares = holding(s, firmId, 'player') - pledged(s, 'player', firmId);
+        return shares > 0 ? [{ owner: 'player', firmId, shares }] : [];
+      });
+      const request = { borrower: v.id, amount: 10 * v.sharePrice, term: 104, purpose: 'venture' as const, collateral };
+      const best = bestBank(balance, publicView(s), request);
+      if (best) add({ type: 'borrow', firmId: v.id, lender: best.bank, ...request });
+    }
+    if (s.turn % 13 === 6) borrowAgainstShares(add, 8_000_000);
+  }
+  if (kind === 'accumulate' || kind === 'turnaround' || kind === 'debtbid') {
     // Run what is owned: the board works, and the best project is ordered when none runs.
     for (const f of mine) {
       const project = openProject(s.firms[f]);
@@ -121,7 +171,7 @@ function orders(): Order[] {
         }
       }
     }
-    if (kind === 'accumulate') {
+    if (kind === 'accumulate' || kind === 'debtbid') {
       // Stakes in a few promising companies, bought patiently at about the valuation.
       for (const f of byYield().filter((id) => s.firms[id].controller !== 'player').slice(0, 5)) {
         const limit = Math.round(values()[f].price * 1.05);
@@ -136,9 +186,9 @@ function orders(): Order[] {
       }
       spread(0.15, 10);
     }
-    if (kind === 'accumulate' && mine.length >= 4) spread(0.8, 16);
+    if ((kind === 'accumulate' || kind === 'debtbid') && mine.length >= 4) spread(0.8, 16);
   }
-  if (kind === 'found' && balance.ventures && s.turn > 1) {
+  if ((kind === 'found' || kind === 'builder') && balance.ventures && s.turn > 1) {
     for (const v of activeVentures(s)) {
       if (v.founder === 'player' && v.project?.delay === 'budget') add({ type: 'venture', firmId: v.id, action: 'fund', shares: 10 });
     }
@@ -246,8 +296,10 @@ const result = {
     return {
       id, place: row.place, wealth: dollars(scoreOf(row)),
       dividends: dollars(t.dividends), realized: dollars(t.realized), unrealized: dollars(unrealized), levy: dollars(-t.levy),
-      unexplained: dollars(gain - (t.dividends + t.realized + unrealized - t.levy)),
+      unexplained: dollars(gain - (t.dividends + t.realized + unrealized - t.levy + (s.totals[id].parts.finance ?? 0))),
       takeoverSpend: dollars(t.takeoverSpend), takeoverPremium: dollars(t.takeoverPremium), founding: dollars(t.founding), underConstruction: dollars(underConstruction), reserved: dollars(reserved),
+      finance: dollars(s.totals[id].parts.finance ?? 0), debt: dollars(debtOf(s, id)),
+      defaults: (s.finance?.loans ?? []).filter((l) => l.borrower === id && (l.status === 'defaulted' || l.recovered > 0)).length,
       cash: dollars(s.accounts[id]), idleShare: +t.idleShare.toFixed(3), turnover: +(t.traded / Math.max(1, scoreOf(row))).toFixed(2),
       controlled: world.firmIds.filter((f) => s.firms[f].controller === id).length, lossOfControlled: dollars(t.lossShare),
     };

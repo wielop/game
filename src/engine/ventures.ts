@@ -4,6 +4,9 @@
  * deliveries (ECO-13A) before the company joins the economy. Nothing is granted.
  */
 import { shuffled } from './capital/order';
+import { balanceOf } from './config/versions';
+import { debtOf } from './finance/books';
+import { settleAbandoned } from './finance/service';
 import type { Balance } from './config/balance';
 import { firmConfig, rememberCompany, worldOf } from './config/world';
 import type { VenturePlan, VentureSize } from './config/ventures';
@@ -201,6 +204,9 @@ export function settleVentures(balance: Balance, state: GameState, intents: Inte
 
 function abandon(state: GameState, venture: Venture, why: string, trades: Trades, say: (v: Venture, k: string, t: string, b: string, w?: boolean) => void) {
   const turn = state.turn;
+  // Lenders are repaid before shareholders see anything.
+  const balance = balanceOf(state);
+  if (state.finance) settleAbandoned(balance, state, venture.id);
   const cash = state.accounts[venture.id];
   const book = state.shares[venture.id];
   const holders = Object.entries(book).filter(([, n]) => n > 0);
@@ -338,7 +344,7 @@ export function launchCompany(state: GameState, venture: Venture, controller: In
     ppe: built,
     arrears: 0,
     condition: FULL_CONDITION,
-    bookEquityBase: state.accounts[venture.id] + built,
+    bookEquityBase: state.accounts[venture.id] + built - debtOf(state, venture.id),
     inventory: {},
     policy: { dividend: 'standard', outputLimitPct: 100, maintenance: 'standard', mandate: venture.mandate as MandateType, delegated: true, manual: {} },
     corp: emptyUpgrades(),
@@ -356,12 +362,14 @@ export function launchCompany(state: GameState, venture: Venture, controller: In
 }
 
 /** A building site is worth what is in it: cash and money built in, at cost. */
-export function ventureValue(balance: Balance, state: Pick<GameState, 'accounts'>, venture: Venture): Valuation {
+export function ventureValue(balance: Balance, state: Pick<GameState, 'accounts' | 'finance'>, venture: Venture): Valuation {
   const cash = state.accounts[venture.id] ?? 0;
   const built = venture.project?.paid ?? 0;
-  const equity = cash + built;
+  const debt = debtOf(state, venture.id);
+  const equity = Math.max(0, cash + built - debt);
   return {
     normalizedEbitda: 0, earningsValue: 0, floorValue: built, enterpriseValue: built, cash, inventoryValue: 0, arrears: 0, backlog: 0,
+    ...(debt ? { debt } : {}),
     equity, price: venture.issued > 0 ? Math.round(equity / venture.issued) : balance.market.sharesPerFirm, atAssetFloor: true,
   };
 }

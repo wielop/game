@@ -15,6 +15,7 @@ export function CapitalResult() {
   // What is held now against what it cost: not yet money.
   const cost = positions.reduce((a, [, p]) => a + (p!.basis?.cost ?? 0), 0);
   const unrealized = sheet.financial - cost;
+  // Net worth also holds savings, claims and debts; see the credit panel.
   const premiums = -(investorAttribution(game, 'player').spread + investorAttribution(game, 'player').slippage);
   const takeovers = game.ledger
     .filter((t) => t.reason === 'sharePurchase' && ((t.from === 'player' && /-block-|^W/.test(t.ref)) || (t.from === 'escrow' && t.ref.includes('-player-'))))

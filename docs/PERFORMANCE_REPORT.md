@@ -88,3 +88,8 @@ Pomiary sprzed poprawki o brakach surowców. Cel dla 48 spółek spełniony. Pow
 
 48 spółek, 52 tygodnie, jeden wątek (`BALANCE=eco13b npx tsx scripts/lab/perf.ts 48 52`): mediana 249 ms, p95 334 ms,
 zapis 5,9 MB, wczytanie 255 ms; `world02` w tym samym pomiarze 244 / 373 ms i 5,2 MB.
+
+## FIN-01 (0.2.0)
+
+48 spółek, 52 tygodnie, jeden wątek (`BALANCE=fin01 npx tsx scripts/lab/perf.ts 48 52`): mediana 219 ms, p95 306 ms,
+zapis 6,0 MB, wczytanie 248 ms; `eco13b` w tym samym pomiarze 244 / 342 ms i 5,9 MB.

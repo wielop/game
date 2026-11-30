@@ -2,13 +2,13 @@
  * ECO-13B: what one account owns and owes, kept apart: free cash, money set aside,
  * financial assets, real assets, claims and debts. Equity is what remains.
  *
- * FIN-01 adds loans here: a loan is a receivable of the lender and a liability of
- * the borrower, its payments are ledger transfers settled in `turn.ts` before
- * dividends. Today nobody lends, so `receivables` is always zero.
+ * FIN-01: a loan is a receivable of the lender and a liability of the borrower, a
+ * deposit a receivable of the saver (and a debt of the bank, in `bankSheet`).
  */
 import { balanceOf } from './config/versions';
 import { worldOf } from './config/world';
 import { inventoryValue } from './companies';
+import { financePosition } from './finance/books';
 import { holding } from './exchange';
 import { ventureEscrow } from './ventures';
 import type { AccountId, Cents, GameState } from './types';
@@ -27,7 +27,7 @@ export interface BalanceSheet {
   equity: Cents;
 }
 
-type SheetState = Pick<GameState, 'accounts' | 'shares' | 'valuationHistory' | 'balanceVersion' | 'firms' | 'tenders' | 'ventures' | 'companies' | 'market'>;
+type SheetState = Pick<GameState, 'accounts' | 'shares' | 'valuationHistory' | 'balanceVersion' | 'firms' | 'tenders' | 'ventures' | 'companies' | 'market' | 'finance' | 'turn'>;
 
 export function balanceSheet(state: SheetState, id: AccountId): BalanceSheet {
   const balance = balanceOf(state);
@@ -46,8 +46,13 @@ export function balanceSheet(state: SheetState, id: AccountId): BalanceSheet {
   }
   const firm = state.firms[id];
   const real = firm ? firm.ppe + (firm.corp?.inProgress ?? 0) + inventoryValue(firm.inventory) : 0;
-  const liabilities = firm ? firm.arrears + (firm.repairDue ?? 0) : 0;
-  const reserved = Math.min(cash, promised) + escrow;
-  const free = cash - Math.min(cash, promised);
-  return { free, reserved, financial, real, receivables: 0, liabilities, equity: free + reserved + financial + real - liabilities };
+  const position = financePosition(state, id);
+  const liabilities = (firm ? firm.arrears + (firm.repairDue ?? 0) : 0) + position.debt;
+  // Open private loan offers set money aside like offers for shares.
+  const offered = (state.finance?.offers ?? []).filter((o) => o.status === 'offered' && o.lender === id).reduce((a, o) => a + o.amount, 0);
+  const aside = Math.min(cash, promised + offered);
+  const reserved = aside + escrow;
+  const free = cash - aside;
+  const receivables = position.savings + position.claims;
+  return { free, reserved, financial, real, receivables, liabilities, equity: free + reserved + financial + real + receivables - liabilities };
 }

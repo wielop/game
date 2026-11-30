@@ -55,7 +55,7 @@ describe('career', () => {
   }, 120_000);
 
   it('is the default kind of new game and never ends', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe('eco13b');
+    expect(DEFAULT_BALANCE_VERSION).toBe('fin01');
     expect(state.turns).toBeNull();
     expect(state.status).toBe('playing');
     expect(state.turn).toBe(WEEKS + 1);

@@ -8,7 +8,7 @@ export default defineConfig({
   reporter: [['list']],
   use: { baseURL: 'http://localhost:4191', ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
   webServer: {
-    command: 'npx vite build && npx vite preview --port 4191 --strictPort',
+    command: 'npx vite build && npx vite preview --port 4191 --strictPort --bypass-lock',
     url: 'http://localhost:4191',
     reuseExistingServer: false,
     timeout: 120_000,

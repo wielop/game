@@ -191,6 +191,8 @@ export interface BoardPlan {
   start?: Estimate;
   /** A worthwhile project the company cannot pay for yet. */
   saving: boolean;
+  /** FIN-01: the cash that project is short of. */
+  gap?: Cents;
 }
 
 export function planBoard(balance: Balance, view: PublicView, id: FirmId, mandate: MandateType): BoardPlan {
@@ -213,7 +215,9 @@ export function planBoard(balance: Balance, view: PublicView, id: FirmId, mandat
   const best = candidates.sort((a, b) => a.payback! - b.payback!)[0];
   if (!best) return { saving: false };
   const excess = view.accounts[id] - cashReserve(balance, firm, view.prices) / balance.dividends.reserveWeeks;
-  return excess >= rules.cashCover * best.cost ? { start: best, saving: false } : { saving: true };
+  return excess >= rules.cashCover * best.cost
+    ? { start: best, saving: false }
+    : { saving: true, gap: Math.max(0, Math.round(rules.cashCover * best.cost - Math.max(0, excess))) };
 }
 
 export type MarketStyle = 'dominate' | 'expand' | 'turnaround' | 'income';

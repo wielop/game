@@ -9,6 +9,7 @@
  */
 import type { Balance } from './config/balance';
 import { worldOf } from './config/world';
+import { BANK_NAMES, BANKS, type BankId } from './config/finance';
 import type { SavingsRules } from './config/savings';
 import { transfer } from './ledger';
 import { clamp } from './resources';
@@ -19,7 +20,8 @@ import type { AccountId, Cents, FirmId, GameState, Institution, StandingOffer, T
 
 export const INSTITUTIONS = ['marketFund', 'savingsFund', 'external'] as const;
 
-export const isInstitution = (id: AccountId): boolean => (INSTITUTIONS as readonly string[]).includes(id);
+/** Shareholders that are not investors; banks hold shares only after enforcing collateral. */
+export const isInstitution = (id: AccountId): boolean => (INSTITUTIONS as readonly string[]).includes(id) || (BANKS as string[]).includes(id);
 
 export const INSTITUTION_NAMES: Record<(typeof INSTITUTIONS)[number], string> = {
   marketFund: 'Fundusz rynku',
@@ -29,10 +31,13 @@ export const INSTITUTION_NAMES: Record<(typeof INSTITUTIONS)[number], string> = 
 
 /** Under ECO-13B the market fund is only a market maker, and says so. */
 export const institutionName = (balance: Balance, id: AccountId): string =>
-  id === 'marketFund' && balance.savings ? 'Animator rynku' : INSTITUTION_NAMES[id as (typeof INSTITUTIONS)[number]] ?? id;
+  id === 'marketFund' && balance.savings
+    ? 'Animator rynku'
+    : INSTITUTION_NAMES[id as (typeof INSTITUTIONS)[number]] ?? BANK_NAMES[id as BankId] ?? id;
 
 /** Institutions that trade and negotiate in this configuration. */
-export const holdersOf = (balance: Balance): AccountId[] => (balance.savings ? [...INSTITUTIONS] : ['marketFund']);
+export const holdersOf = (balance: Balance): AccountId[] =>
+  balance.savings ? [...INSTITUTIONS, ...(balance.finance ? BANKS : [])] : ['marketFund'];
 
 /** Opening shares of one company out of 100. */
 export function openingBook(balance: Balance): Record<AccountId, number> {

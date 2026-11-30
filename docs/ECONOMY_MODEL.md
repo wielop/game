@@ -240,3 +240,13 @@ Pełny opis i audyt przepływów: `MONETARY_CIRCULATION_DESIGN.md`. Wobec `world
 - z potrąceń „obiegu” została tylko danina od gotówki inwestorów.
 
 Sekcje wyżej o transferach nadwyżek opisują starsze konfiguracje.
+
+## Kredyt i oszczędności od 0.2.0 (`fin01`)
+
+Opis: `FINANCIAL_SYSTEM_DESIGN.md`, `CREDIT_AND_COLLATERAL_DESIGN.md`. W kolejności tygodnia: po giełdzie rozliczane
+są zlecenia finansowe (spłaty, wypłaty, przyjęte oferty, kredyty, lokaty, wnioski i oferty); zarządy mogą pożyczyć
+przy przeglądzie; spółka płaci raty po płacach, przed konserwacją, inwestycjami i dywidendami; po dywidendach i
+instytucjach płacą inwestorzy i budowy, następuje egzekucja zabezpieczeń, wypłata lokat, koszty banków i rezerwy.
+
+Wycena spółki: `… − zaległości − zaległa konserwacja − dług`; pożyczona gotówka jest w gotówce, więc dług liczy się
+dokładnie raz. Kapitał księgowy odejmuje dług; odsetki są kosztem w wyniku netto (nie w EBITDA).

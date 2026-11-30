@@ -51,6 +51,8 @@ export interface InvestorWeek {
   levy: Cents;
   /** Shares in existence of companies that differ from the usual 100. */
   issued?: Partial<Record<FirmId, number>>;
+  /** FIN-01: change of the net position in credit and savings, with the money it moved. */
+  finance?: number;
   /** ECO-13B: also keep the average cost of holdings and the profit realised by selling. */
   costs?: boolean;
 }
@@ -94,6 +96,7 @@ export function accumulate(market: Balance['market'], totals: InvestorTotals, we
   }
   for (const payment of week.dividends) position(payment.firmId).dividends += payment.amount;
   parts.levy -= week.levy;
+  if (week.finance !== undefined) parts.finance = (parts.finance ?? 0) + week.finance;
   for (const id of Object.keys(week.after)) {
     const shares = week.held[id] ?? 0;
     if (shares === 0) continue;
@@ -122,7 +125,7 @@ export function equityChange(before: Valuation, after: Valuation): ValueParts {
   // Enterprise value is max(floor, earnings): first move earnings, then the floor.
   const withNewEarnings = Math.max(before.floorValue, after.earningsValue);
   const parts: ValueParts = {
-    firmCash: after.cash - before.cash,
+    firmCash: after.cash - before.cash - ((after.debt ?? 0) - (before.debt ?? 0)),
     earnings: withNewEarnings - before.enterpriseValue,
     assets: after.enterpriseValue - withNewEarnings,
     inventory: after.inventoryValue - before.inventoryValue,
@@ -140,6 +143,7 @@ export function investorAttribution(state: GameState, investorId: InvestorId): A
   const totals = state.totals[investorId];
   const result: Attribution = {
     ...totals.parts,
+    ...(state.finance ? { finance: totals.parts.finance ?? 0 } : {}),
     dividends: sum(Object.values(totals.positions).map((p) => p.dividends)),
     total: 0,
   };

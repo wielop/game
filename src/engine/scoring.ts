@@ -6,12 +6,13 @@ import { ventureEscrow } from './ventures';
 import { worldOf } from './config/world';
 import { fundQuotes } from './capital/fund';
 import { savingsQuotes } from './institutions';
+import { financePosition } from './finance/books';
 import { balanceOf } from './config/versions';
 
 import { holding, sellProceeds } from './exchange';
 import { type GameState, type InvestorId, type WealthEntry, type WealthSnapshot } from './types';
 
-type ScoringState = Pick<GameState, 'accounts' | 'shares' | 'valuationHistory' | 'balanceVersion' | 'tenders' | 'firms' | 'ventures' | 'companies'>;
+type ScoringState = Pick<GameState, 'accounts' | 'shares' | 'valuationHistory' | 'balanceVersion' | 'tenders' | 'firms' | 'ventures' | 'companies' | 'finance' | 'turn'>;
 
 export function investorWealth(state: ScoringState, investorId: InvestorId): WealthEntry {
   const balance = balanceOf(state);
@@ -51,6 +52,11 @@ export function investorWealth(state: ScoringState, investorId: InvestorId): Wea
     for (const venture of state.ventures ?? []) {
       if (venture.status === 'building') paper += (quotes[venture.id]?.price ?? 0) * holding(state, venture.id, investorId);
     }
+    // FIN-01: savings and claims count at what they are worth, debts in full. Only
+    // cash and sellable shares are liquid, so savings and claims are not "realizable".
+    const position = financePosition(state, investorId);
+    paper += position.savings + position.claims - position.debt;
+    realizable -= position.debt;
     return { cash, realizable, paper, score: paper };
   }
   let realizable = cash;
@@ -66,6 +72,7 @@ export function investorWealth(state: ScoringState, investorId: InvestorId): Wea
 
 export function wealthSnapshot(state: ScoringState, week: number): WealthSnapshot {
   const values = {} as WealthSnapshot['values'];
+  // Savings due are judged as of the week the snapshot closes.
   for (const id of worldOf(balanceOf(state)).investorIds) values[id] = investorWealth(state, id);
   return { week, values };
 }

@@ -55,7 +55,13 @@ export type TransactionReason =
   | 'distribution'
   | 'redemption'
   /** Household purchases abroad. */
-  | 'consumerImports';
+  | 'consumerImports'
+  /** FIN-01: loans, their principal and interest, savings and their return. */
+  | 'loan'
+  | 'repayment'
+  | 'interest'
+  | 'deposit'
+  | 'withdrawal';
 
 export interface Transaction {
   id: number;
@@ -307,7 +313,9 @@ export interface EconomyWeek {
     foreignSales?: Cents;
     foreignPurchases?: Cents;
   };
-  cash: { households: Cents; firms: Cents; investors: Cents; fund: Cents; external: Cents; savingsFund?: Cents };
+  cash: { households: Cents; firms: Cents; investors: Cents; fund: Cents; external: Cents; savingsFund?: Cents; banks?: Cents };
+  /** FIN-01: stocks of credit and savings, and the flows of the week. */
+  credit?: { firms: Cents; investors: Cents; private: Cents; late: Cents; deposits: Cents; lentFirms: Cents; lentInvestors: Cents; repaid: Cents; interest: Cents; losses: Cents };
 }
 
 /**
@@ -345,6 +353,9 @@ export type LimitingFactor = 'demand' | 'capacity' | 'cash' | 'margin' | SectorI
 
 export interface FirmReport {
   turn: number;
+  /** FIN-01: interest charged this week (a cost, not part of EBITDA) and debt at its end. */
+  interest?: Cents;
+  debt?: Cents;
   capacity: Qty;
   planned: Qty;
   output: Qty;
@@ -390,8 +401,128 @@ export interface FirmReport {
   bookEquity: Cents;
 }
 
+/** FIN-01: why money is borrowed. */
+export type LoanPurpose = 'investment' | 'working' | 'liquidity' | 'shares' | 'venture';
+
+/** Shares pledged by an investor; they stay their property until enforced. */
+export interface Pledge {
+  owner: AccountId;
+  firmId: FirmId;
+  shares: number;
+}
+
+/**
+ * `late`: something due is unpaid. `defaulted`: unpaid long enough, the whole debt
+ * is due and collateral enforced. `closed`: settled by collateral.
+ */
+export type LoanStatus = 'active' | 'late' | 'defaulted' | 'repaid' | 'closed';
+
+/** One claim of a lender and the matching debt of a borrower. The id never changes. */
+export interface Loan {
+  id: string;
+  lender: AccountId;
+  borrower: AccountId;
+  purpose: LoanPurpose;
+  principal: Cents;
+  /** Principal still owed. */
+  outstanding: Cents;
+  /** Nominal annual rate; a week costs rate / 52. */
+  rate: number;
+  term: number;
+  /** Weeks at the start in which only interest is due. */
+  grace: number;
+  made: number;
+  maturity: number;
+  collateral: Pledge[];
+  /** Interest charged and unpaid. */
+  accrued: Cents;
+  /** Principal due and unpaid. */
+  overdue: Cents;
+  /** Weeks in a row with something due unpaid. */
+  missed: number;
+  status: LoanStatus;
+  /** Proceeds a company has not yet spent: no dividend may use them. */
+  unspent: Cents;
+  /** Expected loss the lender sets aside. */
+  provision: Cents;
+  paidPrincipal: Cents;
+  paidInterest: Cents;
+  /** Debt settled by pledged shares. */
+  recovered: Cents;
+  /** Latest payments. */
+  history: { turn: number; principal: Cents; interest: Cents }[];
+  closed?: number;
+}
+
+export interface Deposit {
+  id: string;
+  owner: AccountId;
+  bank: AccountId;
+  amount: Cents;
+  rate: number;
+  term: number;
+  made: number;
+  maturity: number;
+  /** Interest earned and unpaid. */
+  accrued: Cents;
+  /** `waiting`: due, but the bank cannot pay all of it yet. */
+  status: 'active' | 'waiting' | 'paid';
+  /** Interest actually received. */
+  received: Cents;
+  closed?: number;
+}
+
+/** A public request for finance, open to private lenders. */
+export interface LoanApplication {
+  id: string;
+  borrower: AccountId;
+  by: InvestorId | 'board';
+  amount: Cents;
+  term: number;
+  purpose: LoanPurpose;
+  maxRate: number;
+  collateral: Pledge[];
+  made: number;
+  expires: number;
+  status: 'open' | 'funded' | 'expired';
+}
+
+export interface LoanOffer {
+  id: string;
+  applicationId: string;
+  lender: AccountId;
+  amount: Cents;
+  rate: number;
+  term: number;
+  made: number;
+  status: 'offered' | 'accepted' | 'expired';
+}
+
+export interface BankBooks {
+  /** Equity at the start, for the result. */
+  openingEquity: Cents;
+  interestReceived: Cents;
+  depositInterest: Cents;
+  costs: Cents;
+  /** Debt given up as lost, and recovered through shares. */
+  losses: Cents;
+  recovered: Cents;
+  insolvent?: boolean;
+}
+
+export interface FinanceState {
+  loans: Loan[];
+  deposits: Deposit[];
+  applications: LoanApplication[];
+  offers: LoanOffer[];
+  banks: Record<string, BankBooks>;
+  seq: number;
+}
+
 export interface FirmState {
   id: FirmId;
+  /** FIN-01: principal and interest the company owes. */
+  debt?: Cents;
   /** WORLD-02: shares in existence when not the usual 100. */
   issued?: number;
   /** WORLD-02: false for a private company, not quoted on the exchange. */
@@ -464,6 +595,8 @@ export interface Valuation {
   arrears: Cents;
   /** Cost of restoring the infrastructure to full condition. */
   backlog: Cents;
+  /** FIN-01: loans and unpaid interest, owed before shareholders. */
+  debt?: Cents;
   equity: Cents;
   /** Fundamental price of one share. */
   price: Cents;
@@ -591,6 +724,15 @@ export interface WorldState {
 
 export type Order =
   /** `limit` (highest price paid / lowest accepted) is required on the capital market (MKT-01). */
+  /** FIN-01: a bank loan to oneself or to a company one runs. */
+  | { type: 'borrow'; firmId: FirmId; borrower: AccountId; lender: AccountId; amount: Cents; term: number; purpose: LoanPurpose; collateral: Pledge[] }
+  | { type: 'repay'; firmId: FirmId; loanId: string; amount: Cents }
+  | { type: 'deposit'; firmId: FirmId; bank: AccountId; amount: Cents; term: number }
+  | { type: 'withdraw'; firmId: FirmId; depositId: string }
+  /** Private loans: ask in public, offer, accept. */
+  | { type: 'apply'; firmId: FirmId; borrower: AccountId; amount: Cents; term: number; purpose: LoanPurpose; maxRate: number; collateral: Pledge[] }
+  | { type: 'lend'; firmId: FirmId; applicationId: string; amount: Cents; rate: number }
+  | { type: 'accept-loan'; firmId: FirmId; offerId: string }
   | { type: 'buy'; firmId: FirmId; shares: number; limit?: Cents }
   | { type: 'sell'; firmId: FirmId; shares: number; limit?: Cents }
   /** MKT-01: a block offer to one investor. `side` is what the author wants to do. */
@@ -751,6 +893,8 @@ export interface AttributionParts extends ValueParts {
   slippage: Cents;
   /** Charge on the investor's own idle cash. */
   levy: Cents;
+  /** FIN-01: interest earned and paid, and losses on claims and savings. */
+  finance?: Cents;
 }
 
 export interface PositionTotals {
@@ -810,6 +954,8 @@ export interface GameState {
   households?: { income: Cents; baseline: Cents; capital?: Cents };
   /** ECO-13B: smoothed weekly earnings of foreigners here and the opening value of exports. */
   external?: { income: Cents; baseline: Cents };
+  /** FIN-01: loans, savings, applications and bank books. */
+  finance?: FinanceState;
   /** ECO-13B: books of the market maker and of the household savings fund. */
   institutions?: { marketFund: Institution; savingsFund: Institution };
   /** WORLD-02: share offerings of the retained history. */

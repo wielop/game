@@ -22,7 +22,7 @@ const FIRM = 'terra';
 
 /** A career where the player owns a company that has plenty of cash. */
 function owned(seed = 'supply', cash = 150_000_000): GameState {
-  const s = createGame({ scenarioId: CAREER_SCENARIO, seed, turns: null });
+  const s = createGame({ scenarioId: CAREER_SCENARIO, seed, turns: null, balanceVersion: 'world02' });
   s.shares[FIRM] = { player: 100 };
   s.firms[FIRM].controller = 'player';
   transfer(s, { turn: 0, from: 'external', to: FIRM, amount: cash, reason: 'capex', ref: 'test' });
@@ -42,7 +42,7 @@ const run = (s: GameState, weeks: number, orders: Order[] = []) => {
 
 describe('investment orders', () => {
   it('are the default and leave published balances untouched', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe('world02');
+    expect(DEFAULT_BALANCE_VERSION).toBe('eco13b');
     expect(getBalance('world01').investment).toBeUndefined();
     expect(WORLD01.corp!.boards.busy).not.toBe(ECO13.corp!.boards.busy);
     for (const id of ['nord', 'metro', 'quantum']) {
@@ -194,7 +194,7 @@ describe('investment orders', () => {
   });
 
   it('keep an economy record and a living economy over a year', () => {
-    let s = createGame({ scenarioId: CAREER_SCENARIO, seed: 'year', turns: null });
+    let s = createGame({ scenarioId: CAREER_SCENARIO, seed: 'year', turns: null, balanceVersion: 'world02' });
     s = run(s, 30);
     const week = s.economy!.at(-1)!;
     expect(s.economy).toHaveLength(30);

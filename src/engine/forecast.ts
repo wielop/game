@@ -123,6 +123,12 @@ function project(view: PublicView, options: ForecastOptions): Forecast {
     };
   });
   const accounts = { ...view.accounts };
+  /** A running cost: the domestic share is paid to households, the rest goes abroad. */
+  const abroad = (amount: Cents, domestic = 0) => {
+    const home = Math.floor(amount * domestic);
+    accounts.households += home;
+    accounts.external += amount - home;
+  };
   let prices = view.prices;
   const dividends: Record<FirmId, Cents> = {};
   const series: Record<FirmId, { ebitda: Cents[]; output: Qty[] }> = {};
@@ -208,7 +214,8 @@ function project(view: PublicView, options: ForecastOptions): Forecast {
       const upkeepAndRent = plan.fixedPaid + plan.arrearsPaid + plan.storagePaid;
       accounts[firm.id] -= plan.wages + upkeepAndRent;
       accounts.households += plan.wages;
-      accounts.external += upkeepAndRent;
+      abroad(plan.fixedPaid + plan.arrearsPaid, balance.services?.fixed);
+      abroad(plan.storagePaid, balance.services?.storage);
       firm.inventory = result.inventory;
       if (offers) {
         // The next projected week prices from this one.
@@ -227,7 +234,7 @@ function project(view: PublicView, options: ForecastOptions): Forecast {
         const keep = workingCapital(balance, plant.sector, capacity[firm.id], prices, 1, plant);
         const paid = Math.min(firm.repairDue!, instalment, Math.max(0, accounts[firm.id] - keep));
         accounts[firm.id] -= paid;
-        accounts.external += paid;
+        abroad(paid, balance.services?.repair);
         firm.repairDue! -= paid;
       }
       const level = firm.controller
@@ -242,7 +249,7 @@ function project(view: PublicView, options: ForecastOptions): Forecast {
         upkeepBudget(balance, firm, accounts[firm.id], capacity[firm.id], prices),
       );
       accounts[firm.id] -= upkeep.spend;
-      accounts.external += upkeep.spend;
+      abroad(upkeep.spend, balance.services?.maintenance);
       firm.condition = upkeep.condition;
       firm.ppe -= depreciationOf(balance, firm.ppe, replacementValue(balance, firm));
       const struck = running.some((shock) => shock.capacityLoss && concerns(shock, firm.id));

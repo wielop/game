@@ -62,6 +62,19 @@ export function checkInvariants(state: GameState): void {
     if (total !== sharesOf(balance, state.firms[firm.id])) fail(`${firm.id} has ${total} shares`);
   }
 
+  // ECO-13B: the books of institutions cover exactly the shares they hold.
+  if (state.institutions) {
+    for (const holder of ['marketFund', 'savingsFund'] as const) {
+      const { basis } = state.institutions[holder];
+      for (const firm of worldOf(balance).firms) {
+        const held = state.shares[firm.id][holder] ?? 0;
+        const booked = basis[firm.id]?.shares ?? 0;
+        if (held !== booked) fail(`Books of ${holder} show ${booked} shares of ${firm.id}, it holds ${held}`);
+        if ((basis[firm.id]?.cost ?? 0) < 0) fail(`Negative cost basis of ${holder} in ${firm.id}`);
+      }
+    }
+  }
+
   // Money held for bids is exactly what the open ones set aside.
   if (state.tenders || state.ventures) {
     const held =

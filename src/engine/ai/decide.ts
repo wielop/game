@@ -457,6 +457,8 @@ function bestPolicy(
         delegated: true,
         stockWeeks: p.weights.risk > 0.85 ? 1 : 0,
         ...(balance.competition ? marketStance(balance, view, id, p.market) : {}),
+        // With parity the board keeps its hands off whatever an owner decides, this one too.
+        ...(balance.parity ? { manual: { maintenance: true, stock: true, pricing: true, sourcing: true } } : {}),
       };
     }
     if (
@@ -468,7 +470,8 @@ function bestPolicy(
       (chosen.stockWeeks ?? 0) === (firm.policy.stockWeeks ?? 0) &&
       (chosen.pricing ?? 'auto') === (firm.policy.pricing ?? 'auto') &&
       (chosen.sourcing ?? 'balanced') === (firm.policy.sourcing ?? 'balanced') &&
-      JSON.stringify(chosen.suppliers ?? {}) === JSON.stringify(firm.policy.suppliers ?? {})
+      JSON.stringify(chosen.suppliers ?? {}) === JSON.stringify(firm.policy.suppliers ?? {}) &&
+      JSON.stringify(chosen.manual ?? firm.policy.manual ?? {}) === JSON.stringify(firm.policy.manual ?? {})
     ) {
       continue;
     }

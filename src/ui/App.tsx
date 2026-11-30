@@ -7,7 +7,7 @@ import { Delta, Stat } from './components/common';
 import { OrderPanel } from './components/OrderPanel';
 import { WeekReport } from './components/WeekReport';
 import { UiContext, type ScreenId } from './context';
-import { money, percent, SECTOR_COLORS, sectorName } from './format';
+import { money, percent, SECTOR_COLORS, sectorName, nameBy } from './format';
 import { CapitalMarket } from './screens/CapitalMarket';
 import { Company } from './screens/Company';
 import { Competitors } from './screens/Competitors';
@@ -80,6 +80,7 @@ export function App() {
 
   const { state: game, pending } = api.session;
   const rules = balanceOf(game);
+  nameBy(rules);
   const world = worldOf(rules);
   const wealth = investorWealth(game, 'player');
   const place = ranking(game.wealthHistory.at(-1)!, [...world.investorIds]).find((r) => r.investorId === 'player')!.place;

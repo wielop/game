@@ -83,3 +83,8 @@ szybsza kontrola liczb. Bez zmian reguł (starsze kariery identyczne). Po jednym
 Pomiary sprzed poprawki o brakach surowców. Cel dla 48 spółek spełniony. Powyżej ok. 75 spółek koszt rośnie szybko
 (D-36); 200 spółek nie mierzono.
 
+
+## ECO-13B (0.1.9)
+
+48 spółek, 52 tygodnie, jeden wątek (`BALANCE=eco13b npx tsx scripts/lab/perf.ts 48 52`): mediana 249 ms, p95 334 ms,
+zapis 5,9 MB, wczytanie 255 ms; `world02` w tym samym pomiarze 244 / 373 ms i 5,2 MB.

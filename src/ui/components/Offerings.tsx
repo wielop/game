@@ -10,7 +10,7 @@ import { investorName, money, percent } from '../format';
 import { withOrder } from '../useGame';
 import { FirmLink } from './common';
 
-const holder = (id: string) => (id === 'marketFund' ? 'Fundusz rynku' : investorName(id));
+const holder = (id: string) => investorName(id);
 
 export function OfferingForm({ firmId }: { firmId: FirmId }) {
   const { game, rules, pending, queue } = useUi();

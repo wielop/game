@@ -225,3 +225,18 @@ tygodnia 4 — wcześniej gracz ma tylko sygnały.
 `stress_test_results.csv` we wszystkich 12 tygodniach z odchyleniem ≤ 0,00005.
 Rozszerzenia (elastyczność, zapasy, dywidendy, wahania) **nie** mają zewnętrznej referencji — chronią je tylko
 testy niezmienników i symulacje.
+
+## Obieg pieniądza od 0.1.9 (`eco13b`, ECO-13B)
+
+Pełny opis i audyt przepływów: `MONETARY_CIRCULATION_DESIGN.md`. Wobec `world02`:
+
+- po rozliczeniu dywidend instytucje księgują dochód (dywidendy i zyski ze sprzedaży), a co 4 tygodnie animator
+  oddaje nadwyżkę kapitału właścicielom, fundusz oszczędnościowy wypłaca gospodarstwom 75% dochodu i zwraca część
+  nadmiarowej gotówki;
+- połowa kosztów stałych, konserwacji, magazynowania i napraw to płatność `services` dla gospodarstw;
+- popyt gospodarstw: praca i kapitał osobno; nadwyżka ponad budżet startowy częściowo na zakupy za granicą
+  (`consumerImports`);
+- popyt eksportowy mnożony przez budżet zagranicy (zarobek + część rezerw);
+- z potrąceń „obiegu” została tylko danina od gotówki inwestorów.
+
+Sekcje wyżej o transferach nadwyżek opisują starsze konfiguracje.

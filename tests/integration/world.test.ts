@@ -19,11 +19,11 @@ import { publicView } from '../../src/engine/view';
 import { productionOrder, topologicalOrder, validateWorld, WorldError } from '../../src/engine/world/graph';
 
 const world = worldFor(WORLD01.version);
-const start = (seed = 'world') => createGame({ scenarioId: CAREER_SCENARIO, seed, turns: null });
+const start = (seed = 'world') => createGame({ scenarioId: CAREER_SCENARIO, seed, turns: null, balanceVersion: 'world02' });
 
 describe('world definitions', () => {
   it('describe 48 working companies in 12 sectors with fifteen competitors', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe('world02');
+    expect(DEFAULT_BALANCE_VERSION).toBe('eco13b');
     expect(world.firms).toHaveLength(48);
     expect(world.sectors).toHaveLength(12);
     expect(world.investors).toHaveLength(16);

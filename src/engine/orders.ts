@@ -9,6 +9,7 @@ import { balanceOf } from './config/versions';
 import { openProject, PROJECT_TYPES, quoteProject } from './corp/projects';
 import { firmConfig, worldOf } from './config/world';
 import { buyCost, sellProceeds } from './exchange';
+import { isInstitution } from './institutions';
 import {
   type MarketState,
   MAINTENANCE_LEVELS,
@@ -206,7 +207,7 @@ function offeringError(context: OrderContext, investorId: InvestorId, order: Ext
 export function mayList(book: Record<AccountId, number>, controller: InvestorId | null, investorId: InvestorId): boolean {
   if (controller) return controller === investorId;
   const mine = book[investorId] ?? 0;
-  return mine >= 10 && Object.entries(book).every(([id, n]) => id === 'marketFund' || n <= mine);
+  return mine >= 10 && Object.entries(book).every(([id, n]) => isInstitution(id) || n <= mine);
 }
 
 type VentureOrder = Extract<Order, { type: 'found' | 'join' | 'venture' }>;
@@ -359,6 +360,7 @@ function checkMarketOrders(context: OrderContext, investorId: InvestorId, orders
       if (order.counterparty === investorId) errors.push(`${name}: nie można handlować z samym sobą.`);
       else if (
         !(order.counterparty === 'marketFund' && balance.corp) &&
+        !(order.counterparty === 'savingsFund' && balance.savings) &&
         !(worldOf(balance).investorIds as readonly string[]).includes(order.counterparty)
       ) {
         errors.push(`${name}: nieznany kontrahent.`);

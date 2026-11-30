@@ -32,11 +32,11 @@ export interface FundContext {
 }
 
 /** Shares and cash the fund has promised in standing offers. */
-export function fundPromises(state: Pick<FundContext, 'market'>, firmId?: FirmId): { shares: number; cash: Cents } {
+export function fundPromises(state: Pick<FundContext, 'market'>, firmId?: FirmId, holder: AccountId = 'marketFund'): { shares: number; cash: Cents } {
   let shares = 0;
   let cash = 0;
   for (const offer of state.market?.offers ?? []) {
-    if (offer.from !== 'marketFund') continue;
+    if (offer.from !== holder) continue;
     if (offer.side === 'buy') cash += offer.shares * offer.price;
     else if (offer.firmId === firmId) shares += offer.shares;
   }
@@ -52,10 +52,15 @@ export const fundBlockPrice = (value: Cents, shares: number): Cents => Math.roun
  * auction the larger the block is.
  */
 export function fundAnswer(balance: Balance, state: FundContext, offer: StandingOffer): Answer {
-  const rules = balance.exchange!.fund;
+  // ECO-13B: the savings fund negotiates by the same rules, from its own shares and cash.
+  const holder = offer.to === 'savingsFund' && balance.savings ? 'savingsFund' : 'marketFund';
+  const savings = holder === 'savingsFund' ? balance.savings! : undefined;
+  const rules = savings
+    ? { reserve: savings.reserve, maxHolding: savings.invest.maxHolding }
+    : balance.exchange!.fund;
   const value = state.valuationHistory[state.valuationHistory.length - 1][offer.firmId].price;
-  const held = state.shares[offer.firmId].marketFund ?? 0;
-  const promised = fundPromises(state, offer.firmId);
+  const held = state.shares[offer.firmId][holder] ?? 0;
+  const promised = fundPromises(state, offer.firmId, holder);
   const money = (c: Cents) => `${Math.round(c / 100)} $`;
   if (state.firms && (state.firms[offer.firmId] as { listed?: boolean }).listed === false) {
     return { decision: 'reject', note: 'fundusz nie handluje udziałami spółek niepublicznych.' };
@@ -63,14 +68,14 @@ export function fundAnswer(balance: Balance, state: FundContext, offer: Standing
   if (offer.side === 'buy') {
     if (offer.shares > held - promised.shares) return { decision: 'reject', note: `fundusz ma tylko ${held - promised.shares} udziałów.` };
     const wanted = balance.ventures
-      ? fundAsk(balance, state, offer.firmId, offer.shares, offer.from)
+      ? fundAsk(balance, state, offer.firmId, offer.shares, offer.from, holder)
       : fundBlockPrice(value, offer.shares);
     if (offer.price >= wanted) return { decision: 'accept', note: 'sprzedaje pakiet.' };
     return offer.price >= 0.9 * wanted
       ? { decision: 'counter', price: wanted, note: `Za pakiet tej wielkości chce ${money(wanted)} za udział.` }
       : { decision: 'reject', note: 'cena za niska jak na tak duży pakiet.' };
   }
-  const spare = state.accounts.marketFund - rules.reserve - promised.cash;
+  const spare = state.accounts[holder] - rules.reserve - promised.cash;
   const scale = shareScale(balance, state.firms?.[offer.firmId]);
   if (held + offer.shares > rules.maxHolding * scale) return { decision: 'reject', note: 'nie ma miejsca na tyle udziałów.' };
   const willing = Math.round(value * (0.92 - 0.001 * offer.shares));

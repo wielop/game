@@ -5,6 +5,7 @@ import { TenderList } from '../components/Tenders';
 import { Fragment, useState } from 'react';
 import { fundBlockPrice, fundQuotes } from '../../engine/capital/fund';
 import { holding } from '../../engine/exchange';
+import { institutionalBid } from '../../engine/institutions';
 import { type SectorId } from '../../engine/types';
 import { Delta, FirmLink, Panel, SectorTag } from '../components/common';
 import { MarketDesk, OfferInbox } from '../components/MarketDesk';
@@ -63,6 +64,8 @@ export function CapitalMarket() {
   /** What the missing shares of a controlling block would cost from the fund today. */
   const controlCost = (id: string) => {
     const need = Math.max(0, controlOf(id) - holding(game, id, 'player'));
+    // With several institutions control is bought by a bid to all of them.
+    if (rules.savings) return need * (institutionalBid(rules, game, id, need, 'player')?.price ?? Number.MAX_SAFE_INTEGER);
     return need * (rules.ventures ? fundAsk(rules, game, id, need, 'player') : fundBlockPrice(values[id].price, need));
   };
   const recent = game.volumeHistory.slice(-8);
@@ -83,7 +86,7 @@ export function CapitalMarket() {
       only === 'all' ||
       (only === 'watched' && watched.has(f.id)) ||
       (only === 'mine' && holding(game, f.id, 'player') > 0) ||
-      (only === 'affordable' && holding(game, f.id, 'player') < controlOf(f.id) && holding(game, f.id, 'marketFund') >= controlOf(f.id) - holding(game, f.id, 'player') && controlCost(f.id) <= cash))
+      (only === 'affordable' && holding(game, f.id, 'player') < controlOf(f.id) && (rules.savings !== undefined || holding(game, f.id, 'marketFund') >= controlOf(f.id) - holding(game, f.id, 'player')) && controlCost(f.id) <= cash))
     .sort((a, b) => b.rank - a.rank);
 
   return (
@@ -121,7 +124,9 @@ export function CapitalMarket() {
             ))}
           </div>
         </div>
-        {only === 'affordable' && <p className="muted">Spółki, w których brakujące do kontroli udziały możesz dziś kupić od funduszu pewnym pakietem za posiadaną gotówkę.</p>}
+        {only === 'affordable' && <p className="muted">{rules.savings
+          ? 'Spółki, w których brakujące do kontroli udziały instytucje oddałyby w wezwaniu za posiadaną dziś gotówkę (rozliczenie w kolejnym tygodniu).'
+          : 'Spółki, w których brakujące do kontroli udziały możesz dziś kupić od funduszu pewnym pakietem za posiadaną gotówkę.'}</p>}
         {rows.length === 0 && <p className="muted" role="status">Żadna spółka nie pasuje do filtrów.</p>}
         <div className="scroll">
           <table className="market">

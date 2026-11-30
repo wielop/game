@@ -20,6 +20,7 @@ import type {
   GameState,
   InvestorId,
   InvestorTotals,
+  PositionTotals,
   Valuation,
   ValueParts,
 } from './types';
@@ -50,6 +51,22 @@ export interface InvestorWeek {
   levy: Cents;
   /** Shares in existence of companies that differ from the usual 100. */
   issued?: Partial<Record<FirmId, number>>;
+  /** ECO-13B: also keep the average cost of holdings and the profit realised by selling. */
+  costs?: boolean;
+}
+
+function bookCost(position: PositionTotals, trade: InvestorWeek['trades'][number]): void {
+  const held = (position.basis ??= { shares: 0, cost: 0 });
+  if (trade.side === 'buy') {
+    held.shares += trade.shares;
+    held.cost += trade.amount;
+    return;
+  }
+  const sold = Math.min(trade.shares, held.shares);
+  const cost = sold === held.shares ? held.cost : Math.floor((held.cost * sold) / held.shares);
+  held.shares -= sold;
+  held.cost -= cost;
+  position.realized = (position.realized ?? 0) + trade.amount - cost;
 }
 
 /** Adds one week to an investor's lifetime totals. */
@@ -59,6 +76,7 @@ export function accumulate(market: Balance['market'], totals: InvestorTotals, we
   for (const trade of week.trades) {
     const known = week.before[trade.firmId];
     const buying = trade.side === 'buy';
+    if (week.costs) bookCost(position(trade.firmId), trade);
     if (!known) {
       if (buying) position(trade.firmId).invested += trade.amount;
       else position(trade.firmId).sales += trade.amount;

@@ -3,6 +3,7 @@
  * the money goes into the company's own account, and the plant is built from real
  * deliveries (ECO-13A) before the company joins the economy. Nothing is granted.
  */
+import { shuffled } from './capital/order';
 import type { Balance } from './config/balance';
 import { firmConfig, rememberCompany, worldOf } from './config/world';
 import type { VenturePlan, VentureSize } from './config/ventures';
@@ -174,7 +175,7 @@ export function settleVentures(balance: Balance, state: GameState, intents: Inte
   }
 
   for (const venture of activeVentures(state).filter((v) => v.status === 'raising' && v.created < turn)) {
-    const joins = intents.filter((i) => i.order.type === 'join' && i.order.firmId === venture.id);
+    const joins = shuffled(balance, state.seed, `join-${venture.id}`, turn, intents.filter((i) => i.order.type === 'join' && i.order.firmId === venture.id), (i) => i.investorId);
     const wanted = joins.map((i) => (i.order as Extract<Order, { type: 'join' }>).shares);
     const free = 100 - venture.founderShares;
     const total = sum(wanted);

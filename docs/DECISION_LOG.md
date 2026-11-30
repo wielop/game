@@ -279,3 +279,25 @@ Decyzje właściciela: CORP-02 zaakceptowane; bez ogólnego balansowania; wersja
 | W2-07 | Konfiguracja `world02`, schemat 9; kariery 0.1.7 grają dalej na `corp02`. |
 
 Otwarte: D-34 opłacalność budowy wobec przejęć, D-35 bankructwa i nieaktywne spółki, D-36 wydajność powyżej 75 spółek.
+
+---
+
+# ECO-13B (0.1.9)
+
+Decyzje właściciela: WORLD-02 zaakceptowane funkcjonalnie; cel — obieg kapitału z działalności zamiast kar za
+posiadanie pieniędzy; serwer z wersją roboczą przed testami; testy zakończyć.
+
+| # | Decyzja (wykonawcy, do potwierdzenia) |
+|---|---|
+| B-01 | Start: animator 30 / fundusz oszczędnościowy 50 / zagranica 20 udziałów; gotówka 5 / 3 mln $. |
+| B-02 | Fundusz wypłaca 75% zrealizowanego dochodu co 4 tygodnie; nadmiar gotówki wraca jako kapitał (10%). |
+| B-03 | Animator oddaje właścicielom 25% kapitału ponad 4 mln $ co 4 tygodnie. |
+| B-04 | 50% kosztów stałych, konserwacji, magazynu i napraw to usługi krajowe. |
+| B-05 | 50% wydatków ponad budżet startowy to zakupy za granicą; budżet eksportu z zarobku i rezerw zagranicy. |
+| B-06 | **Danina inwestorów zostaje** (bez niej załamanie po 4–5 latach); pozostałe trzy potrącenia usunięte. |
+| B-07 | Równe prawa: kolejności z seeda, zarząd pomaga każdemu właścicielowi. Odpowiedź gracza na ofertę nadal po tygodniu. |
+| B-08 | Konfiguracja `eco13b`, schemat 10; kariery 0.1.8 grają dalej na `world02`. |
+
+Otwarte: **D-37** czym zastąpić daninę inwestorów (bankowość FIN-01, wydatki prywatne wszystkich, podatek
+dochodowy); **D-38** czy pokazać graczowi ranking perspektyw, którego używa komputer; D-35 (limit 24 spółek bywa
+osiągany). D-31 i D-34: wyjaśnione — różnica strategii, nie uprawnień (`AI_PARITY_AUDIT.md`). D-29: zamknięte.

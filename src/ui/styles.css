@@ -170,6 +170,8 @@ ul.news { list-style: none; padding: 0; margin: 0; display: flex; flex-direction
 .owner-voss { background: #00a888; }
 .owner-crowe { background: #d28e05; }
 .owner-marketFund { background: #4a5773; }
+.owner-savingsFund { background: #8a63d2; }
+.owner-external { background: #8b8f99; }
 .owners { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .why li:first-child { font-size: 15px; }
 

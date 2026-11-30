@@ -148,6 +148,13 @@ function fromSchema8(data: SaveData): SaveData {
   return copy;
 }
 
+/** Schema 9 (game 0.1.8) -> 10: optional institutions and foreign earnings; older careers keep their rules. */
+function fromSchema9(data: SaveData): SaveData {
+  const copy = JSON.parse(JSON.stringify(data)) as SaveData;
+  copy.state.schemaVersion = 10;
+  return copy;
+}
+
 export function migrateSave(data: SaveData): SaveData {
   let current = data;
   if (current.state.schemaVersion === 1) current = fromSchema1(current);
@@ -158,5 +165,6 @@ export function migrateSave(data: SaveData): SaveData {
   if (current.state.schemaVersion === 6) current = fromSchema6(current);
   if (current.state.schemaVersion === 7) current = fromSchema7(current);
   if (current.state.schemaVersion === 8) current = fromSchema8(current);
+  if (current.state.schemaVersion === 9) current = fromSchema9(current);
   return current;
 }

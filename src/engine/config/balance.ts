@@ -8,6 +8,7 @@
 import type { VentureRules } from './ventures';
 import type { CompetitionRules } from '../competition';
 import type { InvestmentRules } from './investment';
+import type { CapitalIncomeRules, ConsumerImportRules, ForeignRules, SavingsRules, ServiceRules } from './savings';
 import type { BySector, Cents, CyclePhase, DividendPolicy, MaintenanceLevel, SystemAccountId } from '../types';
 import type { CorpConfig } from './corp';
 import type { DynamicsConfig } from './dynamics';
@@ -48,7 +49,19 @@ export interface Balance {
     smoothing: number;
     incomeElasticity: Partial<BySector<number>>;
     bounds: [number, number];
+    /** ECO-13B: income from savings, planned with besides wages. */
+    capital?: CapitalIncomeRules;
+    /** ECO-13B: spending abroad. */
+    imports?: ConsumerImportRules;
   };
+  /** ECO-13B: market maker, household savings fund and foreign owners; absent = one market fund. */
+  savings?: SavingsRules;
+  /** ECO-13B: running costs partly bought at home; absent = all abroad. */
+  services?: ServiceRules;
+  /** ECO-13B: exports limited by what foreigners earn and hold. */
+  foreign?: ForeignRules;
+  /** ECO-13B: no rule of the engine depends on whether an owner is the player. */
+  parity?: boolean;
   /** WORLD-01: slow, bounded trend of export orders. */
   growth?: {
     drift: Record<CyclePhase, number>;

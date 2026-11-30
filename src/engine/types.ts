@@ -49,7 +49,13 @@ export type TransactionReason =
   /** WORLD-02: money held for a bid or a subscription, and returned or paid out. */
   | 'escrow'
   | 'refund'
-  | 'issue';
+  | 'issue'
+  /** ECO-13B: services bought at home, income paid by institutions and capital returned by them. */
+  | 'services'
+  | 'distribution'
+  | 'redemption'
+  /** Household purchases abroad. */
+  | 'consumerImports';
 
 export interface Transaction {
   id: number;
@@ -260,6 +266,8 @@ export interface EconomyWeek {
   wages: Cents;
   /** Smoothed income households plan with. */
   income: Cents;
+  /** ECO-13B: smoothed capital income households plan with. */
+  capital?: Cents;
   savings: Cents;
   spending: Cents;
   /** Household price index of the fixed basket, 1 = base prices. */
@@ -286,8 +294,33 @@ export interface EconomyWeek {
     levyFund: Cents;
     levyInvestors: Cents;
     levyFirms: Cents;
+    /** ECO-13B: household income besides wages, and what crosses the border besides goods. */
+    serviceWages?: Cents;
+    capitalIncome?: Cents;
+    capitalReturned?: Cents;
+    consumerImports?: Cents;
+    /** Running costs bought abroad. */
+    foreignServices?: Cents;
+    /** Dividends and distributions paid to foreign owners. */
+    foreignDividends?: Cents;
+    /** Money foreigners received for shares and money they paid for them. */
+    foreignSales?: Cents;
+    foreignPurchases?: Cents;
   };
-  cash: { households: Cents; firms: Cents; investors: Cents; fund: Cents; external: Cents };
+  cash: { households: Cents; firms: Cents; investors: Cents; fund: Cents; external: Cents; savingsFund?: Cents };
+}
+
+/**
+ * ECO-13B: books of an institution. `basis` is the cost of what it holds, `income`
+ * the realised capital income not yet paid out or kept; the rest are totals.
+ */
+export interface Institution {
+  basis: Record<FirmId, { shares: number; cost: Cents }>;
+  income: Cents;
+  dividends: Cents;
+  gains: Cents;
+  paid: Cents;
+  returned: Cents;
 }
 
 /** Lasting changes of a company (CORP-01); absent in older balances. */
@@ -561,7 +594,7 @@ export type Order =
   | { type: 'buy'; firmId: FirmId; shares: number; limit?: Cents }
   | { type: 'sell'; firmId: FirmId; shares: number; limit?: Cents }
   /** MKT-01: a block offer to one investor. `side` is what the author wants to do. */
-  | { type: 'offer'; firmId: FirmId; side: 'buy' | 'sell'; counterparty: InvestorId | 'marketFund'; shares: number; price: Cents }
+  | { type: 'offer'; firmId: FirmId; side: 'buy' | 'sell'; counterparty: InvestorId | 'marketFund' | 'savingsFund'; shares: number; price: Cents }
   /** MKT-01: answer to a standing offer addressed to the author. */
   | { type: 'reply'; firmId: FirmId; offerId: string; accept: boolean }
   | {
@@ -622,8 +655,8 @@ export interface StandingOffer {
   made: number;
   /** Last week in whose settlement it can be accepted. */
   expires: number;
-  from: InvestorId | 'marketFund';
-  to: InvestorId | 'marketFund';
+  from: InvestorId | 'marketFund' | 'savingsFund';
+  to: InvestorId | 'marketFund' | 'savingsFund';
   firmId: FirmId;
   /** What the author wants to do. */
   side: 'buy' | 'sell';
@@ -724,6 +757,9 @@ export interface PositionTotals {
   invested: Cents;
   sales: Cents;
   dividends: Cents;
+  /** ECO-13B careers: shares held at average cost and the profit realised by selling. */
+  basis?: { shares: number; cost: Cents };
+  realized?: Cents;
 }
 
 export interface InvestorTotals {
@@ -771,7 +807,11 @@ export interface GameState {
   /** Capital market state; absent in games on earlier balances. */
   market?: MarketState;
   /** WORLD-01: smoothed weekly wage income of households and their opening budget. */
-  households?: { income: Cents; baseline: Cents };
+  households?: { income: Cents; baseline: Cents; capital?: Cents };
+  /** ECO-13B: smoothed weekly earnings of foreigners here and the opening value of exports. */
+  external?: { income: Cents; baseline: Cents };
+  /** ECO-13B: books of the market maker and of the household savings fund. */
+  institutions?: { marketFund: Institution; savingsFund: Institution };
   /** WORLD-02: share offerings of the retained history. */
   offerings?: Offering[];
   /** WORLD-02: companies founded and operating, in order of their start. */

@@ -28,6 +28,7 @@ import { fundAnswer } from './capital/fund';
 import { openMarket, settleMarket, type Settlement } from './capital/settle';
 import { accumulate, emptyTotals } from './analysis';
 import { depreciationOf, firmLevy, levyOn } from './circulation';
+import { bookInstitutions, distribute, exportFactor, openingBook, openInstitutions } from './institutions';
 import { CAREER_HISTORY_WEEKS, compact } from './retention';
 import { scenarioConfig, type ScenarioConfig } from './config/scenarios';
 import { DEFAULT_BALANCE_VERSION, getBalance, balanceOf } from './config/versions';
@@ -37,7 +38,7 @@ import { finalDemand } from './demand';
 import { cashReserve, dividendPerShare, upkeepBudget } from './dividends';
 import { activeEvents, scriptedNews, usableCapacity } from './events';
 import { settleTrades, type Fill } from './exchange';
-import { incomeFactors, spendingBudget } from './households';
+import { incomeFactors, spendingBudget, spendingPlan } from './households';
 import { validateWorld } from './world/graph';
 import { autonomousMandate, marketStance, planBoard, recentFigures } from './corp/board';
 import { idleCapacityNews, importNews, projectNews } from './corp/news';
@@ -120,7 +121,7 @@ import {
 import { sustainableEbitda, valueFirm } from './valuation';
 import { publicView } from './view';
 
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /** The valuation window and the AI need a few past weeks. */
 export const MIN_HISTORY_WEEKS = 8;
@@ -171,7 +172,7 @@ export function createGame(options: GameOptions): GameState {
   if (historyWeeks !== null && (!Number.isInteger(historyWeeks) || historyWeeks < MIN_HISTORY_WEEKS)) {
     throw new RangeError(`History must keep at least ${MIN_HISTORY_WEEKS} weeks`);
   }
-  if (turns === null && !balance.circulation.enabled) {
+  if (turns === null && !balance.circulation.enabled && !balance.savings) {
     throw new RangeError(`Balance ${balance.version} cannot be played without a time limit`);
   }
   if (scenario.dynamic && !balance.dynamics) {
@@ -183,6 +184,11 @@ export function createGame(options: GameOptions): GameState {
   }
   for (const id of SYSTEM_ACCOUNT_IDS) accounts[id] = balance.accounts.system[id];
   if (balance.ventures) accounts.escrow = 0;
+  if (balance.savings) {
+    // The former market fund's cash is split; nothing is created.
+    accounts.savingsFund = balance.savings.openingCash;
+    accounts.marketFund -= balance.savings.openingCash;
+  }
   for (const firm of worldOf(balance).firms) accounts[firm.id] = firm.cash ?? balance.sectors[firm.sector].openingCash;
   const unknown = scenario.investors.filter((id) => !worldOf(balance).investorIds.includes(id));
   if (unknown.length) throw new RangeError(`World of balance ${balance.version} has no investors ${unknown.join(', ')}`);
@@ -225,12 +231,17 @@ export function createGame(options: GameOptions): GameState {
     }),
   );
   let openingEbitda = 0;
+  /** ECO-13B: what foreigners earn here in an ordinary week. */
+  let openingAbroad = baseline.flows.reduce((a, f) => a + (f.seller === 'external' ? f.amount : 0), 0);
   for (const firm of list) {
     const plan = baseline.firms[firm.id];
     const { ebitda } = firmResult(balance, firm, plan, baseline.flows, scenario.storageEnabled);
     const upkeep = restoreCost(balance, firm.id, weeklyWear(balance, firm.id, plan.output));
     firm.ebitdaHistory = Array.from({ length: balance.valuation.ebitdaWindow }, () => ebitda - upkeep);
     openingEbitda += ebitda - upkeep;
+    openingAbroad +=
+      Math.round(plan.fixedPaid * (1 - (balance.services?.fixed ?? 0))) +
+      Math.round(upkeep * (1 - (balance.services?.maintenance ?? 0)));
   }
 
   const valuations: Record<FirmId, Valuation> = {};
@@ -252,7 +263,7 @@ export function createGame(options: GameOptions): GameState {
     accounts,
     ledger: [],
     firms,
-    shares: Object.fromEntries(worldOf(balance).firms.map((f) => [f.id, { marketFund: balance.market.sharesPerFirm }])),
+    shares: Object.fromEntries(worldOf(balance).firms.map((f) => [f.id, openingBook(balance)])),
     prices,
     priceHistory: [prices],
     sectorReports: [],
@@ -270,8 +281,20 @@ export function createGame(options: GameOptions): GameState {
   }
   if (balance.households) {
     const wages = list.reduce((a, f) => a + baseline.firms[f.id].wages, 0);
+    // Demand is calibrated to wages alone, so other income raises orders above the base.
     state.households = { income: wages, baseline: spendingBudget(balance.households, wages, accounts.households) };
+    if (balance.services) {
+      state.households.income += list.reduce(
+        (a, f) => a + Math.round(baseline.firms[f.id].fixedPaid * balance.services!.fixed), 0,
+      );
+    }
+    if (balance.households.capital) state.households.capital = 0;
   }
+  if (balance.foreign) {
+    const exports = baseline.flows.reduce((a, f) => a + (f.buyer === 'external' ? f.amount : 0), 0);
+    state.external = { income: openingAbroad, baseline: exports };
+  }
+  if (balance.savings) state.institutions = openInstitutions(state.shares, valuations);
   if (balance.exchange) {
     state.market = openMarket(Object.fromEntries(worldOf(balance).firms.map((f) => [f.id, valuations[f.id].price])));
   }
@@ -291,6 +314,10 @@ interface Intent {
   reason?: string;
 }
 
+/** Seed of one investor's estimation errors. It carries no information about the world. */
+export const judgementSeed = (seed: string, investorId: InvestorId): string =>
+  String(hashString(`${seed}\u001fjudgement\u001f${PERSONALITIES[investorId]?.like ?? investorId}`));
+
 export function resolveTurn(
   state: GameState,
   playerOrders: Order[],
@@ -308,7 +335,7 @@ export function resolveTurn(
   const memories: Partial<Record<InvestorId, AiMemory>> = {};
   for (const investorId of scenario.investors) {
     if (investorId === 'player') continue;
-    const judgement = String(hashString(`${state.seed}\u001fjudgement\u001f${investorId}`));
+    const judgement = judgementSeed(state.seed, investorId);
     const result = decide(view, investorId, state.aiMemory[investorId], judgement);
     memories[investorId] = result.memory;
     for (const d of result.decisions) intents.push({ investorId, order: d.order, reason: d.reason });
@@ -384,7 +411,7 @@ export function resolveTurn(
   const rounds = balance.ventures ? settleVentures(balance, draft, intents) : undefined;
   const founded = balance.ventures ? openVentures(balance, draft, intents) : undefined;
   const offered = balance.ventures ? settleOfferings(balance, draft, intents) : undefined;
-  const offerings = balance.ventures ? announceOfferings(draft, intents) : [];
+  const offerings = balance.ventures ? announceOfferings(balance, draft, intents) : [];
   if (balance.exchange) {
     const judged = new Map<InvestorId, ReturnType<typeof assess>>();
     // Recipients judge offers from the same opening view as every decision.
@@ -392,7 +419,7 @@ export function resolveTurn(
       draft,
       intents,
       (offer) => {
-        if (offer.to === 'marketFund') return fundAnswer(balance, draft, offer);
+        if (offer.to === 'marketFund' || offer.to === 'savingsFund') return fundAnswer(balance, draft, offer);
         const recipient = offer.to as InvestorId;
         let assessment = judged.get(recipient);
         if (!assessment) judged.set(recipient, (assessment = assess(view, PERSONALITIES[recipient as AiInvestorId])));
@@ -460,7 +487,9 @@ export function resolveTurn(
   if (balance.corp) {
     const every = balance.corp.boards.reviewEvery;
     list.forEach((firm, index) => {
-      const delegated = firm.policy.delegated || (balance.ventures !== undefined && firm.controller === 'player');
+      // The board helps an owner with what they have not taken over; with parity any owner alike.
+      const helped = balance.ventures !== undefined && (balance.parity ? firm.controller !== null : firm.controller === 'player');
+      const delegated = firm.policy.delegated || helped;
       if ((turn + index) % every !== 0 || (firm.controller && !delegated)) return;
       const mandate = firm.controller ? (firm.policy.mandate ?? 'profit') : autonomousMandate(balance, view, firm.id);
       // The review sees public figures of the opening of the week and the company as it is now.
@@ -474,7 +503,7 @@ export function resolveTurn(
       firm.corp!.saving = plan.saving;
       // The board of a company without an owner decides everything; under a player it
       // keeps handling whatever the owner has not taken over (WORLD-02).
-      const assisting = balance.ventures !== undefined && firm.controller === 'player';
+      const assisting = helped;
       if (!firm.controller || assisting) {
         const manual = assisting ? (firm.policy.manual ?? {}) : {};
         const stance = balance.competition ? marketStance(balance, view, firm.id) : undefined;
@@ -515,7 +544,15 @@ export function resolveTurn(
   const openingPrices = draft.prices;
   const previous = draft.sectorReports[draft.sectorReports.length - 1];
   const factors: Partial<Record<string, number>> = { ...effects?.demand };
+  const abroadSpending = spendingPlan(balance, draft)?.abroad ?? 0;
+  const householdOpening = draft.accounts.households;
   for (const [key, factor] of Object.entries(incomeFactors(balance, draft))) factors[key] = (factors[key] ?? 1) * factor;
+  const abroad = exportFactor(balance, draft);
+  if (abroad !== undefined) {
+    for (const sector of Object.keys(balance.finalDemand.external)) {
+      factors[`external:${sector}`] = (factors[`external:${sector}`] ?? 1) * abroad;
+    }
+  }
   // CORP-02: every company names its price; the market's size follows the average of them.
   const offers = balance.competition ? weekOffers(balance, list, openingPrices, effects?.wage) : undefined;
   const asking = offers
@@ -568,17 +605,35 @@ export function resolveTurn(
       | 'repair'
       | 'capex'
       | 'dividend'
+      | 'services'
+      | 'consumerImports'
       | 'circulation',
     extra: { ref: string; firmId?: FirmId; sector?: SectorId; qty?: Qty; shares?: number },
   ) => {
     if (amount > 0) transfer(draft, { turn, from, to, amount, reason, ...extra });
   };
+  /**
+   * A running cost of a company. ECO-13B: the domestic share is a service bought
+   * at home (staff and local contractors), the rest is bought abroad.
+   */
+  const payCost = (
+    firm: FirmState,
+    amount: Cents,
+    reason: 'fixedCosts' | 'arrears' | 'storage' | 'maintenance' | 'repair',
+    key: string,
+  ) => {
+    const kind = reason === 'fixedCosts' || reason === 'arrears' ? 'fixed' : reason;
+    const home = Math.floor(amount * (balance.services?.[kind] ?? 0));
+    const extra = { ref: `T${turn}-${key}-${firm.id}`, firmId: firm.id };
+    pay(firm.id, 'households', home, 'services', extra);
+    pay(firm.id, 'external', amount - home, reason, extra);
+  };
 
   for (const firm of list) {
     const plan = solution.firms[firm.id];
-    pay(firm.id, 'external', plan.arrearsPaid, 'arrears', { ref: `T${turn}-arrears-${firm.id}`, firmId: firm.id });
-    pay(firm.id, 'external', plan.fixedPaid, 'fixedCosts', { ref: `T${turn}-fixed-${firm.id}`, firmId: firm.id });
-    pay(firm.id, 'external', plan.storagePaid, 'storage', { ref: `T${turn}-storage-${firm.id}`, firmId: firm.id });
+    payCost(firm, plan.arrearsPaid, 'arrears', 'arrears');
+    payCost(firm, plan.fixedPaid, 'fixedCosts', 'fixed');
+    payCost(firm, plan.storagePaid, 'storage', 'storage');
   }
   const deliveries: Record<FirmId, Delivery[]> = {};
   for (const flow of solution.flows) {
@@ -601,6 +656,11 @@ export function resolveTurn(
   for (const item of solution.equipment) {
     (deliveries[item.buyer] ??= []).push({ order: item.order, from: 'external', qty: item.qty, amount: item.amount });
     pay(item.buyer, 'external', item.amount, 'capex', { ref: item.order, firmId: item.buyer, qty: item.qty });
+  }
+  // ECO-13B: what households buy abroad, from the cash their domestic orders leave of the opening balance.
+  if (abroadSpending > 0) {
+    const domestic = solution.flows.reduce((a, f) => a + (f.buyer === 'households' ? f.amount : 0), 0);
+    pay('households', 'external', Math.min(abroadSpending, Math.max(0, householdOpening - domestic)), 'consumerImports', { ref: `T${turn}-consumer-imports` });
   }
   for (const firm of list) {
     pay(firm.id, 'households', solution.firms[firm.id].wages, 'wages', {
@@ -626,12 +686,13 @@ export function resolveTurn(
       const plant = profile(balance, firm);
       const keep = workingCapital(balance, plant.sector, capacity[firm.id], openingPrices, wageFactor, plant);
       repairs = payRepairs(world, firm.id, Math.max(0, draft.accounts[firm.id] - keep));
-      pay(firm.id, 'external', repairs, 'repair', { ref: `T${turn}-repair-${firm.id}`, firmId: firm.id });
+      payCost(firm, repairs, 'repair', 'repair');
       firm.repairDue! -= repairs;
     }
 
     // Upkeep is paid from the cash on hand after this week's sales and bills.
-    const level = firm.controller && !(balance.ventures && firm.controller === 'player' && !firm.policy.manual?.maintenance)
+    const helped = balance.ventures !== undefined && (balance.parity || firm.controller === 'player');
+    const level = firm.controller && !(helped && !firm.policy.manual?.maintenance)
       ? firm.policy.maintenance
       : autonomousLevel(
           balance,
@@ -647,10 +708,7 @@ export function resolveTurn(
       level,
       upkeepBudget(balance, firm, draft.accounts[firm.id], capacity[firm.id], openingPrices),
     );
-    pay(firm.id, 'external', upkeep.spend, 'maintenance', {
-      ref: `T${turn}-maintenance-${firm.id}`,
-      firmId: firm.id,
-    });
+    payCost(firm, upkeep.spend, 'maintenance', 'maintenance');
     conditionChanges.push({ firmId: firm.id, before: firm.condition, after: upkeep.condition });
     firm.condition = upkeep.condition;
     const ebitda = result.ebitda - upkeep.spend;
@@ -775,6 +833,10 @@ export function resolveTurn(
       investorLevy[id as InvestorId] = amount;
     }
   }
+
+  // ECO-13B: institutions book what the week brought them, then pay what is due.
+  bookInstitutions(draft, turn);
+  distribute(balance, draft, turn);
 
   // 8. Quotes, valuations, control, news, ranking.
   const capacityCauses = worldOf(balance).firms.flatMap((f) =>
@@ -911,11 +973,33 @@ export function resolveTurn(
     );
   }
   if (balance.households) {
-    // Income follows the wages actually paid, with some inertia.
-    const wages = list.reduce((a, f) => a + solution.firms[f.id].wages, 0);
+    // Income follows the wages and services actually paid, with some inertia.
+    let wages = list.reduce((a, f) => a + solution.firms[f.id].wages, 0);
+    let capital = 0;
+    for (const t of draft.ledger) {
+      if (t.turn !== turn || t.to !== 'households') continue;
+      if (t.reason === 'services') wages += t.amount;
+      else if (t.reason === 'distribution') capital += t.amount;
+    }
     draft.households!.income = Math.round(
       draft.households!.income + balance.households.smoothing * (wages - draft.households!.income),
     );
+    const rules = balance.households.capital;
+    if (rules) {
+      const known = draft.households!.capital ?? 0;
+      draft.households!.capital = Math.round(known + rules.smoothing * (capital - known));
+    }
+  }
+  if (balance.foreign) {
+    // What foreigners earned here: sales to the country and income from what they own.
+    const earned = draft.ledger.reduce(
+      (a, t) =>
+        t.turn === turn && t.to === 'external' && t.reason !== 'sharePurchase' && t.reason !== 'shareSale' && t.reason !== 'redemption'
+          ? a + t.amount
+          : a,
+      0,
+    );
+    draft.external!.income = Math.round(draft.external!.income + balance.foreign.smoothing * (earned - draft.external!.income));
   }
   draft.wealthHistory.push(wealthSnapshot(draft, turn));
   if (balance.investment) {
@@ -937,6 +1021,7 @@ export function resolveTurn(
         .map((f) => ({ firmId: f.order.firmId, side: f.order.type as 'buy' | 'sell', shares: f.shares, amount: f.amount })),
       dividends: paidNow.filter((t) => t.to === id).map((t) => ({ firmId: t.firmId!, amount: t.amount })),
       levy: investorLevy[id] ?? 0,
+      costs: balance.savings !== undefined,
     });
   }
 

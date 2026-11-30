@@ -5,6 +5,7 @@ import { backlog, referencePrice } from '../../engine/corp/supply';
 import { toUnits } from '../../engine/resources';
 import type { EconomyWeek } from '../../engine/types';
 import { LineChart } from '../components/Charts';
+import { MoneyMap } from '../components/MoneyMap';
 import { Delta, Panel, Stat } from '../components/common';
 import { useUi } from '../context';
 import { compact, money, percent, units } from '../format';
@@ -31,6 +32,7 @@ export function Economy() {
   const books = backlog(rules, world.firms.map((f) => game.firms[f.id]));
   const report = game.sectorReports.at(-1)!;
   const suppliers = [...world.sectorIds, EQUIPMENT].filter((s) => books[s as Supplier]) as Supplier[];
+  const recent = (value: (w: EconomyWeek) => number) => history.slice(-4).reduce((a, w) => a + value(w), 0);
   const stat = (label: string, value: (w: EconomyWeek) => number, format: (v: number) => string, hint?: string) => (
     <div>
       <Stat label={label} value={format(value(last))} hint={hint} />
@@ -58,10 +60,20 @@ export function Economy() {
         <p className="muted">To realna aktywność końcowa, nie PKB: nie obejmuje zapasów ani rozliczenia importu. Zakupy między firmami nie są doliczane.</p>
       </Panel>
       <div className="columns">
-        <Panel title="Gospodarstwa domowe">
+        <Panel title="Gospodarstwa domowe" testId="households">
           <dl className="sheet">
-            <dt>Dochód (wygładzone płace)</dt><dd>{money(last.income)}</dd>
-            <dt>Dochód realny</dt><dd>{money(Math.round(last.income / last.priceIndex))}</dd>
+            {rules.savings && (
+              <>
+                <dt>Płace w tym tygodniu</dt><dd>{money(last.wages)}</dd>
+                <dt>Płace za usługi (obsługa i konserwacja spółek)</dt><dd>{money(last.flows.serviceWages ?? 0)}</dd>
+                <dt>Dochody kapitałowe (wypłaty funduszu, 4 tyg.)</dt><dd>{money(recent((w) => w.flows.capitalIncome ?? 0))}</dd>
+                <dt>Zwrot kapitału z funduszu (4 tyg.)</dt><dd>{money(recent((w) => w.flows.capitalReturned ?? 0))}</dd>
+                <dt>Zakupy za granicą w tym tygodniu</dt><dd>{money(last.flows.consumerImports ?? 0)}</dd>
+              </>
+            )}
+            <dt>{rules.savings ? 'Dochód z pracy (wygładzony)' : 'Dochód (wygładzone płace)'}</dt><dd>{money(last.income)}</dd>
+            {rules.savings && <><dt>Dochód kapitałowy (wygładzony)</dt><dd>{money(last.capital ?? 0)}</dd></>}
+            <dt>{rules.savings ? 'Dochód realny (praca i kapitał)' : 'Dochód realny'}</dt><dd>{money(Math.round((last.income + (last.capital ?? 0)) / last.priceIndex))}</dd>
             <dt>Wydatki</dt><dd>{money(last.spending)}</dd>
             <dt>Dobra podstawowe (realnie)</dt><dd>{money(last.realEssentials)} <Delta value={change((w) => w.realEssentials)} /></dd>
             <dt>Dobra uznaniowe (realnie)</dt><dd>{money(last.realConsumption - last.realEssentials)} <Delta value={change((w) => w.realConsumption - w.realEssentials)} /></dd>
@@ -69,23 +81,30 @@ export function Economy() {
           </dl>
           <LineChart title="Dochód nominalny i realny" labels={labels} format={compact}
             series={[
-              series('n', 'Nominalny', COLORS.nominal, (w) => w.income),
-              series('r', 'Realny', COLORS.real, (w) => w.income / w.priceIndex),
+              series('n', 'Nominalny', COLORS.nominal, (w) => w.income + (w.capital ?? 0)),
+              series('r', 'Realny', COLORS.real, (w) => (w.income + (w.capital ?? 0)) / w.priceIndex),
             ]} />
         </Panel>
-        <Panel title="Obieg pieniądza w tygodniu">
+        <Panel title="Obieg pieniądza w tygodniu" testId="circulation">
           <dl className="sheet">
             <dt>Inwestycje: zapłacone w kraju</dt><dd>{money(last.flows.capexDomestic)}</dd>
             <dt>Inwestycje: zapłacone za granicę</dt><dd>{money(last.flows.capexForeign)}</dd>
             <dt>Eksport (wpływy)</dt><dd>{money(last.flows.exports)}</dd>
             <dt>Import surowców</dt><dd>{money(last.flows.imports)}</dd>
             <dt>Dywidendy</dt><dd>{money(last.flows.dividends)}</dd>
-            <dt>Nadwyżki funduszu i gospodarstw wracające za granicę</dt><dd>{money(last.flows.levyFund + last.flows.levyHouseholds)}</dd>
-            <dt>Danina inwestorów i spółek</dt><dd>{money(last.flows.levyInvestors + last.flows.levyFirms)}</dd>
+            {rules.circulation.enabled && rules.circulation.marketFund.rate + rules.circulation.households.rate > 0 && (
+              <><dt>Nadwyżki funduszu i gospodarstw wracające za granicę</dt><dd>{money(last.flows.levyFund + last.flows.levyHouseholds)}</dd></>
+            )}
+            {rules.circulation.enabled && (
+              rules.circulation.firms.rate > 0
+                ? <><dt>Danina inwestorów i spółek</dt><dd>{money(last.flows.levyInvestors + last.flows.levyFirms)}</dd></>
+                : <><dt>Danina od gotówki inwestorów</dt><dd>{money(last.flows.levyInvestors)}</dd></>
+            )}
           </dl>
           <LineChart title="Wykorzystanie mocy" labels={labels} format={(v) => percent(v)} series={[series('u', 'Wykorzystanie', COLORS.consumption, (w) => w.utilisation)]} />
         </Panel>
       </div>
+      {rules.savings && <MoneyMap />}
       <Panel title="Portfele zamówień inwestycyjnych" testId="backlog">
         <p>Projekty w toku: <b className="num">{last.projects}</b> · otwarte zamówienia: <b className="num">{money(last.backlog)}</b></p>
         {suppliers.length === 0 ? <p className="muted">Nikt teraz niczego nie zamawia.</p> : (

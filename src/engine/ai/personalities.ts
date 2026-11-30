@@ -4,6 +4,8 @@ import type { DividendPolicy, InvestorId, MandateType, SectorId } from '../types
 export type AiInvestorId = InvestorId;
 
 export interface Personality {
+  /** Laboratory only: shares the estimation errors and watch list of this investor (mirror tests). */
+  like?: InvestorId;
   name: string;
   title: string;
   description: string;

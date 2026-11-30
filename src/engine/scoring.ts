@@ -5,6 +5,7 @@
 import { ventureEscrow } from './ventures';
 import { worldOf } from './config/world';
 import { fundQuotes } from './capital/fund';
+import { savingsQuotes } from './institutions';
 import { balanceOf } from './config/versions';
 
 import { holding, sellProceeds } from './exchange';
@@ -26,6 +27,7 @@ export function investorWealth(state: ScoringState, investorId: InvestorId): Wea
     let paper = cash;
     let realizable = cash;
     let fundCash = Math.max(0, state.accounts.marketFund - balance.exchange.fund.reserve);
+    let savingsCash = balance.savings ? Math.max(0, state.accounts.savingsFund - balance.savings.reserve) : 0;
     for (const firm of worldOf(balance).firms) {
       const shares = holding(state, firm.id, investorId);
       if (shares === 0) continue;
@@ -36,6 +38,12 @@ export function investorWealth(state: ScoringState, investorId: InvestorId): Wea
         const sold = Math.min(left, bid.shares, Math.floor(fundCash / bid.price));
         realizable += sold * bid.price;
         fundCash -= sold * bid.price;
+        left -= sold;
+      }
+      for (const bid of savingsQuotes(balance, state, firm.id).bids) {
+        const sold = Math.min(left, bid.shares, Math.floor(savingsCash / bid.price));
+        realizable += sold * bid.price;
+        savingsCash -= sold * bid.price;
         left -= sold;
       }
     }

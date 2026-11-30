@@ -4,6 +4,9 @@
 > prywatne (bez kursu), wezwania do akcjonariuszy zastąpiły u rywali oferty pakietowe po kontrolę, a premia funduszu
 > zależy od pakietu, kontroli, jego gotówki i rentowności spółki. `PRIMARY_MARKET_DESIGN.md`.
 
+> **ECO-13B (`eco13b`)**: Fundusz rynku jest tylko animatorem (30 udziałów każdej spółki); obok niego handluje
+> fundusz oszczędnościowy, a właściciele zagraniczni sprzedają w wezwaniach. `MONETARY_CIRCULATION_DESIGN.md`.
+
 Konfiguracja `mkt01` (`config/mkt01.ts`), kod `engine/capital/`. Kariery na `dom01` i starszych działają po
 staremu. Wyniki: `MKT_01_REPORT.md`.
 

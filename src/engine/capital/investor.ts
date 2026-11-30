@@ -270,7 +270,7 @@ export function planMarket(
   const unwatched = (investor: string, firm: string, known: boolean): number => {
     const watch = balance.ai.watch;
     if (!watch || known) return 0;
-    return hashString(`${investor}\u001f${firm}`) % 100 < watch.share * 100 ? 0 : watch.penalty;
+    return hashString(`${p.like ?? investor}\u001f${firm}`) % 100 < watch.share * 100 ? 0 : watch.penalty;
   };
   const ranked = worldOf(balance).firms.map((f) => {
     const value = valueOfFirm(view, f.id);

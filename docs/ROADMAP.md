@@ -7,6 +7,8 @@ Gra jest **karierą bez limitu czasu** (decyzja właściciela, 2026-11-29). Każ
 
 - **M0** silnik, **M1** pierwszy grywalny scenariusz (0.1.0).
 - **BAL-01** (0.1.1): wersjonowany balans, konserwacja, laboratorium, kariera bez limitu ze stabilną gospodarką.
+- **ECO-13B** (0.1.9): animator i fundusz oszczędnościowy, dochody kapitałowe, jawny obieg z zagranicą, równe prawa
+  rywali; danina inwestorów została. `MONETARY_CIRCULATION_DESIGN.md`, `ECO_13B_REPORT.md`, `AI_PARITY_AUDIT.md`.
 - **WORLD-02** (0.1.8): zakładanie spółek, zmienna liczba udziałów, emisje, debiuty, wezwania, domyślny zarząd.
   `COMPANY_FOUNDATION_DESIGN.md`, `PRIMARY_MARKET_DESIGN.md`, `WORLD_02_REPORT.md`.
 - **CORP-02** (0.1.7): własne ceny, wybór dostawców, udziały w rynku, ekran Konkurencja.
@@ -26,11 +28,10 @@ Gra jest **karierą bez limitu czasu** (decyzja właściciela, 2026-11-29). Każ
 
 | # | Zadanie | Cel | Co rozwiązuje |
 |---|---|---|---|
-| 1 | **ECO-13B** obieg pieniądza | zastąpienie daniny i odpływu nadwyżek naturalnym obiegiem | sztuczne transfery |
-| 2 | **M2** finanse | kredyty, kontrakty dostaw, wierzytelności, upadłość i aukcje | THE CONTRACT; realne bankructwo (zastąpi ochronę gotówki obrotowej). Warunek: rentowność niższa niż koszt kredytu |
+| 1 | **FIN-01 / M2** finanse | kredyty, kontrakty dostaw, wierzytelności, upadłość i aukcje | THE CONTRACT; realne bankructwo (zastąpi ochronę gotówki obrotowej). Warunek: rentowność niższa niż koszt kredytu |
 
-Danina od gotówki to dług projektowy (właściciel jej nie akceptuje jako docelowej): zastąpić naturalnym obiegiem
-kapitału (ECO-13) przed ostatecznym balansem finansowania.
+Danina od gotówki inwestorów to nadal dług projektowy (właściciel jej nie akceptuje jako docelowej): ECO-13B
+pokazało, że potrzebne jest ujście oszczędności, np. depozyty pożyczane dalej (D-37).
 
 ## Dalej (M3)
 

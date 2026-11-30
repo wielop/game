@@ -37,10 +37,31 @@ export function economyWeek(balance: Balance, state: GameState, turn: number): E
     flows: { capexDomestic: 0, capexForeign: 0, imports: 0, exports: 0, dividends: 0, levyHouseholds: 0, levyFund: 0, levyInvestors: 0, levyFirms: 0 },
     cash: { households: state.accounts.households, firms: 0, investors: 0, fund: state.accounts.marketFund, external: state.accounts.external },
   };
+  if (balance.savings) {
+    Object.assign(week.flows, {
+      serviceWages: 0, capitalIncome: 0, capitalReturned: 0, consumerImports: 0, foreignServices: 0, foreignDividends: 0, foreignSales: 0, foreignPurchases: 0,
+    });
+    week.cash.savingsFund = state.accounts.savingsFund;
+    week.capital = state.households?.capital ?? 0;
+  }
+  const abroad = new Set(['fixedCosts', 'arrears', 'storage', 'maintenance', 'repair']);
   const real = (t: Transaction) => valueOf(t.qty!, balance.sectors[t.sector!].basePrice);
   for (let i = state.ledger.length - 1; i >= 0 && state.ledger[i].turn >= turn; i--) {
     const t = state.ledger[i];
     if (t.turn !== turn) continue;
+    if (balance.savings) {
+      if (t.reason === 'consumerImports') {
+        week.flows.consumerImports! += t.amount;
+        week.spending += t.amount;
+        week.realConsumption += Math.round(t.amount / balance.households!.imports!.markup);
+      } else if (t.reason === 'services') week.flows.serviceWages! += t.amount;
+      else if (t.to === 'households' && t.reason === 'distribution') week.flows.capitalIncome! += t.amount;
+      else if (t.to === 'households' && t.reason === 'redemption') week.flows.capitalReturned! += t.amount;
+      else if (t.to === 'external' && abroad.has(t.reason)) week.flows.foreignServices! += t.amount;
+      else if (t.to === 'external' && (t.reason === 'dividend' || t.reason === 'distribution' || t.reason === 'redemption')) week.flows.foreignDividends! += t.amount;
+      else if (t.to === 'external' && (t.reason === 'sharePurchase' || t.reason === 'shareSale')) week.flows.foreignSales! += t.amount;
+      else if (t.from === 'external' && (t.reason === 'sharePurchase' || t.reason === 'issue')) week.flows.foreignPurchases! += t.amount;
+    }
     if (t.reason === 'wages') week.wages += t.amount;
     else if (t.reason === 'dividend') week.flows.dividends += t.amount;
     else if (t.reason === 'goods') {

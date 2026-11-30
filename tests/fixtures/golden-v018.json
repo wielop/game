@@ -1,0 +1,30 @@
+{
+ "v018-a": {
+  "ledger": "f013cda162d82c11",
+  "wealth": "b06a855d611cca9a",
+  "prices": "79ba14977b255f31",
+  "quotes": "f510ca06cfa7ea6e",
+  "decisions": "6a375a0900f5542d",
+  "world": "8cbf889bf8f77d89",
+  "accounts": "fca37f07410e0b73",
+  "firms": "7ad3eadd895360b3",
+  "economy": "662609b3db15be9f",
+  "shares": "24860ad6c0c83feb",
+  "ventures": "c0ab2e9763e2cf0e",
+  "offers": "1dc07897c140706b"
+ },
+ "v018-b": {
+  "ledger": "ee38c0520cd0d62f",
+  "wealth": "5b80507cbd0975f3",
+  "prices": "c54a8250e7ff964b",
+  "quotes": "8878f40cdd8bd3af",
+  "decisions": "f21c795f862ea7d1",
+  "world": "a39ff3edaf754872",
+  "accounts": "f093b69599d8040c",
+  "firms": "3b427f26efe69083",
+  "economy": "4bdb466017de378c",
+  "shares": "214e70c8215f5003",
+  "ventures": "f43fc3ccbf0765d3",
+  "offers": "915f42e5516cdc0e"
+ }
+}

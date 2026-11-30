@@ -6,6 +6,7 @@ import { TenderForm, TenderList } from './Tenders';
 import { useState } from 'react';
 import { fundBlockPrice, fundQuotes, type Quote } from '../../engine/capital/fund';
 import { holding } from '../../engine/exchange';
+import { publicQuotes, savingsQuotes } from '../../engine/institutions';
 import { checkOrders } from '../../engine/orders';
 import { type InvestorId, type Order, type StandingOffer, type TradeOrder } from '../../engine/types';
 import { useUi } from '../context';
@@ -36,7 +37,7 @@ function OrderTicket({ firmId }: { firmId: string }) {
   const owned = holding(game, firmId, 'player');
   const queued = pending.find((o) => o.firmId === firmId && (o.type === 'buy' || o.type === 'sell'));
   const trade = queued && (queued.type === 'buy' || queued.type === 'sell') ? queued : undefined;
-  const fund = fundQuotes(rules, game, firmId);
+  const fund = publicQuotes(rules, game, firmId);
   const [side, setSide] = useState<'buy' | 'sell'>(trade?.type ?? 'buy');
   const [text, setText] = useState(String(trade?.shares ?? 5));
   /** Empty = the price follows the quantity. */
@@ -120,8 +121,8 @@ function OrderTicket({ firmId }: { firmId: string }) {
       </dl>
       {shares > estimate.covered && (
         <p className="gold" data-testid="short-supply">
-          Fundusz {side === 'buy' ? 'sprzeda' : 'kupi'} w tym tygodniu w tym limicie {estimate.covered} z {shares} ud.
-          Reszta zależy od innych inwestorów{blockOpen ? ' — albo weź cały pakiet od funduszu poniżej.' : '.'}
+          {rules.savings ? 'Animator i fundusz oszczędnościowy: w tym limicie' : 'Fundusz'} {rules.savings ? '' : side === 'buy' ? 'sprzeda' : 'kupi'} {rules.savings ? '' : 'w tym tygodniu w tym limicie '}{estimate.covered} z {shares} ud.
+          Reszta zależy od innych inwestorów{blockOpen ? ' — albo weź cały pakiet poniżej.' : '.'}
         </p>
       )}
       <p className="muted">
@@ -135,10 +136,10 @@ function OrderTicket({ firmId }: { firmId: string }) {
       {blockOpen && (
         <>
           <button type="button" disabled={!blockCheck!.ok} onClick={() => setAdded(queue(block).length === 0 ? `pewny pakiet ${shares} ud. od funduszu` : '')} data-testid="buy-block">
-            Pewny zakup od funduszu: {shares} ud. po {money(blockPrice)} = {money(shares * blockPrice)}
+            Pewny zakup od {rules.savings ? 'animatora' : 'funduszu'}: {shares} ud. po {money(blockPrice)} = {money(shares * blockPrice)}
           </button>
           <p className="muted">
-            Pakiet po cenie, której fundusz na pewno nie odrzuci ({signedPercent(blockPrice / Math.max(1, value) - 1, 0)} wobec
+            Pakiet po cenie, której {rules.savings ? 'animator' : 'fundusz'} na pewno nie odrzuci ({signedPercent(blockPrice / Math.max(1, value) - 1, 0)} wobec
             wyceny). Nie dodawaj jednocześnie zlecenia na te same udziały.
             {!blockCheck!.ok ? ` ${blockCheck!.errors.join(' ')}` : ''}
           </p>
@@ -152,13 +153,14 @@ function OrderTicket({ firmId }: { firmId: string }) {
 function BlockOffer({ firmId }: { firmId: string }) {
   const { game, rules, pending, queue, world } = useUi();
   const value = game.valuationHistory.at(-1)![firmId].price;
-  const rivals: (InvestorId | 'marketFund')[] = [
+  const rivals: (InvestorId | 'marketFund' | 'savingsFund')[] = [
     ...world.investorIds.filter((id) => id !== 'player'),
     ...(rules.corp ? (['marketFund'] as const) : []),
+    ...(rules.savings ? (['savingsFund'] as const) : []),
   ];
   const biggest = [...rivals].sort((a, b) => holding(game, firmId, b) - holding(game, firmId, a))[0];
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
-  const [counterparty, setCounterparty] = useState<InvestorId | 'marketFund'>(biggest);
+  const [counterparty, setCounterparty] = useState<InvestorId | 'marketFund' | 'savingsFund'>(biggest);
   const [shares, setShares] = useState('10');
   const [price, setPrice] = useState(dollars(value * 1.1));
   const [added, setAdded] = useState(false);
@@ -189,7 +191,7 @@ function BlockOffer({ firmId }: { firmId: string }) {
         <button type="button" className={side === 'sell' ? 'on' : ''} disabled={mine === 0} onClick={() => change(() => { setSide('sell'); setPrice(dollars(value)); })}>Chcę sprzedać</button>
       </div>
       <label>Kontrahent
-        <select value={counterparty} onChange={(e) => change(() => setCounterparty(e.target.value as InvestorId | 'marketFund'))} data-testid="counterparty">
+        <select value={counterparty} onChange={(e) => change(() => setCounterparty(e.target.value as InvestorId | 'marketFund' | 'savingsFund'))} data-testid="counterparty">
           {rivals.map((id) => <option key={id} value={id}>{investorName(id)} — ma {holding(game, firmId, id)} ud.</option>)}
         </select>
       </label>
@@ -252,19 +254,30 @@ export function OfferInbox({ firmId }: { firmId?: string }) {
 function PublicInterest({ firmId }: { firmId: string }) {
   const { game, rules } = useUi();
   const fund = fundQuotes(rules, game, firmId);
+  const savings = savingsQuotes(rules, game, firmId);
   const rest = game.market!.unfilled[firmId];
   const trades = game.market!.trades.filter((t) => t.firmId === firmId).slice(-8).reverse();
-  const who = (id: string) => (id === 'marketFund' ? 'Fundusz' : investorName(id));
+  const who = (id: string) => (id === 'marketFund' && !rules.savings ? 'Fundusz' : investorName(id));
   const owners = Object.entries(game.shares[firmId]).sort(([, a], [, b]) => b - a);
   return (
     <div className="desk-info">
-      <h3>Oferty funduszu na ten tydzień</h3>
+      <h3>{rules.savings ? 'Oferty animatora na ten tydzień' : 'Oferty funduszu na ten tydzień'}</h3>
       <ul className="plain" data-testid="fund-quotes">
         {fund.asks.map((q, i) => <li key={`a${i}`}>Sprzeda {q.shares} ud. po {money(q.price)}</li>)}
         {fund.asks.length === 0 && <li className="muted">Nic nie sprzedaje.</li>}
         {fund.bids.map((q, i) => <li key={`b${i}`}>Kupi {q.shares} ud. po {money(q.price)}</li>)}
         {fund.bids.length === 0 && <li className="muted">Nic nie kupuje.</li>}
       </ul>
+      {rules.savings && (
+        <>
+          <h3>Oferty funduszu oszczędnościowego</h3>
+          <ul className="plain" data-testid="savings-quotes">
+            {savings.asks.map((q, i) => <li key={`a${i}`}>Sprzeda {q.shares} ud. po {money(q.price)}</li>)}
+            {savings.bids.map((q, i) => <li key={`b${i}`}>Kupi {q.shares} ud. po {money(q.price)}</li>)}
+            {savings.asks.length + savings.bids.length === 0 && <li className="muted">Nie składa ofert.</li>}
+          </ul>
+        </>
+      )}
       <h3>Niezrealizowane w zeszłym tygodniu (wygasłe)</h3>
       {rest.asks.length + rest.bids.length === 0 ? <p className="muted">Brak.</p> : (
         <ul className="plain">

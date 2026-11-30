@@ -1,5 +1,6 @@
 /** WORLD-02: bids to shareholders — make one, answer one, follow what came of them. */
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
+import { holdersOf, institutionalBid } from '../../engine/institutions';
 import { fundAsk } from '../../engine/capital/tender';
 import { holding } from '../../engine/exchange';
 import { checkOrders } from '../../engine/orders';
@@ -10,7 +11,7 @@ import { investorName, money, signedPercent } from '../format';
 import { withOrder } from '../useGame';
 import { FirmLink } from './common';
 
-const holder = (id: string) => (id === 'marketFund' ? 'Fundusz rynku' : investorName(id));
+const holder = (id: string) => investorName(id);
 
 export function TenderForm({ firmId }: { firmId: FirmId }) {
   const { game, rules, pending, queue } = useUi();
@@ -32,10 +33,16 @@ export function TenderForm({ firmId }: { firmId: FirmId }) {
   const check = checkOrders(game, 'player', withOrder(pending, order));
   const change = (next: () => void) => { next(); setAdded(false); };
   const others = Object.entries(game.shares[firmId]).filter(([id, n]) => id !== 'player' && n > 0).sort((a, b) => b[1] - a[1]);
-  const fundHeld = holding(game, firmId, 'marketFund');
-  // What the fund would give up at this price: public rules, the other holders decide for themselves.
-  let fundGives = Math.min(fundHeld, order.shares);
-  while (fundGives > 0 && fundAsk(rules, game, firmId, fundGives, 'player') > order.price) fundGives--;
+  // What institutions would give up at this price: public rules, the other holders decide for themselves.
+  const institutions = holdersOf(rules)
+    .map((id) => {
+      const held = holding(game, firmId, id);
+      let gives = Math.min(held, order.shares);
+      while (gives > 0 && fundAsk(rules, game, firmId, gives, 'player', id) > order.price) gives--;
+      return { id, held, gives };
+    })
+    .filter((x) => x.held > 0 || x.id === 'marketFund');
+  const enough = institutionalBid(rules, game, firmId, need, 'player');
 
   return (
     <div className="trade" data-testid={`tender-${firmId}`}>
@@ -59,9 +66,21 @@ export function TenderForm({ firmId }: { firmId: FirmId }) {
       <dl className="trade-preview">
         <dt>Zablokowana kwota</dt><dd>{money(order.shares * order.price || 0)}</dd>
         <dt>Premia ponad wycenę</dt><dd>{value > 0 ? signedPercent(order.price / value - 1) : '—'}</dd>
-        <dt>Fundusz odda przy tej cenie</dt><dd data-testid="tender-fund">{fundGives} z {fundHeld} ud.</dd>
+        {institutions.map((x) => (
+          <Fragment key={x.id}>
+            <dt>{holder(x.id)} odda przy tej cenie</dt>
+            <dd data-testid={x.id === 'marketFund' ? 'tender-fund' : `tender-${x.id}`}>{x.gives} z {x.held} ud.</dd>
+          </Fragment>
+        ))}
       </dl>
-      <p className="muted">Inni posiadacze: {others.filter(([id]) => id !== 'marketFund').map(([id, n]) => `${holder(id)} ${n}`).join(', ') || 'brak'} — każdy decyduje sam.</p>
+      {rules.savings && owned < control && (
+        <p className="muted" data-testid="tender-hint">
+          {enough
+            ? `Same instytucje oddadzą brakujące ${need} ud. od ceny ${money(enough.price)} (${signedPercent(enough.price / Math.max(1, value) - 1, 0)} wobec wyceny).`
+            : `Instytucje nie mają razem brakujących ${need} ud. — potrzebni są także inni inwestorzy.`}
+        </p>
+      )}
+      <p className="muted">Inni posiadacze: {others.filter(([id]) => !(holdersOf(rules) as string[]).includes(id)).map(([id, n]) => `${holder(id)} ${n}`).join(', ') || 'brak'} — każdy decyduje sam.</p>
       {!check.ok && <ul className="errors" role="alert">{check.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
       <button type="button" className="primary" disabled={!check.ok} onClick={() => setAdded(queue(order).length === 0)} data-testid="queue-tender">
         Ogłoś wezwanie

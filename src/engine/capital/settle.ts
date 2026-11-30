@@ -27,6 +27,8 @@ import {
 } from '../types';
 import { runAuction, type AuctionOrder } from './auction';
 import { fundQuotes } from './fund';
+import { institutionName, isInstitution, savingsQuotes } from '../institutions';
+import { inTurnOrder } from './order';
 
 export interface Intent {
   investorId: InvestorId;
@@ -97,7 +99,8 @@ export function settleMarket(
   const values = state.valuationHistory[state.valuationHistory.length - 1];
   // Fund quotes are fixed on the opening position, before anything moves.
   const quotes = Object.fromEntries(worldOf(balance).firms.map((f) => [f.id, fundQuotes(balance, state, f.id)]));
-  const who = (id: AccountId) => (id === 'marketFund' ? 'Fundusz rynku' : names[id as InvestorId]);
+  const saved = Object.fromEntries(worldOf(balance).firms.map((f) => [f.id, savingsQuotes(balance, state, f.id)]));
+  const who = (id: AccountId) => (isInstitution(id) ? institutionName(balance, id) : names[id as InvestorId]);
   /** CORP-01: an accepted offer is certain; the acceptor's own auction orders give way. */
   const firmOffers = balance.corp !== undefined;
   const outcomes = new Map<Intent, Outcome>();
@@ -223,7 +226,8 @@ export function settleMarket(
   // 1. Answers to standing offers.
   const answered = new Set<string>();
   const byId = (i: Intent) => (i.order.type === 'reply' ? i.order.offerId : '');
-  for (const intent of intents.filter((i) => i.order.type === 'reply').sort((a, b) => byId(a).localeCompare(byId(b)))) {
+  const replies = intents.filter((i) => i.order.type === 'reply').map((intent) => ({ id: byId(intent), intent }));
+  for (const { intent } of inTurnOrder(balance, state.seed, 'reply-order', turn, replies)) {
     const order = intent.order as Extract<Order, { type: 'reply' }>;
     const offer = market.offers.find((o) => o.id === order.offerId)!;
     answered.add(offer.id);
@@ -337,7 +341,18 @@ export function settleMarket(
       });
     }
   }
+  // ECO-13B: the savings fund bids from what blocks of this week left in its purse.
+  let savingsCash = balance.savings ? Math.max(0, state.accounts.savingsFund - (blockCash.savingsFund ?? 0)) : 0;
   for (const { id: firmId } of worldOf(balance).firms) {
+    const free = holding(state, firmId, 'savingsFund') - (blockShares[`savingsFund:${firmId}`] ?? 0);
+    const own = {
+      asks: saved[firmId].asks.map((q) => ({ ...q, shares: Math.min(q.shares, free) })).filter((q) => q.shares > 0),
+      bids: saved[firmId].bids.flatMap((q) => {
+        const shares = Math.min(q.shares, Math.floor(savingsCash / q.price));
+        savingsCash -= shares * q.price;
+        return shares > 0 ? [{ ...q, shares }] : [];
+      }),
+    };
     const submitted = intents.filter((i) => isTrade(i.order) && i.order.firmId === firmId && sharesOf(i) > 0);
     for (const intent of intents) {
       if (isTrade(intent.order) && intent.order.firmId === firmId && sharesOf(intent) === 0) {
@@ -353,10 +368,12 @@ export function settleMarket(
     const bids = [
       ...submitted.filter((i) => i.order.type === 'buy').map(line),
       ...fund.bids.map((q, k) => ({ ref: `marketFund:buy:${k}`, owner: 'marketFund', shares: q.shares, limit: q.price })),
+      ...own.bids.map((q, k) => ({ ref: `savingsFund:buy:${k}`, owner: 'savingsFund', shares: q.shares, limit: q.price })),
     ];
     const asks = [
       ...submitted.filter((i) => i.order.type === 'sell').map(line),
       ...fund.asks.map((q, k) => ({ ref: `marketFund:sell:${k}`, owner: 'marketFund', shares: q.shares, limit: q.price })),
+      ...own.asks.map((q, k) => ({ ref: `savingsFund:sell:${k}`, owner: 'savingsFund', shares: q.shares, limit: q.price })),
     ];
     const reference = referencePrice(market, firmId, turn, rules.staleAfter, values[firmId].price);
     const result = runAuction(bids, asks, reference, rngFor(state.seed, 'auction', turn, firmId));
@@ -393,7 +410,7 @@ export function settleMarket(
     }
     const rest = (orders: AuctionOrder[]) =>
       orders
-        .filter((o) => o.owner !== 'marketFund' && o.shares > (result.filled[o.ref] ?? 0))
+        .filter((o) => !isInstitution(o.owner) && o.shares > (result.filled[o.ref] ?? 0))
         .map((o) => ({ owner: o.owner, shares: o.shares - (result.filled[o.ref] ?? 0), limit: o.limit }));
     market.unfilled[firmId] = { bids: rest(bids), asks: rest(asks) };
   }

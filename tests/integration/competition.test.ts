@@ -79,7 +79,7 @@ describe('choosing a supplier', () => {
 
 describe('competing companies', () => {
   it('are the default and leave published balances alone', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe('world02');
+    expect(DEFAULT_BALANCE_VERSION).toBe('eco13b');
     expect(getBalance('eco13').competition).toBeUndefined();
     const s = owned();
     expect(checkOrders(s, 'player', [policy('manual')]).ok).toBe(false);

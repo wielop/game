@@ -2,9 +2,9 @@
 
 Nadrzędny dokument: `CODEX_SPEC.md`. **Gra jest karierą bez limitu czasu** (decyzja właściciela) — nie dodawaj
 trybów o ustalonej długości. `createGame({ turns: liczba })` istnieje tylko dla referencji, zgodności i laboratorium.
-Stan: M0, M1, BAL-01, DOM-01, MKT-01, CORP-01, WORLD-01, ECO-13A, CORP-02 i WORLD-02 gotowe (0.1.8). Następne
-zadanie: ECO-13B (obieg pieniądza) — **nie zaczynaj bez polecenia właściciela**. Właściciel chce wersję roboczą
-w grze przed testami i bardzo krótkie testy. Otwarte decyzje: `docs/DECISION_LOG.md`.
+Stan: M0, M1, BAL-01, DOM-01, MKT-01, CORP-01, WORLD-01, ECO-13A, CORP-02, WORLD-02 i ECO-13B gotowe (0.1.9).
+**Dalsza rozbudowa zatrzymana — nie zaczynaj FIN-01 ani niczego nowego bez polecenia właściciela.** Właściciel chce
+wersję roboczą w grze (serwer i link) przed testami i bardzo krótkie testy. Otwarte decyzje: `docs/DECISION_LOG.md`.
 
 ## Polecenia
 
@@ -41,6 +41,10 @@ npx tsx scripts/lab/perf.ts 48 52                       # wydajność; także 12
 npx tsx scripts/lab/capex-orders.ts                     # prototyp sprzed ECO-13A
 npx tsx scripts/lab/eco.ts eco13 52 2                   # inwestycje: world01|eco13|half|fast|slow|nolevy|wide
 npx tsx scripts/lab/takeover.ts 78 2 eco13 ABCDEFG      # strategie przejęć
+bash scripts/lab/batch.sh 156 "1 2" world02 eco13b      # przepływy pieniądza (flows.ts), równolegle
+python3 scripts/lab/compare.py 156 world02 eco13b       # zestawienie wariantów (variants.ts: baza+część)
+npx tsx scripts/lab/investors.ts eco13b 156 1 rival:voss  # źródła majątku, strategie gracza
+bash scripts/lab/mirror.sh 156 "1 2" "voss:reyes" eco13b  # test lustrzany; potem scripts/lab/mirror.py
 ```
 
 Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
@@ -48,8 +52,10 @@ Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
 ## Niezmienniki (sprawdza `engine/invariants.ts` co turę)
 
 1. Suma pieniędzy stała; salda ≥ 0, całkowite centy; księga odtwarza każde saldo od sald kontrolnych (`checkpoint`).
-2. Każda spółka ma dokładnie 100 udziałów, każdy z jednym właścicielem. Udziały zmieniają właściciela tylko
-   przez transakcję z zapłatą; nic nie można zarezerwować dwa razy.
+2. Każda spółka ma dokładnie tyle udziałów, ile wyemitowała (zwykle 100), każdy z jednym właścicielem. Udziały
+   zmieniają właściciela tylko przez transakcję z zapłatą; nic nie można zarezerwować dwa razy. Od `eco13b` księgi
+   animatora i funduszu oszczędnościowego muszą zgadzać się z ich udziałami (test, który ręcznie zmienia własność,
+   przypnij do starszego balansu albo popraw też księgi).
 3. Zapasy i zobowiązania ≥ 0; sprzedaż ≤ oferta; produkcja ≤ moce.
 4. Δ kapitału spółki = wynik netto − dywidendy.
 5. Brak NaN i Infinity.
@@ -67,7 +73,7 @@ Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
 - Listę spółek, sektorów i inwestorów bierz ze świata (`worldOf(balance)`), nigdy ze stałych. Testy starych
   zachowań przypinaj do `balanceVersion`.
 - Moce, płace, receptury, koszty i wartość majątku spółki czytaj przez `corp/profile.ts`, nie z `firmConfig`.
-- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`, `dom01`, `mkt01`, `corp01`, `world01`, `eco13`, `corp02`, `world02`) nie zmieniaj** — utwórz nową przez
+- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`, `dom01`, `mkt01`, `corp01`, `world01`, `eco13`, `corp02`, `world02`, `eco13b`) nie zmieniaj** — utwórz nową przez
   `deriveBalance`, zarejestruj w `versions.ts`, porównaj w laboratorium na tych samych seedach i opisz.
   Stare zapisy grają dalej na swojej konfiguracji.
 - Zmiana kształtu stanu: podnieś `SCHEMA_VERSION`, dopisz migrację w `migration.ts` i test na starym zapisie.

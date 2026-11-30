@@ -124,7 +124,7 @@ test('a career: trade, control, analyse, review the balance sheet, start over', 
   await page.getByRole('button', { name: 'Terra Resources', exact: true }).first().click();
   await expect(page.getByTestId('condition')).toContainText('%');
   await expect(page.getByTestId('risk')).toContainText('ryzyko nowej awarii');
-  await expect(page.getByTestId('desk')).toContainText('Oferty funduszu');
+  await expect(page.getByTestId('desk')).toContainText('Oferty animatora');
   await shot(page, '04-company');
   await page.getByTestId('nav-overview').click();
   await expect(page.getByTestId('situation')).toContainText('Koniunktura');
@@ -240,7 +240,7 @@ test('invalid orders are explained and a damaged save is refused', async ({ page
 test('a career past one year: history is trimmed, saving and resuming still work', async ({ page }) => {
   const errors = watchErrors(page);
   await newGame(page, 'LONG');
-  await expect(page.getByTestId('balance')).toContainText('WORLD-02');
+  await expect(page.getByTestId('balance')).toContainText('ECO-13B');
   await trade(page, 'volta', 6);
   await trade(page, 'terra', 51);
   const started = Date.now();
@@ -312,6 +312,16 @@ test('the living economy keeps producing events and warnings, and shows them up 
   await shot(page, '18-living-news');
   expect(errors).toEqual([]);
 });
+
+/** A new career on the rules of 0.1.8, for scenarios written for its single market fund. */
+async function worldGame(page: Page, seed: string) {
+  const state = createGame({ scenarioId: 'expanded-economy', seed, turns: null, balanceVersion: 'world02' });
+  await page.goto('/');
+  await putSave(page, serializeSave({ state, pending: [] }));
+  await page.reload();
+  await page.getByTestId('continue').click();
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 1');
+}
 
 /** A prepared career: positions arranged on the opening books. */
 async function loadPrepared(page: Page, shares: Record<string, Record<string, number>>, controller?: string) {
@@ -461,7 +471,7 @@ test('take a company over, invest, pay in stages, finish and see its results cha
 
 test('the price follows the quantity, and a large block can be bought for certain', async ({ page }) => {
   const errors = watchErrors(page);
-  await newGame(page, 'PRICE');
+  await worldGame(page, 'PRICE');
   await page.getByTestId('nav-market').click();
   await page.getByTestId('trade-open-terra').click();
   const box = page.getByTestId('trade-terra');
@@ -526,7 +536,7 @@ test('a career from 0.1.1 is kept apart when a new one is started', async ({ pag
 
 test('the large world: search, filters, a small takeover and fifteen competitors', async ({ page }) => {
   const errors = watchErrors(page);
-  await newGame(page, 'WIDE');
+  await worldGame(page, 'WIDE');
   await page.getByTestId('nav-market').click();
   const rows = page.locator('table.market tbody tr');
   await expect(rows).toHaveCount(48);
@@ -565,7 +575,7 @@ test('the large world: search, filters, a small takeover and fifteen competitors
 
 test('an investment orders real supplies, producers deliver and the company changes', async ({ page }) => {
   const errors = watchErrors(page);
-  const state = createGame({ scenarioId: 'expanded-economy', seed: 'E2E-SUPPLY', turns: null });
+  const state = createGame({ scenarioId: 'expanded-economy', seed: 'E2E-SUPPLY', turns: null, balanceVersion: 'world02' });
   state.shares.crownref = { marketFund: 100 };
   for (const [id, amount] of [['player', 80_000_000], ['crownref', 60_000_000]] as const) {
     state.accounts.external -= amount - state.accounts[id];
@@ -636,7 +646,7 @@ test('an investment orders real supplies, producers deliver and the company chan
 
 test('take a small company over, modernise it, cut its price and win customers', async ({ page }) => {
   const errors = watchErrors(page);
-  const state = createGame({ scenarioId: 'expanded-economy', seed: 'E2E-PRICE', turns: null });
+  const state = createGame({ scenarioId: 'expanded-economy', seed: 'E2E-PRICE', turns: null, balanceVersion: 'world02' });
   state.shares.evergreen = { marketFund: 100 };
   for (const [id, amount] of [['player', 80_000_000], ['evergreen', 50_000_000]] as const) {
     state.accounts.external -= amount - state.accounts[id];
@@ -764,7 +774,7 @@ test('found a company, build it from real deliveries, sell its goods and take it
 
 test('a take-over bid to several shareholders hands over control', async ({ page }) => {
   const errors = watchErrors(page);
-  const state = createGame({ scenarioId: 'expanded-economy', seed: 'E2E-BID', turns: null });
+  const state = createGame({ scenarioId: 'expanded-economy', seed: 'E2E-BID', turns: null, balanceVersion: 'world02' });
   state.shares.evergreen = { marketFund: 40, voss: 35, kane: 25 };
   state.accounts.external -= 100_000_000 - state.accounts.player;
   state.accounts.player = 100_000_000;
@@ -793,6 +803,50 @@ test('a take-over bid to several shareholders hands over control', async ({ page
   await expect(page.getByTestId('empire')).toContainText('zarząd pełny');
   await expect(page.getByTestId('board-areas')).toContainText('Czym zajmuje się zarząd');
   await shot(page, '65-after-bid');
+  expect(errors).toEqual([]);
+});
+
+test('the circulation of money: buy a company by bid from institutions and follow the money', async ({ page }) => {
+  const errors = watchErrors(page);
+  const state = createGame({ scenarioId: 'expanded-economy', seed: 'E2E-FLOW', turns: null });
+  state.accounts.external -= 100_000_000 - state.accounts.player;
+  state.accounts.player = 100_000_000;
+  state.openingAccounts = { ...state.accounts };
+  state.checkpoint = { ...state.accounts };
+  state.wealthHistory = [wealthSnapshot(state, 0)];
+  await page.goto('/');
+  await putSave(page, serializeSave({ state, pending: [] }));
+  await page.reload();
+  await page.getByTestId('continue').click();
+  await page.getByTestId('nav-market').click();
+  await page.getByTestId('trade-open-evergreen').click();
+  await expect(page.getByTestId('savings-quotes')).toBeVisible();
+  await expect(page.getByTestId('counterparty')).toContainText('Fundusz oszczędnościowy');
+  const form = page.getByTestId('tender-evergreen');
+  await expect(form.getByTestId('tender-savingsFund')).toContainText('50 ud.');
+  await expect(form.getByTestId('tender-hint')).toContainText('od ceny');
+  await form.getByTestId('tender-shares').fill('60');
+  await form.getByTestId('tender-min').fill('51');
+  await form.getByTestId('tender-price').fill(String(Math.round((state.valuationHistory[0].evergreen.price * 1.35) / 100)));
+  await shot(page, '70-bid-institutions');
+  await form.getByTestId('queue-tender').click();
+  for (let week = 0; week < 6; week++) await endWeek(page);
+  await page.getByTestId('nav-empire').click();
+  await expect(page.getByTestId('empire')).toContainText('Evergreen');
+  await page.getByTestId('nav-economy').click();
+  await expect(page.getByTestId('households')).toContainText('Dochody kapitałowe');
+  await expect(page.getByTestId('balances')).toContainText('Zagranica');
+  await expect(page.getByTestId('foreign')).toContainText('Saldo kraju');
+  await expect(page.getByTestId('savings-fund')).toContainText('Wypłacone gospodarstwom');
+  await expect(page.getByTestId('ownership-map')).toContainText('Animator rynku');
+  await shot(page, '71-economy');
+  await page.getByTestId('nav-finance').click();
+  await expect(page.getByTestId('capital-result')).toContainText('Gotówka zarezerwowana');
+  await expect(page.getByText('Księga zbilansowana')).toBeVisible();
+  await shot(page, '72-finance');
+  await reload(page);
+  await page.getByTestId('continue').click();
+  await expect(page.getByTestId('week')).toHaveText('Tydzień 7');
   expect(errors).toEqual([]);
 });
 

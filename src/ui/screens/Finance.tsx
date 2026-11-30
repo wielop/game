@@ -5,6 +5,7 @@ import { positionResults } from '../../engine/summary';
 import type { TransactionReason } from '../../engine/types';
 import { FirmLink, Panel, Stat } from '../components/common';
 import { WealthSources } from '../components/WealthSources';
+import { CapitalResult } from '../components/CapitalResult';
 import { useUi } from '../context';
 import { firmName, investorName, money, percent, signedMoney } from '../format';
 
@@ -12,9 +13,10 @@ const REASONS: Record<TransactionReason, string> = {
   goods: 'Dostawa', wages: 'Płace', fixedCosts: 'Koszty stałe', arrears: 'Zaległości',
   storage: 'Magazynowanie', maintenance: 'Konserwacja', repair: 'Naprawa awarii', capex: 'Inwestycja', circulation: 'Danina od bezczynnej gotówki', escrow: 'Pieniądze zablokowane na ofertę', refund: 'Zwrot zablokowanych pieniędzy', issue: 'Zakup nowych udziałów',
   sharePurchase: 'Zakup udziałów', shareSale: 'Sprzedaż udziałów', dividend: 'Dywidenda',
+  services: 'Usługi krajowe', distribution: 'Wypłata dochodu', redemption: 'Zwrot kapitału', consumerImports: 'Zakupy gospodarstw za granicą',
 };
 
-const ECONOMY: Record<string, string> = { households: 'Gospodarstwa', external: 'Rynek zewnętrzny' };
+const ECONOMY: Record<string, string> = { households: 'Gospodarstwa', external: 'Rynek zewnętrzny', escrow: 'Depozyt oferty' };
 
 function party(id: string): string {
   if (ECONOMY[id]) return ECONOMY[id];
@@ -56,6 +58,7 @@ export function Finance() {
           {percent(rules.circulation.investors.rate)} nadwyżki na rzecz gospodarki. Dotyczy tak samo rywali.
         </p>
       )}
+      {rules.savings && <CapitalResult />}
       <WealthSources />
       <Panel title="Wynik na spółkach">
         {positions.length === 0 ? <p className="muted">Nie masz jeszcze żadnych transakcji.</p> : (

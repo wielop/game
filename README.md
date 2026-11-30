@@ -1,6 +1,7 @@
 # Capital Wars
 
-Turowa gra ekonomiczno-strategiczna. Wersja 0.1.8: **zakładanie spółek, emisje, debiuty giełdowe i wezwania**; **spółki konkurują cenami i dostawcami** o udział w rynku; inwestycje zamawiają dostawy u krajowych producentów. Duży świat — 48 spółek w 12 sektorach, 15 rywali AI i
+Turowa gra ekonomiczno-strategiczna. Wersja 0.1.9: **obieg kapitału** — animator rynku i fundusz oszczędnościowy
+gospodarstw, dochody kapitałowe ludności, jawna wymiana z zagranicą. Od 0.1.8 **zakładanie spółek, emisje, debiuty giełdowe i wezwania**; **spółki konkurują cenami i dostawcami** o udział w rynku; inwestycje zamawiają dostawy u krajowych producentów. Duży świat — 48 spółek w 12 sektorach, 15 rywali AI i
 250 000 $ na start, popyt zależny od płac, inwestycje, import, rynek kapitałowy i żywa gospodarka w karierze bez
 limitu czasu. Starsze kariery grają dalej w świecie 12 spółek.
 
@@ -22,6 +23,7 @@ Gra zapisuje się automatycznie w przeglądarce. Menu → „Kontynuuj” wznawi
 - `docs/DOM_01_REPORT.md` — pomiary, problemy i otwarte decyzje po DOM-01
 - `docs/MARKET_DESIGN.md`, `docs/MKT_01_REPORT.md` — rynek kapitałowy i wyniki
 - `docs/CORPORATE_MANAGEMENT.md`, `docs/CORP_01_REPORT.md` — inwestycje, magazyny, import i wyniki
+- `docs/MONETARY_CIRCULATION_DESIGN.md`, `docs/ECO_13B_REPORT.md`, `docs/AI_PARITY_AUDIT.md` — obieg pieniądza i audyt rywali
 - `docs/COMPANY_FOUNDATION_DESIGN.md`, `docs/PRIMARY_MARKET_DESIGN.md`, `docs/WORLD_02_REPORT.md` — rosnący świat
 - `docs/PRODUCT_MARKET_DESIGN.md`, `docs/CORP_02_REPORT.md` — konkurencja spółek
 - `docs/INVESTMENT_DEMAND_DESIGN.md`, `docs/ORDER_BACKLOG_SYSTEM.md`, `docs/ECO_13A_REPORT.md` — popyt inwestycyjny

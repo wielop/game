@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { fundAsk } from '../../src/engine/capital/tender';
 import { CAREER_SCENARIO } from '../../src/engine/config/scenarios';
-import { balanceOf, DEFAULT_BALANCE_VERSION, getBalance } from '../../src/engine/config/versions';
+import { balanceOf, getBalance } from '../../src/engine/config/versions';
 import { worldOf } from '../../src/engine/config/world';
 import { checkInvariants } from '../../src/engine/invariants';
 import { totalMoney, transfer } from '../../src/engine/ledger';
@@ -20,7 +20,7 @@ const FIRM = 'evergreen';
 
 /** A career whose player has plenty of cash. */
 function rich(seed = 'w2', cash = 300_000_000): GameState {
-  const s = createGame({ scenarioId: CAREER_SCENARIO, seed, turns: null });
+  const s = createGame({ scenarioId: CAREER_SCENARIO, seed, turns: null, balanceVersion: 'world02' });
   s.accounts.external -= cash - s.accounts.player;
   s.accounts.player = cash;
   s.openingAccounts = { ...s.accounts };
@@ -43,7 +43,7 @@ const books = (s: GameState) => {
 
 describe('take-over bids', () => {
   it('are the default and leave published balances alone', () => {
-    expect(DEFAULT_BALANCE_VERSION).toBe('world02');
+    expect(getBalance('world02').ventures).toBeDefined();
     expect(getBalance('corp02').ventures).toBeUndefined();
     const old = createGame({ scenarioId: CAREER_SCENARIO, seed: 'old', turns: null, balanceVersion: 'corp02' });
     expect(old.accounts.escrow).toBeUndefined();
@@ -110,7 +110,7 @@ describe('take-over bids', () => {
 
 describe('founding companies', () => {
   it('needs the money, and builds from real deliveries before producing', () => {
-    expect(checkOrders(createGame({ scenarioId: CAREER_SCENARIO, seed: 'poor', turns: null }), 'player', [founding(rich(), 'Elektrownia', 100, 'energy')]).ok).toBe(false);
+    expect(checkOrders(createGame({ scenarioId: CAREER_SCENARIO, seed: 'poor', turns: null, balanceVersion: 'world02' }), 'player', [founding(rich(), 'Elektrownia', 100, 'energy')]).ok).toBe(false);
     let s = rich('found');
     const order = founding(s, 'Polna', 100);
     const plan = planVenture(balanceOf(s), s, 'food', 'small', 'standard');
@@ -254,7 +254,7 @@ describe('share issues and listings', () => {
   }, 120_000);
 
   it('let competitors found companies with their own money', () => {
-    const s = run(createGame({ scenarioId: CAREER_SCENARIO, seed: 'rivals', turns: null }), 40);
+    const s = run(createGame({ scenarioId: CAREER_SCENARIO, seed: 'rivals', turns: null, balanceVersion: 'world02' }), 40);
     expect(s.ventures!.length).toBeGreaterThan(0);
     for (const v of s.ventures!) {
       if (v.status === 'abandoned') continue;
@@ -279,7 +279,7 @@ describe('the week a company starts', () => {
 
 describe('shortage of inputs', () => {
   it('is reported only when output is really below plan', () => {
-    const s = run(createGame({ scenarioId: CAREER_SCENARIO, seed: 'short', turns: null }), 6);
+    const s = run(createGame({ scenarioId: CAREER_SCENARIO, seed: 'short', turns: null, balanceVersion: 'world02' }), 6);
     const rules = balanceOf(s);
     for (const f of worldOf(rules).firms) {
       const r = s.firms[f.id].reports.at(-1)!;

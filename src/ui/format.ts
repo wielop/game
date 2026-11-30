@@ -1,5 +1,7 @@
 import type { PricingPolicy, SourcingPolicy } from '../engine/types';
 import { CORP } from '../engine/config/corp';
+import type { Balance } from '../engine/config/balance';
+import { institutionName, isInstitution } from '../engine/institutions';
 import { toUnits } from '../engine/resources';
 import type { InvestorId, NewsKind, Order, SectorId } from '../engine/types';
 import { firmConfig, INVESTOR_COLORS, SECTOR_COLORS, SECTOR_NAMES } from '../engine/config/world';
@@ -31,8 +33,15 @@ export const signedPercent = (value: number, digits = 1): string =>
 
 export { SECTOR_COLORS, INVESTOR_COLORS };
 
+/** Rules of the open game: names of institutions depend on them. */
+let rules: Balance | undefined;
+export const nameBy = (balance: Balance): void => {
+  rules = balance;
+};
+
 export const investorName = (id: string): string =>
-  INVESTOR_NAMES[id as InvestorId] ?? (id === 'marketFund' ? 'Fundusz rynku' : id);
+  INVESTOR_NAMES[id as InvestorId] ??
+  (isInstitution(id) ? (rules ? institutionName(rules, id) : 'Fundusz rynku') : id);
 
 export const sectorName = (id: SectorId): string => SECTOR_NAMES[id];
 export const firmName = (id: string): string => {

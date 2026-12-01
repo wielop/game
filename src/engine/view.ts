@@ -40,6 +40,7 @@ export type PublicView = Readonly<
     | 'institutions'
     | 'finance'
     | 'contracts'
+    | 'debt'
   > & {
     rules: PublicRules;
     investors: InvestorId[];
@@ -82,6 +83,7 @@ export function publicView(state: GameState): PublicView {
     ...(state.external ? { external: state.external, institutions: state.institutions } : {}),
     ...(state.finance ? { finance: state.finance } : {}),
     ...(state.contracts ? { contracts: publicContracts(balanceOf(state), state) } : {}),
+    ...(state.debt ? { debt: state.debt } : {}),
     ...(state.world
       ? {
           events: publicEvents(balanceOf(state), state.world, state.turn),

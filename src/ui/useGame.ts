@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CAREER_SCENARIO } from '../engine/config/scenarios';
 import { DEFAULT_BALANCE_VERSION } from '../engine/config/versions';
 import { checkOrders } from '../engine/orders';
+import { debtKey, isDebtOrder } from '../engine/debt/orders';
 import { serializeSave, type SaveData } from '../engine/serialization';
 import { createGame, resolveTurn } from '../engine/turn';
 import type { Order } from '../engine/types';
@@ -40,7 +41,8 @@ export function freeSlot(data: SaveData, kept: KeptSave[]): string | undefined {
 
 /** One slot per firm for trading, managing, each counterparty and each answer; a new order replaces its slot. */
 const slotOf = (o: Order): string =>
-  o.type === 'contract-offer'
+  isDebtOrder(o) ? debtKey(o)
+  : o.type === 'contract-offer'
     ? `contract:${o.firmId}:${o.counterparty}:${o.terms.product}`
     : o.type === 'contract-reply' ? `contract-reply:${o.offerId}`
     : o.type === 'contract-act' ? `contract-act:${o.contractId}`

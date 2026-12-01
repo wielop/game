@@ -146,3 +146,14 @@ gotówki i zaległości kontrahenta oraz opublikowanej koniunktury — bez prywa
 przyszłości. Odpowiedź przychodzi najwcześniej tydzień po ofercie. Charaktery: `CONTRACT_SYSTEM_DESIGN.md`.
 Słabości: zarząd proponuje najwyżej jedną umowę co 6 tygodni, nie renegocjuje z własnej woli i nie rozwiązuje
 niekorzystnej umowy za opłatą.
+
+## Wierzytelności (FIN-07, `ai/debt.ts`)
+
+Rywale kupują, sprzedają, kontrują i ratują spółki tymi samymi poleceniami co gracz, z publicznego widoku i wspólnej
+wyceny `appraiseReceivable`. Każdy ma `DEBT_STYLES`: udział wolnej gotówki, limit wobec majątku, wymagany zwrot i
+ryzyko, rodzaje długów, skłonność do własnych ofert. Kupują co 2 tygodnie (własne oferty co 4), tylko gdy
+oczekiwany zwrot przekracza próg — popytu nie generuje się na pokaz. Zarządy spółek (`boardDebt`) i banki
+(`debt/banks.ts`) działają jak w `FACTORING_DESIGN.md` i `DEBT_MARKET_DESIGN.md`.
+
+**Problem grywalności (playtest 002):** równość uprawnień nie daje równej gry; patrz `KNOWN_ISSUES.md` KI-01 i
+`AI_01A_DIRECTION.md`.

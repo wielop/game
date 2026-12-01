@@ -26,6 +26,8 @@ export interface MarketContext {
 
 /** Cost of money used to judge prepayments, per week. */
 const CAPITAL_COST = 0.005;
+/** FIN-07: what a week of deferred payment is worth, as a share of the price. */
+const WAIT_VALUE = 0.0025;
 
 export interface PriceOutlook {
   /** Today's reference price and the cautious expectation for the coming quarter. */
@@ -110,6 +112,10 @@ export function valueTerms(
     const prepayment = prepaymentOf(terms, context.prices);
     if (prepayment > context.accounts[buyer] * 0.5) refuse = 'przedpłata pochłonęłaby ponad połowę gotówki';
     if (b.arrears > 0 && prepayment > 0) refuse = 'spółka zalega z płatnościami i nie płaci z góry';
+    if (terms.credit) {
+      const short = context.accounts[buyer] < 6 * profile(balance, b).fixedCost ? 2 : 1;
+      add('czas na zapłatę', WAIT_VALUE * terms.credit * short);
+    }
   } else {
     const use = recent(s);
     const plant = profile(balance, s);
@@ -124,6 +130,12 @@ export function valueTerms(
     if (use.utilisation > 0.95 && outlook.shortage > 0.05) add('utracona sprzedaż rynkowa', -0.02);
     if (b.arrears > 0) add('kłopoty odbiorcy', -0.08);
     add('opłata za nieodebrane', 0.02 * terms.idleFee);
+    if (terms.credit) {
+      add('czekanie na zapłatę', -WAIT_VALUE * terms.credit * cashShort);
+      const weak = b.reports.slice(-8).filter((r) => r.ebitda < 0).length / 8;
+      add('ryzyko niezapłacenia', -(0.002 + 0.03 * weak + (b.condition < 800_000 ? 0.01 : 0)) * Math.min(1, terms.credit / 4));
+      if (cashShort > 1 && terms.credit >= 4) refuse ??= 'potrzebuje pieniędzy teraz i nie może czekać';
+    }
   }
   // Between related companies only the market itself may decide; nothing else is gained.
   if (related(balance, context, seller, buyer)) add('współpraca w grupie', 0.008);

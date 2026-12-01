@@ -126,6 +126,8 @@ export interface ContractDue {
   advance: Cents;
   remaining: Qty;
   withheld: boolean;
+  /** FIN-07: payment is deferred; the delivery needs no cash now. */
+  credit?: boolean;
 }
 
 export interface ContractOutcome {
@@ -134,6 +136,8 @@ export interface ContractOutcome {
   amount: Cents;
   /** Part of the amount covered by the prepayment; the rest is paid in cash. */
   offset: Cents;
+  /** FIN-07: part of the amount to be paid later. */
+  deferred?: Cents;
   sellerShort: Qty;
   buyerShort: Qty;
   sellerReason?: 'capacity' | 'inputs' | 'cash' | 'withheld';
@@ -151,6 +155,8 @@ export interface GoodsFlow {
   /** FIN-05: delivery under a contract; `offset` of the amount was prepaid. */
   contract?: string;
   offset?: Cents;
+  /** FIN-07: part of the amount invoiced for later payment. */
+  deferred?: Cents;
 }
 
 export interface SectorFlow {
@@ -183,6 +189,7 @@ const offsetOf = (due: ContractDue, qty: Qty, amount: Cents): Cents =>
   Math.min(amount, Math.floor((due.advance * qty) / Math.max(1, due.remaining)));
 
 function affordableContract(due: ContractDue, qty: Qty, cash: Cents): Qty {
+  if (due.credit) return qty;
   const need = (q: Qty) => valueOf(q, due.price) - offsetOf(due, q, valueOf(q, due.price));
   if (need(qty) <= cash) return qty;
   let low = 0;
@@ -322,6 +329,26 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
     return result;
   };
 
+  /** FIN-07: prices of the cash needed now: quantities bought on credit cost nothing yet. */
+  const cashCosts = (firm: FirmInput, own: BySector<Cents>): BySector<Cents> => {
+    const mine = dues.filter((d) => d.buyer === firm.id && d.credit && !d.withheld);
+    if (mine.length === 0) return own;
+    const result = { ...own };
+    for (const [input, perMille] of recipeEntries(balance, firm.sector, firm.tech)) {
+      const need = inputNeeded(firm.capacity, perMille);
+      if (need <= 0) continue;
+      let covered = 0;
+      let value = 0;
+      for (const d of mine.filter((x) => x.sector === input)) {
+        const q = Math.min(d.qty, need - covered);
+        covered += q;
+        value += (q * d.price) / need;
+      }
+      result[input] = Math.max(0, Math.round(own[input] - value));
+    }
+    return result;
+  };
+
   const plans: Record<FirmId, FirmPlan> = {};
   const limits: Record<FirmId, { qty: Qty; reason: LimitingFactor }> = {};
   /** What cash and capacity allow regardless of margin: contracts must be served. */
@@ -343,8 +370,9 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
     const profitable =
       firm.market?.manual ||
       offerOf(firm) > unitVariableCost(balance, firm.sector, own, firm.wageFactor, firm.tech);
-    possible[firm.id] = dues.length ? affordableOutput(balance, firm, cashLeft, firm.capacity, own) : 0;
-    const affordable = profitable ? affordableOutput(balance, firm, cashLeft, firm.capacity, own) : 0;
+    const now = cashCosts(firm, own);
+    possible[firm.id] = dues.length ? affordableOutput(balance, firm, cashLeft, firm.capacity, now) : 0;
+    const affordable = profitable ? affordableOutput(balance, firm, cashLeft, firm.capacity, now) : 0;
     limits[firm.id] = {
       qty: affordable,
       reason: !profitable ? 'margin' : affordable < firm.capacity ? 'cash' : 'capacity',
@@ -402,7 +430,8 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
         for (const due of dues) {
           if (due.buyer !== firm.id || due.sector !== request.supplier || due.withheld) continue;
           const open = Math.min(request.qty, due.qty - (investDue[due.id] ?? 0));
-          const qty = open > 0 ? affordableContract(due, open, Math.max(0, budget - 100)) : 0;
+          // An investment order needs its budget even when payment is deferred.
+          const qty = open > 0 ? affordableContract({ ...due, credit: false }, open, Math.max(0, budget - 100)) : 0;
           if (qty <= 0) continue;
           investDue[due.id] = (investDue[due.id] ?? 0) + qty;
           budget -= valueOf(qty, due.price) - offsetOf(due, qty, valueOf(qty, due.price));
@@ -733,15 +762,18 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
         let advance = due.advance;
         let outcomeAmount = 0;
         let outcomeOffset = 0;
+        let outcomeDeferred = 0;
         const book = (qty: Qty, order?: string): Cents => {
           const amount = valueOf(qty, due.price);
           const offset = Math.min(advance, offsetOf(due, qty, amount));
           advance -= offset;
           outcomeAmount += amount;
           outcomeOffset += offset;
-          flows.push({ buyer: due.buyer, seller: due.seller, sector, qty, amount, contract: due.id, offset, ...(order ? { order } : {}) });
+          const deferred = due.credit ? amount - offset : 0;
+          outcomeDeferred += deferred;
+          flows.push({ buyer: due.buyer, seller: due.seller, sector, qty, amount, contract: due.id, offset, ...(deferred ? { deferred } : {}), ...(order ? { order } : {}) });
           plans[due.seller].sold += qty;
-          return amount - offset;
+          return amount - offset - deferred;
         };
         let invested = 0;
         for (const w of wanted) {
@@ -776,7 +808,7 @@ export function solveProduction(snapshot: MarketSnapshot): Solution {
         const unwanted = due.withheld ? 0 : Math.max(0, due.qty - asked);
         const plan = plans[due.seller];
         outcomes.push({
-          id: due.id, delivered, amount: outcomeAmount, offset: outcomeOffset,
+          id: due.id, delivered, amount: outcomeAmount, offset: outcomeOffset, ...(outcomeDeferred ? { deferred: outcomeDeferred } : {}),
           sellerShort: due.withheld ? due.qty : sellerShort,
           buyerShort: buyerShortCash + unwanted,
           ...(due.withheld

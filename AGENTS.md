@@ -2,8 +2,8 @@
 
 Nadrzędny dokument: `CODEX_SPEC.md`. **Gra jest karierą bez limitu czasu** (decyzja właściciela) — nie dodawaj
 trybów o ustalonej długości. `createGame({ turns: liczba })` istnieje tylko dla referencji, zgodności i laboratorium.
-Stan: M0, M1, BAL-01, DOM-01, MKT-01, CORP-01, WORLD-01, ECO-13A, CORP-02, WORLD-02, ECO-13B, FIN-01 i FIN-05 gotowe (0.2.1).
-**Dalsza rozbudowa zatrzymana — następne w kolejce FIN-07 (handel wierzytelnościami), nie zaczynaj niczego nowego bez polecenia właściciela.** Właściciel chce
+Stan: M0, M1, BAL-01, DOM-01, MKT-01, CORP-01, WORLD-01, ECO-13A, CORP-02, WORLD-02, ECO-13B, FIN-01, FIN-05 i FIN-07 gotowe (0.2.2).
+**Dalsza rozbudowa zatrzymana. Wysoki priorytet: AI-01A (playtest 002, `docs/KNOWN_ISSUES.md`), potem balans D-39 i FIN-13 — nie zaczynaj niczego nowego bez polecenia właściciela.** Właściciel chce
 wersję roboczą w grze (serwer i link) przed testami i bardzo krótkie testy. Otwarte decyzje: `docs/DECISION_LOG.md`.
 
 ## Polecenia
@@ -48,6 +48,10 @@ bash scripts/lab/fin-queue.sh reports/fin01/queue.txt   # FIN-01: przepływy i s
 bash scripts/lab/fin05-queue.sh <plik>                  # FIN-05: to samo dla kontraktów (JOBS=4 przy 3 GB RAM)
 npx tsx scripts/lab/contracts.ts 104 k-1 fin05 10       # FIN-05: kariera i przykładowe umowy
 npx tsx scripts/lab/returns.ts 104 1                    # D-39: źródła zwrotu z udziałów
+bash scripts/lab/fin07-queue.sh <plik>                  # FIN-07: linie „<skrypt> <nazwa> <argumenty>” (JOBS=3)
+npx tsx scripts/lab/debt-world.ts fin07 156 w-1 [shock] # FIN-07: świat i scenariusz kryzysowy
+npx tsx scripts/lab/debt-strategies.ts factoring 156 s-1 # FIN-07: strategie gracza
+npx tsx scripts/lab/rival-diag.ts 156 ai-1              # co rywale naprawdę robią z kapitałem
 bash scripts/lab/mirror.sh 156 "1 2" "voss:reyes" eco13b  # test lustrzany; potem scripts/lab/mirror.py
 ```
 
@@ -68,6 +72,9 @@ Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
    nie można mieć mniej, niż zastawiono, i nie wolno ich sprzedać; pożyczkodawca nie daje pieniędzy, których nie ma.
 8. Od `fin05`: `firm.advances` i `firm.owed` równają się przedpłatom, depozytom ofert i roszczeniom z kontraktów;
    zamknięty kontrakt nie trzyma przedpłaty; depozyt zawiera pieniądze ofert wiążących.
+9. Od `fin07`: wierzytelność to ten sam rekord co dług (`Loan` albo `ContractClaim`) z jednym wierzycielem; w
+   `firm.advances` należności liczą się po wartości księgowej (saldo − odpis, kupione najwyżej po koszcie), w
+   `firm.owed` pełny dług; jedna otwarta oferta sprzedaży na wierzytelność; depozyt zawiera oferty zakupu.
 
 ## Reguły kodu
 
@@ -81,7 +88,7 @@ Zrzuty ekranów z e2e: `SHOTS_DIR=/katalog npm run test:e2e`.
 - Listę spółek, sektorów i inwestorów bierz ze świata (`worldOf(balance)`), nigdy ze stałych. Testy starych
   zachowań przypinaj do `balanceVersion`.
 - Moce, płace, receptury, koszty i wartość majątku spółki czytaj przez `corp/profile.ts`, nie z `firmConfig`.
-- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`, `dom01`, `mkt01`, `corp01`, `world01`, `eco13`, `corp02`, `world02`, `eco13b`, `fin01`, `fin05`) nie zmieniaj** — utwórz nową przez
+- Parametry w `engine/config`. **Opublikowanej konfiguracji (`0.1.0`, `bal01`, `dom01`, `mkt01`, `corp01`, `world01`, `eco13`, `corp02`, `world02`, `eco13b`, `fin01`, `fin05`, `fin07`) nie zmieniaj** — utwórz nową przez
   `deriveBalance`, zarejestruj w `versions.ts`, porównaj w laboratorium na tych samych seedach i opisz.
   Stare zapisy grają dalej na swojej konfiguracji.
 - Zmiana kształtu stanu: podnieś `SCHEMA_VERSION`, dopisz migrację w `migration.ts` i test na starym zapisie.

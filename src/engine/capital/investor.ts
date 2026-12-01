@@ -4,6 +4,7 @@
  */
 import { planEnterprise } from '../ai/enterprise';
 import { planCredit } from '../ai/finance';
+import { planDebt } from '../ai/debt';
 import { financeNet, weeklyService } from '../finance/books';
 import type { Assessment } from '../ai/decide';
 import { controlNeeded, shareScale, sharesOf } from '../shares';
@@ -260,7 +261,9 @@ export function planMarket(
     add,
   );
   // FIN-01: debt, savings and lending, from what is not yet committed.
-  const credit = planCredit(balance, view, investorId, p, assessment, { cash, reserve, wealth, committed: promised + enterprise }, add);
+  // FIN-07: claims offered for sale are weighed before money goes into term savings.
+  const claims = planDebt(balance, view, investorId, p, assessment, { cash, reserve, wealth, committed: promised + enterprise }, add);
+  const credit = planCredit(balance, view, investorId, p, assessment, { cash, reserve, wealth, committed: promised + enterprise + claims }, add);
   // Purchases: the most attractive first, while spare cash lasts.
   const accepted = sum(
     decisions.map((d) => {
@@ -270,7 +273,7 @@ export function planMarket(
       return offer.side === 'sell' ? offer.shares * offer.price : 0;
     }),
   );
-  let budget = Math.max(0, cash - reserve - promised - accepted - enterprise - credit);
+  let budget = Math.max(0, cash - reserve - promised - accepted - enterprise - credit - claims);
   // Money piling up makes any reasonable return worth paying a little more for.
   const eager = cash > Math.max(2 * reserve, 0.2 * wealth) ? 0.04 : 0;
   // Nobody follows everything: a competitor looks at its own watch list first.

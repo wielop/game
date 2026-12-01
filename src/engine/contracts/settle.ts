@@ -9,7 +9,10 @@ import type { Balance } from '../config/balance';
 import { worldOf } from '../config/world';
 import { transfer } from '../ledger';
 import { profile } from '../corp/profile';
-import { toQty, valueOf } from '../resources';
+import { receive } from '../debt/lot';
+import { dueWeek, hasOverdue, tradeLimit } from '../debt/books';
+import { exposureOf } from '../debt/exposure';
+import { allocateProportional, toQty, valueOf } from '../resources';
 import type { ContractDue, ContractOutcome } from '../production';
 import type {
   BySector, Cents, ContractClaim, ContractOffer, ContractTerms, FirmId, GameState, NewsItem, Order, InvestorId, Shortfall, SupplyContract,
@@ -42,7 +45,7 @@ export function contractNews(
   });
 }
 
-const move = (draft: GameState, from: string, to: string, amount: Cents, reason: 'prepayment' | 'contractRefund' | 'penalty', ref: string, firmId: FirmId) => {
+const move = (draft: GameState, from: string, to: string, amount: Cents, reason: 'prepayment' | 'contractRefund' | 'penalty' | 'invoice', ref: string, firmId: FirmId) => {
   if (amount > 0) transfer(draft, { turn: draft.turn, from, to, amount, reason, ref, firmId });
 };
 
@@ -87,12 +90,12 @@ function refund(draft: GameState, c: SupplyContract): void {
   c.advance = 0;
 }
 
-function addClaim(draft: GameState, c: SupplyContract, debtor: FirmId, creditor: FirmId, kind: ContractClaim['kind'], amount: Cents): void {
+function addClaim(draft: GameState, c: SupplyContract, debtor: FirmId, creditor: FirmId, kind: ContractClaim['kind'], amount: Cents, due?: number): void {
   if (amount <= 0) return;
   const book = draft.contracts!;
   const existing = book.claims.find((x) => x.contractId === c.id && x.debtor === debtor && x.kind === kind && x.since === draft.turn);
   if (existing) existing.amount += amount;
-  else book.claims.push({ id: `${c.id}-${kind}-${++book.seq}`, contractId: c.id, debtor, creditor, kind, amount, paid: 0, since: draft.turn });
+  else book.claims.push({ id: `${c.id}-${kind}-${++book.seq}`, contractId: c.id, debtor, creditor, kind, amount, paid: 0, since: draft.turn, ...(due ? { due } : {}) });
 }
 
 export function endContract(draft: GameState, c: SupplyContract, status: 'completed' | 'terminated', note: string): void {
@@ -147,6 +150,10 @@ export function acceptOffer(balance: Balance, draft: GameState, offer: ContractO
       return { ok: true, note: 'Kontrakt rozwiązany za porozumieniem stron.' };
     }
     Object.assign(c, { weekly: t.weekly, pricing: t.pricing, penalty: t.penalty, idleFee: t.idleFee, reserved: t.reserved });
+    if (balance.debt) {
+      if (t.credit) c.credit = t.credit;
+      else delete c.credit;
+    }
     c.end = Math.max(draft.turn, c.start) + t.weeks - 1;
     c.weeks = c.end - c.start + 1;
     c.note = `Warunki zmienione w tygodniu ${draft.turn}.`;
@@ -266,8 +273,24 @@ export function expireOffers(draft: GameState): void {
   }
 }
 
+/**
+ * FIN-07: buyers who may not take delivery on credit this week: those with an
+ * overdue debt, and those whose unpaid invoices already exceed their limit.
+ */
+export function suspendedCredit(balance: Balance, draft: GameState): Set<FirmId> {
+  const result = new Set<FirmId>();
+  if (!balance.debt) return result;
+  for (const firm of Object.values(draft.firms)) {
+    if (
+      hasOverdue(draft.contracts, firm.id, draft.turn) ||
+      exposureOf(draft.contracts, firm.id, 'debtor') > 1.25 * tradeLimit(balance, firm, 'buyer')
+    ) result.add(firm.id);
+  }
+  return result;
+}
+
 /** What the solver must serve this week; the price is taken from the opening of the week. */
-export function contractDues(contracts: SupplyContract[], turn: number, prices: BySector<Cents>): ContractDue[] {
+export function contractDues(contracts: SupplyContract[], turn: number, prices: BySector<Cents>, cashOnly?: Set<FirmId>): ContractDue[] {
   const dues: ContractDue[] = [];
   for (const c of contracts) {
     const qty = dueQty(c, turn);
@@ -275,6 +298,7 @@ export function contractDues(contracts: SupplyContract[], turn: number, prices: 
     dues.push({
       id: c.id, seller: c.seller, buyer: c.buyer, sector: c.product, qty, price: priceAt(c, prices),
       reserved: c.reserved, advance: c.advance, remaining: Math.max(qty, remainingQty(c, turn)), withheld: c.withheld === true,
+      ...(c.credit && !cashOnly?.has(c.buyer) ? { credit: true } : {}),
     });
   }
   return dues.sort((a, b) => (a.reserved === b.reserved ? (a.id < b.id ? -1 : 1) : a.reserved ? -1 : 1));
@@ -303,8 +327,10 @@ export function bookDeliveries(
       const o = outcomes.find((x) => x.id === c.id)!;
       c.delivered += o.delivered;
       c.billed += o.amount;
-      c.paid += o.amount - o.offset;
+      c.paid += o.amount - o.offset - (o.deferred ?? 0);
       c.advance -= o.offset;
+      // FIN-07: what was delivered on credit becomes an invoice, due after the agreed weeks.
+      if (o.deferred) addClaim(draft, c, c.buyer, c.seller, 'invoice', o.deferred, turn + c.credit!);
       const storable = balance.sectors[c.product].storable;
       const regular = turn <= c.end ? c.weekly : 0;
       const madeUp = Math.max(0, Math.min(c.backlog, o.delivered - Math.min(regular, o.delivered)));
@@ -354,14 +380,35 @@ export function bookDeliveries(
 export function payClaims(draft: GameState, firmId: FirmId, available: Cents): Cents {
   let left = Math.max(0, Math.min(available, draft.accounts[firmId]));
   let total = 0;
-  for (const claim of draft.contracts!.claims) {
-    if (claim.debtor !== firmId || left <= 0) continue;
-    const amount = Math.min(left, claimDue(claim));
-    if (amount <= 0) continue;
-    move(draft, firmId, claim.creditor, amount, claim.kind === 'refund' ? 'contractRefund' : 'penalty', claim.id, firmId);
+  const pay = (claim: ContractClaim, amount: Cents) => {
+    if (amount <= 0) return;
+    move(draft, firmId, claim.creditor, amount, claim.kind === 'refund' ? 'contractRefund' : claim.kind === 'invoice' ? 'invoice' : 'penalty', claim.id, firmId);
     claim.paid += amount;
+    if (claim.lot) receive(claim.lot, amount);
+    if (claim.kind === 'invoice') {
+      const contract = draft.contracts!.contracts.find((c) => c.id === claim.contractId);
+      if (contract) contract.paid += amount;
+    }
     left -= amount;
     total += amount;
+  };
+  if (!draft.debt) {
+    for (const claim of draft.contracts!.claims) {
+      if (claim.debtor !== firmId || left <= 0) continue;
+      pay(claim, Math.min(left, claimDue(claim)));
+    }
+    return total;
+  }
+  // FIN-07: only what is due, oldest week first; debts of one week share the money in
+  // proportion, whoever owns them now, so that a sale never changes the order.
+  const due = draft.contracts!.claims.filter((c) => c.debtor === firmId && claimDue(c) > 0 && dueWeek(c) <= draft.turn);
+  for (const week of [...new Set(due.map(dueWeek))].sort((a, b) => a - b)) {
+    if (left <= 0) break;
+    const group = due.filter((c) => dueWeek(c) === week).sort((a, b) => a.id.localeCompare(b.id));
+    const asked = group.map(claimDue);
+    const all = asked.reduce((a, v) => a + v, 0);
+    const parts = all <= left ? asked : allocateProportional(left, asked);
+    group.forEach((c, i) => pay(c, parts[i]));
   }
   return total;
 }

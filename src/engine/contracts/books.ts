@@ -1,6 +1,7 @@
 /** FIN-05: reading the book of supply contracts. */
 import type { Balance } from '../config/balance';
 import { worldOf } from '../config/world';
+import { carrying } from '../debt/lot';
 import { isOpen as openProject } from '../corp/projects';
 import { profile } from '../corp/profile';
 import { controlNeeded, sharesOf } from '../shares';
@@ -124,7 +125,8 @@ export function syncContracts(state: Pick<GameState, 'firms' | 'contracts'>): vo
   for (const claim of book.claims) {
     const due = claimDue(claim);
     if (!due) continue;
-    add(assets, claim.creditor, due);
+    // FIN-07: the creditor counts what it expects to get, the debtor all it owes.
+    add(assets, claim.creditor, carrying(due, claim.provision ?? 0, claim.lot));
     add(debts, claim.debtor, due);
   }
   for (const firm of Object.values(state.firms)) {

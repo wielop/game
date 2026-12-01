@@ -2,6 +2,8 @@
 import type { Balance } from '../config/balance';
 import { worldOf } from '../config/world';
 import { profile } from '../corp/profile';
+import { creditRefusal, tradeLimit } from '../debt/books';
+import { exposureOf } from '../debt/exposure';
 import { toQty, valueOf } from '../resources';
 import type { AccountId, BySector, Cents, ContractState, ContractTerms, FirmId, GameState } from '../types';
 import { committedOf, contractsOf, isRunning, plannedCapacity, priceAt, related, weeklyNeed } from './books';
@@ -13,6 +15,7 @@ export interface TermsContext {
   prices: BySector<Cents>;
   turn: number;
   contracts?: ContractState;
+  finance?: GameState['finance'];
 }
 
 export const contractValue = (terms: ContractTerms, prices: BySector<Cents>): Cents =>
@@ -23,6 +26,7 @@ export const prepaymentOf = (terms: ContractTerms, prices: BySector<Cents>): Cen
 
 const within = (v: number, low: number, high: number) => Number.isFinite(v) && v >= low - 1e-9 && v <= high + 1e-9;
 const pct = (v: number) => `${Math.round(v * 100)}%`;
+const money = (c: Cents) => `${Math.round(c / 100).toLocaleString('en-US').replace(/,/g, ' ')} $`;
 
 /**
  * The first reason against the terms, or undefined. `amends` is the contract being
@@ -98,6 +102,23 @@ export function termsError(
     // Exclusivity is never free: the seller is paid for holding capacity.
     if (terms.reserved && (terms.idleFee < 0.1 || (priceAt(terms, context.prices) < reference && terms.prepay < 0.1))) {
       return 'Rezerwacja mocy wymaga opłaty co najmniej 10% za nieodebraną ilość oraz ceny nie niższej niż rynkowa albo przedpłaty od 10%.';
+    }
+  }
+  if (terms.credit) {
+    const credit = balance.debt;
+    if (!credit) return 'Odroczone płatności działają tylko w nowszej karierze.';
+    if (!credit.creditTerms.includes(terms.credit)) return `Termin płatności: od razu albo za ${credit.creditTerms.join(', ')} tygodnie.`;
+    if (terms.prepay) return 'Przedpłata i odroczona płatność wykluczają się.';
+    if (kin) return 'Spółki powiązane właścicielsko płacą przy dostawie — dług między nimi przenosiłby majątek.';
+    const refusal = creditRefusal(context as Parameters<typeof creditRefusal>[0], buyer);
+    if (refusal) return `Kredyt kupiecki niedostępny: ${refusal}.`;
+    const added = valueOf(terms.weekly * Math.min(terms.credit, terms.weeks), priceAt(terms, context.prices));
+    for (const [firm, side, role] of [[b, 'buyer', 'debtor'], [s, 'seller', 'creditor']] as const) {
+      const limit = tradeLimit(balance, firm, side);
+      const used = exposureOf(book, firm.id, role, context.prices, context.turn, options.amends);
+      if (used + added > limit) {
+        return `${name(firm.id)}: limit kredytu kupieckiego (${money(limit)}, czyli ${side === 'buyer' ? credit.buyerLimitWeeks : credit.sellerLimitWeeks} tygodnie przychodów) pozwala jeszcze na ${money(Math.max(0, limit - used))}.`;
+      }
     }
   }
   const prepayment = prepaymentOf(terms, context.prices) - (options.held ?? 0);

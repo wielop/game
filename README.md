@@ -1,6 +1,7 @@
 # Capital Wars
 
-Turowa gra ekonomiczno-strategiczna. Wersja 0.2.1: **kontrakty dostaw** — negocjacje, ceny stałe i indeksowane, przedpłaty,
+Turowa gra ekonomiczno-strategiczna. Wersja 0.2.2: **rynek wierzytelności** — handel kredytami i fakturami,
+odroczone płatności, faktoring i finansowanie ratunkowe. Od 0.2.1: **kontrakty dostaw** — negocjacje, ceny stałe i indeksowane, przedpłaty,
 rezerwacje mocy, kontrakty inwestycyjne i kary. Od 0.2.0: **finanse** — dwa banki, lokaty, kredyty dla spółek i inwestorów,
 pożyczki prywatne, zastawy na udziałach i ranking perspektyw. Od 0.1.9: **obieg kapitału** — animator rynku i fundusz oszczędnościowy
 gospodarstw, dochody kapitałowe ludności, jawna wymiana z zagranicą. Od 0.1.8 **zakładanie spółek, emisje, debiuty giełdowe i wezwania**; **spółki konkurują cenami i dostawcami** o udział w rynku; inwestycje zamawiają dostawy u krajowych producentów. Duży świat — 48 spółek w 12 sektorach, 15 rywali AI i
@@ -25,6 +26,8 @@ Gra zapisuje się automatycznie w przeglądarce. Menu → „Kontynuuj” wznawi
 - `docs/DOM_01_REPORT.md` — pomiary, problemy i otwarte decyzje po DOM-01
 - `docs/MARKET_DESIGN.md`, `docs/MKT_01_REPORT.md` — rynek kapitałowy i wyniki
 - `docs/CORPORATE_MANAGEMENT.md`, `docs/CORP_01_REPORT.md` — inwestycje, magazyny, import i wyniki
+- `docs/DEBT_MARKET_DESIGN.md`, `docs/FACTORING_DESIGN.md`, `docs/FIN_07_REPORT.md` — wierzytelności i faktoring
+- `docs/KNOWN_ISSUES.md`, `docs/PLAYTEST_002.md`, `docs/RIVAL_DIAGNOSTICS.md`, `docs/AI_01A_DIRECTION.md` — rywale
 - `docs/CONTRACT_SYSTEM_DESIGN.md`, `docs/CONTRACT_SETTLEMENT_DESIGN.md`, `docs/FIN_05_REPORT.md` — kontrakty dostaw
 - `docs/FINANCIAL_SYSTEM_DESIGN.md`, `docs/CREDIT_AND_COLLATERAL_DESIGN.md`, `docs/FIN_01_REPORT.md` — banki i kredyty
 - `docs/MONETARY_CIRCULATION_DESIGN.md`, `docs/ECO_13B_REPORT.md`, `docs/AI_PARITY_AUDIT.md` — obieg pieniądza i audyt rywali

@@ -3,13 +3,17 @@
  * can never differ; every deposit is the saver's claim and the bank's debt.
  */
 import { BANKS } from '../config/finance';
-import type { AccountId, BankBooks, Cents, Deposit, FinanceState, FirmId, GameState, Loan, Valuation } from '../types';
+import { claimDue } from '../contracts/books';
+import { carrying } from '../debt/lot';
+import type { AccountId, BankBooks, Cents, ContractState, Deposit, FinanceState, FirmId, GameState, Loan, Valuation } from '../types';
 
 export type FinanceView = {
   accounts: Record<AccountId, Cents>;
   shares: Record<FirmId, Record<AccountId, number>>;
   valuationHistory: Record<FirmId, Valuation>[];
   finance?: FinanceState;
+  /** FIN-07: contract debts held by banks and investors. */
+  contracts?: ContractState;
 };
 
 export const emptyFinance = (equity: Record<string, Cents>): FinanceState => ({
@@ -22,8 +26,12 @@ export const emptyFinance = (equity: Record<string, Cents>): FinanceState => ({
 /** Loans on which something is still owed. */
 export const isOpen = (loan: Loan): boolean => loan.status !== 'repaid' && loan.status !== 'closed';
 export const owed = (loan: Loan): Cents => (isOpen(loan) ? loan.outstanding + loan.accrued : 0);
-/** What the claim is worth to the lender: what is owed less the loss set aside. */
-export const claimValue = (loan: Loan): Cents => Math.max(0, owed(loan) - loan.provision);
+/** What the claim is worth to the lender: what is owed less the loss set aside, and for a bought claim at most its cost. */
+export const claimValue = (loan: Loan): Cents => carrying(owed(loan), loan.provision, loan.lot, loan.accrued);
+
+/** FIN-07: contract debts an account holds, at what it carries them at. */
+const contractClaims = (state: Pick<FinanceView, 'contracts'>, owner: AccountId): Cents =>
+  (state.contracts?.claims ?? []).reduce((a, c) => a + (c.creditor === owner && claimDue(c) > 0 ? carrying(claimDue(c), c.provision ?? 0, c.lot) : 0), 0);
 
 export const loansOf = (state: Pick<GameState, 'finance'>, borrower: AccountId): Loan[] =>
   (state.finance?.loans ?? []).filter((l) => l.borrower === borrower && isOpen(l));
@@ -71,6 +79,9 @@ export interface BankSheet {
   troubled: Cents;
   receivableInterest: Cents;
   provisions: Cents;
+  /** FIN-07: bought loans carried below what is owed beyond the provision; invoices held. */
+  discount: Cents;
+  invoices: Cents;
   shares: Cents;
   deposits: Cents;
   depositInterest: Cents;
@@ -87,15 +98,17 @@ export function bankSheet(state: FinanceView & { turn: number }, bank: AccountId
   const loans = claims.reduce((a, l) => a + l.outstanding, 0);
   const receivableInterest = claims.reduce((a, l) => a + l.accrued, 0);
   const provisions = claims.reduce((a, l) => a + Math.min(l.provision, owed(l)), 0);
+  const discount = claims.reduce((a, l) => a + (l.lot ? Math.max(0, owed(l) - l.provision) - claimValue(l) : 0), 0);
+  const invoices = contractClaims(state, bank);
   let shares = 0;
   for (const [firmId, book] of Object.entries(state.shares)) shares += (book[bank] ?? 0) * (values[firmId]?.price ?? 0);
   const deposits = savings.reduce((a, d) => a + d.amount, 0);
   const depositInterest = savings.reduce((a, d) => a + d.accrued, 0);
   return {
-    cash, loans, receivableInterest, provisions, shares, deposits, depositInterest,
+    cash, loans, receivableInterest, provisions, discount, invoices, shares, deposits, depositInterest,
     troubled: claims.filter((l) => l.status !== 'active').reduce((a, l) => a + owed(l), 0),
     dueSoon: savings.filter((d) => d.maturity - state.turn <= 13).reduce((a, d) => a + d.amount + d.accrued, 0),
-    equity: cash + loans + receivableInterest - provisions + shares - deposits - depositInterest,
+    equity: cash + loans + receivableInterest - provisions - discount + invoices + shares - deposits - depositInterest,
   };
 }
 
@@ -120,7 +133,9 @@ export function financePosition(state: FinanceView & { turn: number }, id: Accou
     (a, d) => a + Math.floor((d.amount + d.accrued) * solvency(state, d.bank)),
     0,
   );
-  return { savings, claims: claimsOf(state, id).reduce((a, l) => a + claimValue(l), 0), debt: debtOf(state, id) };
+  // A company's own contract debts and claims are carried on the company itself.
+  const trade = state.shares[id] ? 0 : contractClaims(state, id);
+  return { savings, claims: claimsOf(state, id).reduce((a, l) => a + claimValue(l), 0) + trade, debt: debtOf(state, id) };
 }
 
 export const financeNet = (state: FinanceView & { turn: number }, id: AccountId): Cents => {

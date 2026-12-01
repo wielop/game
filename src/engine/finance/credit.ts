@@ -10,6 +10,7 @@ import { firmConfig, worldOf } from '../config/world';
 import { FULL_CONDITION } from '../maintenance';
 import { clamp, sum, toQty } from '../resources';
 import { isRunning } from '../contracts/books';
+import { rescueNeed, restoredFlow } from '../debt/rescue';
 import { profile } from '../corp/profile';
 import { sharesOf } from '../shares';
 import type { AccountId, Cents, FirmId, LoanPurpose, Pledge, Venture } from '../types';
@@ -181,6 +182,40 @@ export function contractOutlook(balance: Balance, view: CreditContext, firmId: F
   return { secured, risk };
 }
 
+/**
+ * FIN-07: rescue finance. The same risk as any loan, plus the trouble itself; only
+ * for an identified need, only if the restored company could repay or the pledges
+ * cover it, and never a way past a default, which needs restructuring.
+ */
+function judgeRescue(balance: Balance, view: CreditContext, rules: BankRules, request: CreditRequest, bank: boolean): Judgement {
+  const ordinary = judgeFirm(balance, view, rules, request);
+  const firm = view.firms[request.borrower];
+  const values = last(view.valuationHistory)[request.borrower];
+  const need = rescueNeed(balance, view, request.borrower);
+  const refuse: string[] = [];
+  const collateral = collateralValue(balance, view, request.collateral);
+  if (need.total <= 0) refuse.push('spółka nie potrzebuje finansowania ratunkowego — to zwykły kredyt');
+  if (bank && !rules.rescues) refuse.push('instytucja nie finansuje ratowania spółek');
+  const flow = Math.round(restoredFlow(firm, values.normalizedEbitda) * balance.finance!.stress);
+  const grace = graceFor(request.purpose, request.term);
+  const risk = ordinary.risk + 0.15;
+  const room = Math.floor(flow) - weeklyService(view, request.borrower);
+  const rate = rules.baseRate + rules.riskSpread * clamp(risk, 0, 1);
+  const byIncome = affordable(room, request.term, grace, rate);
+  const byPledge = Math.round(0.8 * collateral);
+  const byNeed = Math.round(balance.debt!.rescueCover * need.total);
+  const repay = Math.max(byIncome, byPledge);
+  const cap = Math.min(byNeed, repay);
+  if (need.total > 0 && repay <= 0) refuse.push('spłata nie jest ekonomicznie możliwa: potrzebne umorzenie lub restrukturyzacja (zapowiedziana na później)');
+  const service = weeklyService(view, request.borrower) + Math.ceil(request.amount / Math.max(1, request.term - grace)) + weeklyInterest(request.amount, rules.baseRate);
+  return {
+    risk, flow, refuse, grace, cover: service > 0 ? flow / service : 0, cap,
+    capRule: byNeed <= repay
+      ? `finansowanie ratunkowe pokrywa najwyżej ${Math.round(balance.debt!.rescueCover * 100)}% rozpoznanej potrzeby (${money(need.total)})`
+      : 'więcej nie dałoby się spłacić z dochodów po przywróceniu działalności ani z zabezpieczenia',
+  };
+}
+
 /** A company still being built: own money first, real collateral, repayment after the start. */
 function judgeVenture(balance: Balance, view: CreditContext, rules: BankRules, request: CreditRequest, venture: Venture): Judgement {
   const refuse: string[] = [];
@@ -254,12 +289,16 @@ export function assessCredit(balance: Balance, view: CreditContext, request: Cre
   const judged = venture
     ? judgeVenture(balance, view, rules, request, venture)
     : view.firms[request.borrower]
-      ? judgeFirm(balance, view, rules, request)
+      ? request.purpose === 'rescue' && balance.debt
+        ? judgeRescue(balance, view, rules, request, bank !== undefined)
+        : judgeFirm(balance, view, rules, request)
       : judgeInvestor(balance, view, rules, request);
   const reasons = [...judged.refuse];
   const risk = clamp(judged.risk, 0, 1);
   const record = (view.finance?.loans ?? []).filter((l) => l.borrower === request.borrower);
-  if (record.some((l) => l.status === 'late' || l.status === 'defaulted')) reasons.push('dłużnik ma zaległy lub niewykonany kredyt');
+  // A private lender may knowingly rescue a company that is late; a default needs restructuring.
+  const lateAllowed = request.purpose === 'rescue' && balance.debt !== undefined && !bank;
+  if (record.some((l) => (l.status === 'late' && !lateAllowed) || l.status === 'defaulted')) reasons.push('dłużnik ma zaległy lub niewykonany kredyt');
   else if (record.some((l) => l.status === 'closed' && view.turn - l.closed! <= 52)) reasons.push('w ostatnim roku egzekwowano jego zabezpieczenia');
   if (bank && risk > rules.maxRisk) reasons.push(`ryzyko ${Math.round(risk * 100)}% przekracza tolerancję instytucji (${Math.round(rules.maxRisk * 100)}%)`);
   if (!finance.loanTerms.includes(request.term)) reasons.push('niedostępny okres spłaty');

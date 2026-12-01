@@ -86,3 +86,10 @@ długu.
 
 Przedpłata to zobowiązanie dostawcy i należność odbiorcy, nie przychód; roszczenia o zwroty i kary mają stałe
 identyfikatory pod FIN-07. Wpływ umów na ocenę kredytową: `CONTRACT_SETTLEMENT_DESIGN.md`.
+
+## Wierzytelności (FIN-07)
+
+Wdrożone: zmiana właściciela kredytów i długów kontraktowych, odpisy długów kontraktowych, faktury, finansowanie
+ratunkowe jako cel kredytu `rescue`, dopłata nadwyżki zabezpieczenia przy egzekucji (tylko `fin07`). W bilansie banku
+doszły: dyskonto kupionych kredytów (`discount`), trzymane faktury (`invoices`) i wynik sprzedaży. Szczegóły:
+`DEBT_MARKET_DESIGN.md`.

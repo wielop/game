@@ -72,3 +72,8 @@ szuka odbiorcy. Po 4 tygodniach niewykonania partnera rozwiązuje umowę bez op�
 
 FIN-07: `ContractClaim.id` jest stały, wierzycielem jest `creditor` — przelew wierzytelności to zapłata i zmiana tego
 pola. FIN-13: niezapłacone roszczenia zostają jawne.
+
+## FIN-07
+
+Doszedł warunek „płatność za dostawę” (od razu, 2, 4, 8 tygodni) z limitami kredytu kupieckiego i premią cenową za
+czekanie. Wierzycielem długu z kontraktu może być już bank lub inwestor. Opis: `FACTORING_DESIGN.md`.

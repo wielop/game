@@ -347,3 +347,31 @@ kredyt i osłabiania rywali.
 Otwarte: **D-37** czym zastąpić daninę (kontrakty tego nie rozwiązują); **D-39** zdiagnozowane: wyceny startowe za
 niskie (wynik 1,8–1,9× szacunku), a po normalizacji dywidendy przewyższają koszt kredytu — do kompleksowego balansu;
 **D-40** czy kontrakty mają być ważniejsze (dziś ok. 10% produkcji i brak wyraźnej przewagi dla gracza).
+
+---
+
+# FIN-07 (0.2.2)
+
+Decyzje właściciela: FIN-05 zaakceptowane; bez kolejnej przebudowy balansu; 48/12/15/250 tys. i kariera bez limitu
+zostają; danina, stopy i dywidendy bez zmian; limity kontraktów z FIN-05 przyjęte; rywali nie osłabiać; D-39
+obowiązkowe w balansie CORE. W trakcie zadania (playtest 002): problem grywalności rywali o wysokim priorytecie,
+AI-01A po FIN-07, bez implementacji teraz.
+
+| # | Decyzja (wykonawcy, do potwierdzenia) |
+|---|---|
+| W-01 | Wierzytelność to istniejący `Loan` albo `ContractClaim`; sprzedaż całości na jednego nabywcę. |
+| W-02 | Kupiona wierzytelność w księgach: min(koszt niezwrócony + nowe odsetki, saldo − odpis). Wpłaty zwracają koszt proporcjonalnie. |
+| W-03 | Spłata w trakcie oferty obniża cenę proporcjonalnie; pełna spłata, gorszy status lub nowy właściciel ją unieważniają. |
+| W-04 | Spółka sprzedaje co najmniej za 85% wartości z modelu i nie powiązanym udziałowcom; inwestorzy i banki do 120% salda. |
+| W-05 | Odroczenie 2/4/8 tyg., bez przedpłat i nie między powiązanymi; limit 4 tygodni przychodów po obu stronach. |
+| W-06 | Faktoring wyłącznie bez regresu; banki kupują faktury w terminie wg własnego ryzyka i płynności. |
+| W-07 | Długi kontraktowe: starsze terminy najpierw, równe proporcjonalnie; dywidendy blokuje tylko przeterminowanie. Kolejność wobec kredytów bez zmian. |
+| W-08 | Egzekucja dopłaca nadwyżkę ostatniego udziału albo bierze udział mniej. |
+| W-09 | Finansowanie ratunkowe do 125% rozpoznanej potrzeby; prywatny pożyczkodawca może pożyczyć przy zaległym kredycie, nie przy niewykonanym. |
+| W-10 | Odpisy długów kontraktowych 1% / 50% / 100%; wycena z trzema scenariuszami o nieskalibrowanych wagach, dyskonto 30%. |
+| W-11 | `fin07` domyślne; schemat 13; kariery 0.2.1 grają dalej na `fin05` (wynik identyczny bit w bit). |
+
+Otwarte: **D-43** czy spółki mają trzymać mniej gotówki, żeby kredyt kupiecki, faktoring i ratunek miały znaczenie;
+**D-37** danina; **D-39** obowiązkowy balans CORE; **D-41** czy parze podmiotów wolno podnieść wycenę z
+kosztu do wartości pierwotnego wierzyciela przez wzajemne sprzedaże (dziś tak, nigdy ponad); **D-42** kolejność:
+AI-01A, balans CORE, FIN-13.

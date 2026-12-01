@@ -116,6 +116,13 @@ export function orderLabel(order: Order): string {
   if (order.type === 'contract-reply') return `${firmName(order.firmId)}: ${{ accept: 'przyjmij', reject: 'odrzuć', counter: 'kontrpropozycja do' }[order.answer]} ofertę ${order.offerId}`;
   if (order.type === 'contract-act') return `${firmName(order.firmId)}: ${{ terminate: 'rozwiąż', withhold: 'wstrzymaj dostawy', resume: 'wznów dostawy' }[order.action]} (kontrakt ${order.contractId})`;
   if (order.type === 'contract-delegate') return `${firmName(order.firmId)}: ${order.on ? 'zarząd negocjuje umowy' : 'umowy zatwierdzasz sam'}`;
+  if (order.type === 'debt-sell') return `Sprzedaż wierzytelności ${order.receivableId} za ${money(order.price)}`;
+  if (order.type === 'debt-buy') return `Zakup wystawionej wierzytelności (oferta ${order.listingId})`;
+  if (order.type === 'debt-bid') return `Oferta zakupu wierzytelności ${order.receivableId}: ${money(order.price)}`;
+  if (order.type === 'debt-answer') return `${{ accept: 'Przyjęcie', reject: 'Odrzucenie', counter: 'Kontroferta wobec' }[order.answer]} oferty ${order.bidId}${order.price ? `: ${money(order.price)}` : ''}`;
+  if (order.type === 'debt-withdraw') return `Wycofanie oferty ${order.offerId}`;
+  if (order.type === 'debt-factor') return `Faktoring: sprzedaż faktury ${order.receivableId} do ${investorName(order.bank)}`;
+  if (order.type === 'debt-delegate') return `${firmName(order.firmId)}: ${order.on ? 'zarząd zarządza należnościami' : 'o należnościach decydujesz sam'}`;
   if (order.type === 'borrow') return `Kredyt ${money(order.amount)} z ${investorName(order.lender)} dla: ${partyLabel(order.borrower)}, ${order.term} tyg.`;
   if (order.type === 'repay') return `Spłata kredytu ${order.loanId}: do ${money(order.amount)}`;
   if (order.type === 'deposit') return `Lokata ${money(order.amount)} w ${investorName(order.bank)} na ${order.term} tyg.`;

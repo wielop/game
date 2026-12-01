@@ -147,3 +147,8 @@ udziałów przekłada gotówkę między inwestorami i instytucjami. Pomiar: `FIN
 
 Przedpłaty i roszczenia przesuwają pieniądze między spółkami, nie tworzą ich i nie wyprowadzają od inwestorów.
 Pomiar bez daniny (`FIN_05_REPORT.md`): załamanie jak wcześniej.
+
+## FIN-07
+
+Sprzedaż długu między inwestorami nie dokłada pieniędzy gospodarce; faktoring przenosi gotówkę do spółki wcześniej,
+ale ten sam odbiorca płaci ją później nabywcy. Pomiary i wniosek o daninie: `FIN_07_REPORT.md`.

@@ -7,12 +7,13 @@ import { worldOf } from './config/world';
 import { fundQuotes } from './capital/fund';
 import { savingsQuotes } from './institutions';
 import { financePosition } from './finance/books';
+import { bidEscrow } from './debt/books';
 import { balanceOf } from './config/versions';
 
 import { holding, sellProceeds } from './exchange';
 import { type GameState, type InvestorId, type WealthEntry, type WealthSnapshot } from './types';
 
-type ScoringState = Pick<GameState, 'accounts' | 'shares' | 'valuationHistory' | 'balanceVersion' | 'tenders' | 'firms' | 'ventures' | 'companies' | 'finance' | 'turn'>;
+type ScoringState = Pick<GameState, 'accounts' | 'shares' | 'valuationHistory' | 'balanceVersion' | 'tenders' | 'firms' | 'ventures' | 'companies' | 'finance' | 'turn' | 'contracts' | 'debt'>;
 
 export function investorWealth(state: ScoringState, investorId: InvestorId): WealthEntry {
   const balance = balanceOf(state);
@@ -22,7 +23,7 @@ export function investorWealth(state: ScoringState, investorId: InvestorId): Wea
   const reserved = (state.tenders ?? []).filter((t) => t.status === 'open' && t.bidder === investorId).reduce((a, t) => a + t.escrow, 0);
   // The same goes for money in an open founding round.
   const founding = (state.ventures ?? []).filter((v) => v.founder === investorId).reduce((a, v) => a + ventureEscrow(v), 0);
-  const cash = (state.accounts[investorId] ?? 0) + reserved + founding;
+  const cash = (state.accounts[investorId] ?? 0) + reserved + founding + bidEscrow(state.debt, investorId);
   if (balance.exchange) {
     // Estimated net worth at fundamental prices ranks; selling is shown separately.
     let paper = cash;

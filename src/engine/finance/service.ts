@@ -10,6 +10,7 @@ import { BANKS } from '../config/finance';
 import { firmConfig } from '../config/world';
 import { moveShares, holding } from '../exchange';
 import { transfer } from '../ledger';
+import { receive } from '../debt/lot';
 import { allocateProportional, sum } from '../resources';
 import type { AccountId, Cents, FirmId, GameState, Loan, NewsItem } from '../types';
 import { bankSheet, instalment, isOpen, owed, syncDebt, weeklyInterest, weeklyService } from './books';
@@ -66,6 +67,8 @@ export function useProceeds(state: GameState, firmId: FirmId, invested: Cents): 
   let left = invested;
   for (const loan of state.finance!.loans) {
     if (loan.borrower !== firmId || !isOpen(loan) || loan.unspent <= 0) continue;
+    // FIN-07: rescue money is followed payment by payment.
+    if (loan.purpose === 'rescue') continue;
     const used = loan.purpose === 'investment' ? Math.min(loan.unspent, left) : Math.min(loan.unspent, Math.ceil(loan.principal / 13));
     loan.unspent -= used;
     if (loan.purpose === 'investment') left -= used;
@@ -106,6 +109,8 @@ export interface Foreclosure {
   shares: number;
   /** Debt settled by the shares. */
   credit: Cents;
+  /** FIN-07: value of the last share beyond the debt, paid back to the owner. */
+  surplus?: Cents;
 }
 
 /** Passes pledged shares to the lender of every loan in default, as far as the debt goes. */
@@ -119,9 +124,18 @@ function enforce(balance: Balance, state: GameState, news: NewsItem[]): Foreclos
       const unit = Math.round((values[pledge.firmId]?.price ?? 0) * balance.finance!.recovery);
       const due = owed(loan);
       if (unit <= 0 || due <= 0) continue;
-      const shares = Math.min(pledge.shares, holding(state, pledge.firmId, pledge.owner), Math.ceil(due / unit));
+      let shares = Math.min(pledge.shares, holding(state, pledge.firmId, pledge.owner), Math.ceil(due / unit));
       if (shares <= 0) continue;
+      // FIN-07: shares are whole. The lender pays back what the last one is worth beyond
+      // the debt, or, without the cash, takes one share fewer and stays owed the rest.
+      let surplus = balance.debt ? Math.max(0, shares * unit - due) : 0;
+      if (surplus > state.accounts[loan.lender]) {
+        shares -= 1;
+        surplus = 0;
+        if (shares <= 0) continue;
+      }
       const credit = Math.min(due, shares * unit);
+      if (surplus > 0) transfer(state, { turn, from: loan.lender, to: pledge.owner, amount: surplus, reason: 'surplus', ref: loan.id });
       moveShares(state, pledge.firmId, pledge.owner, loan.lender, shares);
       pledge.shares -= shares;
       const interest = Math.min(loan.accrued, credit);
@@ -129,6 +143,7 @@ function enforce(balance: Balance, state: GameState, news: NewsItem[]): Foreclos
       loan.outstanding -= credit - interest;
       loan.overdue = loan.outstanding;
       loan.recovered += credit;
+      if (loan.lot) receive(loan.lot, credit, interest);
       const books = state.finance!.banks[loan.lender];
       if (books) books.recovered += credit;
       // A company whose debt a guarantor's shares paid is richer by that much, without having earned it.
@@ -137,9 +152,9 @@ function enforce(balance: Balance, state: GameState, news: NewsItem[]): Foreclos
         firm.bookEquityBase += credit;
         for (const r of firm.reports) r.bookEquity += credit;
       }
-      taken.push({ loanId: loan.id, firmId: pledge.firmId, owner: pledge.owner, lender: loan.lender, shares, credit });
+      taken.push({ loanId: loan.id, firmId: pledge.firmId, owner: pledge.owner, lender: loan.lender, shares, credit, ...(surplus ? { surplus } : {}) });
       financeNews(news, turn, `enforce-${loan.id}-${pledge.firmId}`, `Egzekucja zabezpieczenia: ${shares} ud. ${firmConfig(pledge.firmId).name}`,
-        `${partyName(loan.lender)} przejmuje udziały od: ${partyName(pledge.owner)}, zaliczając na dług ${money(credit)} (${Math.round(balance.finance!.recovery * 100)}% wyceny). Gotówka nie zmienia właściciela.`,
+        `${partyName(loan.lender)} przejmuje udziały od: ${partyName(pledge.owner)}, zaliczając na dług ${money(credit)} (${Math.round(balance.finance!.recovery * 100)}% wyceny). ${surplus ? `Nadwyżkę wartości ${money(surplus)} dopłaca dotychczasowemu właścicielowi.` : 'Gotówka nie zmienia właściciela.'}`,
         [loan.lender, pledge.owner, pledge.firmId], true);
     }
     loan.collateral = loan.collateral.filter((p) => p.shares > 0);

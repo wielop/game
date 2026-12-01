@@ -5,6 +5,7 @@ import { bankSheet, claimsOf, claimValue, debtOf, instalment, isOpen, loansOf, o
 import { assessCredit, collateralValue, depositRate, depositRoom, haircut, type CreditDecision, type CreditRequest } from '../../engine/finance/credit';
 import { actsFor } from '../../engine/finance/orders';
 import { holding } from '../../engine/exchange';
+import { rescueNeed } from '../../engine/debt/rescue';
 import { checkOrders } from '../../engine/orders';
 import { investorWealth, scoreOf } from '../../engine/scoring';
 import type { Loan, LoanPurpose, Order, Pledge } from '../../engine/types';
@@ -16,7 +17,7 @@ import { withOrder } from '../useGame';
 
 const PURPOSES: Record<LoanPurpose, string> = {
   investment: 'Inwestycja (rozbudowa, automatyzacja, remont, magazyn)', working: 'Kapitał obrotowy', liquidity: 'Ratowanie płynności',
-  shares: 'Zakup udziałów, przejęcie, emisja', venture: 'Budowa nowej spółki',
+  shares: 'Zakup udziałów, przejęcie, emisja', venture: 'Budowa nowej spółki', rescue: 'Finansowanie ratunkowe (zaległości, wznowienie pracy)',
 };
 export const STATUS: Record<string, string> = { active: 'Spłacany', late: 'Zaległy', defaulted: 'Niewykonany', repaid: 'Spłacony', closed: 'Zamknięty zabezpieczeniem', waiting: 'Czeka na wypłatę', paid: 'Wypłacona' };
 const POLICY: Record<BankId, string> = {
@@ -144,7 +145,8 @@ function Borrow() {
   const own = borrower === 'player';
   const venture = sites.some((v) => v.id === borrower);
   const [firmPurpose, setFirmPurpose] = useState<LoanPurpose>('investment');
-  const purpose: LoanPurpose = own ? 'shares' : venture ? 'venture' : firmPurpose;
+  const need = !own && !venture && rules.debt ? rescueNeed(rules, view, borrower) : undefined;
+  const purpose: LoanPurpose = own ? 'shares' : venture ? 'venture' : firmPurpose === 'rescue' && !need?.total ? 'investment' : firmPurpose;
   const [amount, setAmount] = useState('30000');
   const [term, setTerm] = useState(104);
   const [pledges, setPledges] = useState<Record<string, string>>({});
@@ -176,11 +178,12 @@ function Borrow() {
           </label>
           {!own && !venture && (
             <label>Cel
-              <select value={firmPurpose} onChange={(e) => setFirmPurpose(e.target.value as LoanPurpose)} data-testid="purpose">
-                {(['investment', 'working', 'liquidity'] as const).map((p) => <option key={p} value={p}>{PURPOSES[p]}</option>)}
+              <select value={purpose} onChange={(e) => setFirmPurpose(e.target.value as LoanPurpose)} data-testid="purpose">
+                {(['investment', 'working', 'liquidity', ...(need?.total ? ['rescue' as const] : [])] as const).map((p) => <option key={p} value={p}>{PURPOSES[p]}</option>)}
               </select>
             </label>
           )}
+          {need && need.total > 0 && <p className="gold" data-testid="rescue-need">Potrzeba ratunkowa: {need.items.map((i) => `${i.label} ${money(i.amount)}`).join(', ')} (razem {money(need.total)}).</p>}
           {(own || venture) && <p>Cel: {PURPOSES[purpose]}</p>}
           <label className="shares-input">Kwota ($)<input type="number" min={1} value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="loan-amount" /></label>
           <label>Okres spłaty
@@ -223,7 +226,7 @@ function Borrow() {
   );
 }
 
-function ApplicationCard({ id }: { id: string }) {
+export function ApplicationCard({ id }: { id: string }) {
   const { game, rules, pending } = useUi();
   const view = publicView(game);
   const a = game.finance!.applications.find((x) => x.id === id)!;

@@ -66,7 +66,7 @@ describe('saves from 0.1.0', () => {
   it('load, upgrade to the current schema and keep their balance', () => {
     expect(JSON.parse(text).state.schemaVersion).toBe(1);
     const { state, pending } = deserializeSave(text);
-    expect(state.schemaVersion).toBe(12);
+    expect(state.schemaVersion).toBe(13);
     expect(state.balanceVersion).toBe('0.1.0');
     expect(state.turn).toBe(4);
     expect(pending).toHaveLength(1);
@@ -133,7 +133,7 @@ describe('careers of 0.1.1', () => {
     const text = fixture('save-v011.json').trim();
     expect(JSON.parse(text).state.schemaVersion).toBe(2);
     const { state } = deserializeSave(text);
-    expect(state.schemaVersion).toBe(12);
+    expect(state.schemaVersion).toBe(13);
     expect(state.balanceVersion).toBe('bal01');
     expect(state.world).toBeUndefined();
     expect(careerPrint(play(state))).toEqual(recorded['v011-a']);
@@ -239,7 +239,7 @@ describe('careers of 0.1.4', () => {
     const text = fixture('save-v014.json').trim();
     expect(JSON.parse(text).state.schemaVersion).toBe(5);
     const { state } = deserializeSave(text);
-    expect(state.schemaVersion).toBe(12);
+    expect(state.schemaVersion).toBe(13);
     expect(Object.keys(state.firms)).toHaveLength(12);
     let uninterrupted = startV014('v014-a');
     for (let i = 0; i < 40; i++) uninterrupted = resolveTurn(uninterrupted, []);
@@ -262,7 +262,7 @@ describe('careers of 0.1.5', () => {
     const text = fixture('save-v015.json').trim();
     expect(JSON.parse(text).state.schemaVersion).toBe(6);
     let state = deserializeSave(text).state;
-    expect(state.schemaVersion).toBe(12);
+    expect(state.schemaVersion).toBe(13);
     let uninterrupted = startV015('v015-a');
     for (let i = 0; i < 18; i++) uninterrupted = resolveTurn(uninterrupted, []);
     for (let i = 0; i < 6; i++) state = resolveTurn(state, []);
@@ -284,7 +284,7 @@ describe('careers of 0.1.6', () => {
     const text = fixture('save-v016.json').trim();
     expect(JSON.parse(text).state.schemaVersion).toBe(7);
     let state = deserializeSave(text).state;
-    expect(state.schemaVersion).toBe(12);
+    expect(state.schemaVersion).toBe(13);
     let uninterrupted = startV016('v016-a');
     for (let i = 0; i < 16; i++) uninterrupted = resolveTurn(uninterrupted, []);
     for (let i = 0; i < 4; i++) state = resolveTurn(state, []);
@@ -351,7 +351,7 @@ describe('careers of 0.1.9', () => {
     const text = fixture('save-v019.json').trim();
     expect(JSON.parse(text).state.schemaVersion).toBe(10);
     let state = deserializeSave(text).state;
-    expect(state.schemaVersion).toBe(12);
+    expect(state.schemaVersion).toBe(13);
     expect(state.balanceVersion).toBe('eco13b');
     let uninterrupted = startV019('v019-a');
     for (let i = 0; i < 6; i++) uninterrupted = resolveTurn(uninterrupted, []);
@@ -374,7 +374,7 @@ describe('careers of 0.2.0', () => {
     const text = fixture('save-v020.json').trim();
     expect(JSON.parse(text).state.schemaVersion).toBe(11);
     let state = deserializeSave(text).state;
-    expect(state.schemaVersion).toBe(12);
+    expect(state.schemaVersion).toBe(13);
     expect(state.balanceVersion).toBe('fin01');
     let uninterrupted = startV020('v020-a');
     for (let i = 0; i < 6; i++) uninterrupted = resolveTurn(uninterrupted, []);

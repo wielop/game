@@ -60,6 +60,10 @@ export type TransactionReason =
   | 'prepayment'
   | 'contractRefund'
   | 'penalty'
+  /** FIN-07: payment of a deferred invoice, the price of a claim sold and the surplus of enforced collateral. */
+  | 'invoice'
+  | 'receivable'
+  | 'surplus'
   /** FIN-01: loans, their principal and interest, savings and their return. */
   | 'loan'
   | 'repayment'
@@ -365,6 +369,8 @@ export interface FirmReport {
   /** FIN-01: interest charged this week (a cost, not part of EBITDA) and debt at its end. */
   interest?: Cents;
   debt?: Cents;
+  /** FIN-07: result on the company's own claims: loss set aside, its release and sales. */
+  receivables?: Cents;
   capacity: Qty;
   planned: Qty;
   output: Qty;
@@ -411,7 +417,7 @@ export interface FirmReport {
 }
 
 /** FIN-01: why money is borrowed. */
-export type LoanPurpose = 'investment' | 'working' | 'liquidity' | 'shares' | 'venture';
+export type LoanPurpose = 'investment' | 'working' | 'liquidity' | 'shares' | 'venture' | 'rescue';
 
 /** Shares pledged by an investor; they stay their property until enforced. */
 export interface Pledge {
@@ -461,6 +467,96 @@ export interface Loan {
   /** Latest payments. */
   history: { turn: number; principal: Cents; interest: Cents }[];
   closed?: number;
+  /** FIN-07: present once the claim was bought from the original lender. */
+  lot?: ReceivableLot;
+  /** FIN-07: what the money of a rescue loan was really spent on. */
+  use?: RescueUse;
+}
+
+/** FIN-07: the books of a claim's current owner after buying it. */
+export interface ReceivableLot {
+  originator: AccountId;
+  /** Price paid by the current owner and the part of it not yet returned. */
+  cost: Cents;
+  basis: Cents;
+  /** Balance bought and not yet repaid, and the interest in it. */
+  face: Cents;
+  interestBought: Cents;
+  since: number;
+  /** Cash and collateral received by the current owner, and the realised result. */
+  received: Cents;
+  gain: Cents;
+  /** Changes of owner, oldest first. */
+  history: { turn: number; from: AccountId; to: AccountId; price: Cents; owed: Cents }[];
+}
+
+export interface RescueUse {
+  arrears: Cents;
+  claims: Cents;
+  debt: Cents;
+  repairs: Cents;
+  operations: Cents;
+}
+
+export type ReceivableStatus = 'current' | 'late' | 'defaulted' | 'paid';
+
+/** FIN-07: a claim offered for sale by its owner. */
+export interface DebtListing {
+  id: string;
+  receivableId: string;
+  seller: AccountId;
+  price: Cents;
+  /** Balance and status the price refers to. */
+  owedAt: Cents;
+  statusAt: ReceivableStatus;
+  made: number;
+  expires: number;
+  /** A counter offer is addressed to one buyer only. */
+  to?: AccountId;
+  status: 'open' | 'sold' | 'withdrawn' | 'expired';
+  note?: string;
+}
+
+/** FIN-07: a binding offer to buy; its price is held in escrow. */
+export interface DebtBid {
+  id: string;
+  receivableId: string;
+  bidder: AccountId;
+  price: Cents;
+  escrow: Cents;
+  owedAt: Cents;
+  statusAt: ReceivableStatus;
+  made: number;
+  expires: number;
+  status: 'open' | 'accepted' | 'rejected' | 'countered' | 'withdrawn' | 'expired';
+  note?: string;
+}
+
+export interface DebtTrade {
+  id: string;
+  turn: number;
+  receivableId: string;
+  kind: 'loan' | ContractClaim['kind'];
+  debtor: AccountId;
+  seller: AccountId;
+  buyer: AccountId;
+  price: Cents;
+  /** Balance transferred and the value the seller carried it at. */
+  owed: Cents;
+  carrying: Cents;
+  status: ReceivableStatus;
+  secured: boolean;
+}
+
+export interface DebtState {
+  listings: DebtListing[];
+  bids: DebtBid[];
+  trades: DebtTrade[];
+  seq: number;
+  /** All trades of the career, including those no longer kept in detail. */
+  totals: { trades: number; volume: Cents; owed: Cents; factored: Cents };
+  /** Overdue debts per sector at the last public notice. */
+  watch: Record<string, Cents>;
 }
 
 export interface Deposit {
@@ -517,6 +613,8 @@ export interface BankBooks {
   losses: Cents;
   recovered: Cents;
   insolvent?: boolean;
+  /** FIN-07: gain or loss on claims sold. */
+  saleResult?: Cents;
 }
 
 /** FIN-05: price of a supply contract: fixed per unit, or a multiple of the sector's reference price at the opening of each week. */
@@ -538,6 +636,8 @@ export interface ContractTerms {
   idleFee: number;
   /** Share of the price owed for quantity a party fails to deliver or pay for. */
   penalty: number;
+  /** FIN-07: weeks between a delivery and its payment; absent or 0 = paid on delivery. */
+  credit?: number;
 }
 
 export type ContractStatus = 'active' | 'breached' | 'suspended' | 'completed' | 'terminated';
@@ -576,16 +676,24 @@ export interface SupplyContract extends ContractTerms {
   history: { turn: number; due: Qty; delivered: Qty; price: Cents; market: Cents; amount: Cents; reason: Shortfall }[];
 }
 
-/** A debt left by a contract: an unpaid refund, penalty or fee. The id is stable (for FIN-07). */
+/**
+ * A debt left by a contract: a refund, penalty or fee, or since FIN-07 the invoice
+ * of a delivery with deferred payment. The id is stable; the creditor may change.
+ */
 export interface ContractClaim {
   id: string;
   contractId: string;
   debtor: FirmId;
-  creditor: FirmId;
-  kind: 'refund' | 'penalty' | 'idle';
+  creditor: AccountId;
+  kind: 'refund' | 'penalty' | 'idle' | 'invoice';
   amount: Cents;
   paid: Cents;
   since: number;
+  /** FIN-07: week in which payment falls due; absent = at once. */
+  due?: number;
+  /** FIN-07: loss the owner sets aside. */
+  provision?: Cents;
+  lot?: ReceivableLot;
 }
 
 export interface ContractOffer {
@@ -637,6 +745,8 @@ export interface FirmState {
   owed?: Cents;
   /** FIN-05: the board negotiates standard contracts for its owner. */
   contractsDelegated?: boolean;
+  /** FIN-07: the board sells invoices and answers bids for its owner. */
+  factoringDelegated?: boolean;
   /** WORLD-02: shares in existence when not the usual 100. */
   issued?: number;
   /** WORLD-02: false for a private company, not quoted on the exchange. */
@@ -846,6 +956,14 @@ export type Order =
   | { type: 'contract-reply'; firmId: FirmId; offerId: string; answer: 'accept' | 'reject' | 'counter'; terms?: ContractTerms }
   | { type: 'contract-act'; firmId: FirmId; contractId: string; action: 'terminate' | 'withhold' | 'resume' }
   | { type: 'contract-delegate'; firmId: FirmId; on: boolean }
+  /** FIN-07: the market in claims. `firmId` is the debtor or the selling company, for navigation. */
+  | { type: 'debt-sell'; firmId: FirmId; receivableId: string; price: Cents }
+  | { type: 'debt-withdraw'; firmId: FirmId; offerId: string }
+  | { type: 'debt-buy'; firmId: FirmId; listingId: string }
+  | { type: 'debt-bid'; firmId: FirmId; receivableId: string; price: Cents }
+  | { type: 'debt-answer'; firmId: FirmId; bidId: string; answer: 'accept' | 'reject' | 'counter'; price?: Cents }
+  | { type: 'debt-factor'; firmId: FirmId; receivableId: string; bank: AccountId }
+  | { type: 'debt-delegate'; firmId: FirmId; on: boolean }
   /** FIN-01: a bank loan to oneself or to a company one runs. */
   | { type: 'borrow'; firmId: FirmId; borrower: AccountId; lender: AccountId; amount: Cents; term: number; purpose: LoanPurpose; collateral: Pledge[] }
   | { type: 'repay'; firmId: FirmId; loanId: string; amount: Cents }
@@ -1080,6 +1198,8 @@ export interface GameState {
   finance?: FinanceState;
   /** FIN-05: supply contracts, negotiations and contract debts. */
   contracts?: ContractState;
+  /** FIN-07: offers and trades of claims; the claims themselves stay loans and contract debts. */
+  debt?: DebtState;
   /** ECO-13B: books of the market maker and of the household savings fund. */
   institutions?: { marketFund: Institution; savingsFund: Institution };
   /** WORLD-02: share offerings of the retained history. */

@@ -19,6 +19,7 @@ export const SHORTFALL: Record<Shortfall, string> = {
 
 export const priceText = (terms: Pick<ContractTerms, 'pricing'>): string =>
   terms.pricing.type === 'fixed' ? `stała ${money(terms.pricing.price)}` : `indeks ${percent(terms.pricing.multiplier, 1)} ceny referencyjnej`;
+export const paymentText = (terms: Pick<ContractTerms, 'credit'>): string => (terms.credit ? `płatność po ${terms.credit} tyg.` : '');
 
 /** Contracts as the player may know them: own companies in full, others as published. */
 export function knownContracts(balance: Balance, game: GameState): { contract: SupplyContract; mine: boolean; open: boolean }[] {

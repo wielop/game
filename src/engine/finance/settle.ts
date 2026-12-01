@@ -9,6 +9,7 @@ import { BANK_NAMES, BANKS, type BankId } from '../config/finance';
 import { firmConfig, INVESTOR_NAMES } from '../config/world';
 import { shuffled } from '../capital/order';
 import { holding } from '../exchange';
+import { receive, writeOff } from '../debt/lot';
 import { transfer } from '../ledger';
 import type {
   AccountId, Cents, Deposit, FirmId, GameState, InvestorId, Loan, LoanApplication, LoanPurpose, NewsItem, Order, Pledge,
@@ -49,6 +50,7 @@ export function creditContext(state: GameState, economy?: CreditContext['economy
   return {
     balanceVersion: state.balanceVersion, turn: state.turn, accounts: state.accounts, shares: state.shares, firms: state.firms,
     valuationHistory: state.valuationHistory, ventures: state.ventures, companies: state.companies, finance: state.finance, economy,
+    contracts: state.contracts,
   };
 }
 
@@ -130,6 +132,8 @@ export function payLoan(state: GameState, loan: Loan, amount: Cents): { interest
   loan.paidInterest += interest;
   loan.paidPrincipal += principal;
   loan.unspent = Math.min(loan.unspent, loan.outstanding);
+  // FIN-07: a bought loan returns its cost first in proportion; the rest is the owner's result.
+  if (loan.lot) receive(loan.lot, interest + principal, interest);
   if (interest + principal > 0) {
     const entry = loan.history.at(-1);
     if (entry?.turn === turn) {
@@ -150,6 +154,7 @@ export function closeIfPaid(loan: Loan, turn: number): void {
   loan.provision = 0;
   loan.unspent = 0;
   loan.collateral = [];
+  if (loan.lot) writeOff(loan.lot);
 }
 
 /** Accepts a private offer if the lender still has the money and the pledges are free. */
@@ -301,7 +306,8 @@ function openApplication(state: GameState, weeks: number, terms: Omit<LoanApplic
 /**
  * The board of a company without an owner, at its review: when a worthwhile
  * project or overdue bills exceed the cash, it first asks in public; if nobody
- * lends by the next review, it goes to the cheapest bank.
+ * lends by the next review, it goes to the cheapest bank. Returns whether a request
+ * is now pending or money was borrowed.
  */
 export function boardFinance(
   balance: Balance,
@@ -310,12 +316,33 @@ export function boardFinance(
   firmId: FirmId,
   need: { amount: Cents; purpose: LoanPurpose },
   news: NewsItem[],
-): void {
+): boolean {
   const finance = state.finance!;
-  if (need.amount < 500_000 || finance.loans.some((l) => l.borrower === firmId && isOpen(l))) return;
-  if (finance.applications.some((a) => a.borrower === firmId && a.status === 'open')) return;
+  // FIN-07: a rescue may be sought while another loan is open, even one in arrears.
+  const rescue = need.purpose === 'rescue';
+  if (need.amount < 500_000 || finance.loans.some((l) => l.borrower === firmId && isOpen(l) && (!rescue || l.purpose === 'rescue' || l.status === 'defaulted'))) return false;
+  if (finance.applications.some((a) => a.borrower === firmId && a.status === 'open')) return true;
   const view = creditContext(state, economy);
   const earlier = finance.applications.some((a) => a.borrower === firmId && a.status === 'expired' && state.turn - a.made <= 12);
+  if (rescue) {
+    // Ask in public for what restores the company, or for the larger part a lender could still expect back.
+    for (const share of [1, 0.6]) {
+      const request = { borrower: firmId, amount: Math.round(need.amount * share), term: 52, purpose: need.purpose, collateral: [] };
+      const bank = bestBank(balance, view, request);
+      if (earlier && bank) {
+        createLoan(state, { ...request, lender: bank.bank, rate: bank.decision.rate }, news);
+        return true;
+      }
+      const neutral = assessCredit(balance, view, request, 'player');
+      if (!neutral.approved) continue;
+      const maxRate = Math.min(balance.finance!.rateBand[1], Math.round((neutral.rate + 0.08) * 100) / 100);
+      openApplication(state, balance.finance!.applicationWeeks, { ...request, by: 'board', maxRate });
+      financeNews(news, state.turn, `rescue-${firmId}`, `${partyName(firmId)} szuka finansowania ratunkowego`,
+        `Potrzebuje ${money(request.amount)} na przywrócenie działalności; zapłaci najwyżej ${percent(maxRate)} rocznie. Oferty w „Wierzytelnościach”.`, [firmId], true);
+      return true;
+    }
+    return false;
+  }
   // Ask only for what a bank would really lend: no invented requests.
   let amount = need.amount;
   let offer = bestBank(balance, view, { borrower: firmId, amount, term: 52, purpose: need.purpose, collateral: [] });
@@ -323,11 +350,12 @@ export function boardFinance(
     amount = Math.round(amount * 0.6);
     offer = bestBank(balance, view, { borrower: firmId, amount, term: 52, purpose: need.purpose, collateral: [] });
   }
-  if (!offer) return;
+  if (!offer) return false;
   if (earlier) createLoan(state, { lender: offer.bank, borrower: firmId, amount, rate: offer.decision.rate, term: 52, purpose: need.purpose, collateral: [] }, news);
   else {
     openApplication(state, balance.finance!.applicationWeeks, {
       borrower: firmId, by: 'board', amount, term: 52, purpose: need.purpose, maxRate: offer.decision.rate, collateral: [],
     });
   }
+  return true;
 }

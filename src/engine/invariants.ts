@@ -1,6 +1,8 @@
 /** Hard checks run after every resolved week and after loading a save. */
 import { ventureEscrow } from './ventures';
 import { isOpen, owed } from './finance/books';
+import { bidEscrow, receivableOf } from './debt/books';
+import { carrying } from './debt/lot';
 import { sharesOf } from './shares';
 import { worldOf } from './config/world';
 import { balanceOf } from './config/versions';
@@ -119,12 +121,33 @@ export function checkInvariants(state: GameState): void {
     }
     for (const claim of book.claims) {
       if (claim.paid < 0 || claim.paid > claim.amount) fail(`Invalid claim ${claim.id}`);
-      add(assets, claim.creditor, claim.amount - claim.paid);
-      add(debts, claim.debtor, claim.amount - claim.paid);
+      const due = claim.amount - claim.paid;
+      const provision = claim.provision ?? 0;
+      if (provision < 0 || provision > claim.amount) fail(`Invalid provision of claim ${claim.id}`);
+      if (!Object.hasOwn(state.accounts, claim.creditor) || claim.creditor === claim.debtor) fail(`Invalid creditor of claim ${claim.id}`);
+      add(assets, claim.creditor, carrying(due, provision, claim.lot));
+      add(debts, claim.debtor, due);
     }
     for (const firm of Object.values(state.firms)) {
       if ((firm.advances ?? 0) !== (assets[firm.id] ?? 0)) fail(`Prepayments and claims of ${firm.id} do not match its contracts`);
       if ((firm.owed ?? 0) !== (debts[firm.id] ?? 0)) fail(`Contract debts of ${firm.id} do not match its contracts`);
+    }
+  }
+
+  // FIN-07: offers hold exactly their money, a claim is offered once, books of bought claims are sound.
+  if (state.debt) {
+    const listed = new Set<string>();
+    for (const l of state.debt.listings) {
+      if (l.status !== 'open') continue;
+      if (listed.has(l.receivableId)) fail(`Claim ${l.receivableId} is offered twice`);
+      listed.add(l.receivableId);
+      if (!(l.price > 0) || receivableOf(state, l.receivableId)?.creditor !== l.seller) fail(`Invalid sale offer ${l.id}`);
+    }
+    for (const b of state.debt.bids) {
+      if (b.status === 'open' ? b.escrow !== b.price || b.price <= 0 : b.escrow !== 0) fail(`Invalid money held for bid ${b.id}`);
+    }
+    for (const x of [...(state.finance?.loans ?? []), ...(state.contracts?.claims ?? [])]) {
+      if (x.lot && (x.lot.basis < 0 || x.lot.face < 0 || x.lot.basis > x.lot.cost)) fail(`Invalid books of bought claim ${x.id}`);
     }
   }
 
@@ -139,6 +162,7 @@ export function checkInvariants(state: GameState): void {
   // Money held for bids is exactly what the open ones set aside.
   if (state.tenders || state.ventures) {
     const held =
+      bidEscrow(state.debt) +
       (state.contracts?.offers ?? []).filter((o) => o.status === 'open').reduce((a, o) => a + o.escrow, 0) +
       (state.tenders ?? []).filter((t) => t.status === 'open').reduce((a, t) => a + t.escrow, 0) +
       (state.ventures ?? []).reduce((a, v) => a + ventureEscrow(v), 0);

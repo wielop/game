@@ -64,3 +64,8 @@ podnoszą. Wartość przyszłych dostaw nie jest gotówką ani zabezpieczeniem.
 
 Rozliczone umowy zostają trzy okna kariery (156 tyg.), potem tylko sumy (`archive`); niespłacone roszczenia i ich
 umowy — bez ograniczeń.
+
+## Odroczona płatność (FIN-07)
+
+Warunek `credit` kontraktu zamienia część gotówkową dostawy w fakturę z terminem; patrz `FACTORING_DESIGN.md`.
+W `fin07` zaległe długi kontraktowe płaci się według tygodnia terminu, a równe terminy proporcjonalnie.

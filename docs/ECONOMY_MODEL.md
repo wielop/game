@@ -257,3 +257,12 @@ Umowy między spółkami wchodzą w przydział towarów przed rynkiem otwartym: 
 rezerwacją → pozostałe umowy → rynek. Ilość z umowy zastępuje zamówienie na rynku, więc popytu nie liczy się dwa
 razy. Przed produkcją zarządy i strony negocjują; po dostawach zalicza się przedpłaty, nalicza kary i płaci zaległe
 roszczenia. Ceny z umów nie wpływają na cenę referencyjną. Szczegóły: `CONTRACT_SETTLEMENT_DESIGN.md`.
+
+## Wierzytelności od 0.2.2 (`fin07`)
+
+Rynek wierzytelności rozlicza się po finansach, przed kontraktami i produkcją. Dostawy na kredyt nie ruszają
+gotówki w tygodniu dostawy (przychód i należność / towar i zobowiązanie). Po zapłacie długów kontraktowych liczone są
+odpisy należności; spółka ma w wyniku netto pozycję `receivables` (odpis, jego rozwiązanie, wynik sprzedaży), więc
+Δ kapitału = wynik − dywidendy nadal się zgadza. Dywidendy blokuje tylko przeterminowany dług; gotówka na otwarte
+faktury zostaje w spółce. Majątek inwestora liczy kupione wierzytelności najwyżej po koszcie. Pierwszeństwo płatności:
+`DEBT_MARKET_DESIGN.md`.

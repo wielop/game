@@ -57,6 +57,16 @@ export function compact(state: GameState): void {
     f.applications = f.applications.filter((a) => a.status === 'open' || a.made >= state.turn - 13);
     f.offers = f.offers.filter((o) => o.status === 'offered' || o.made >= state.turn - 13);
   }
+  if (state.debt) {
+    const book = state.debt;
+    book.listings = book.listings.filter((l) => l.status === 'open' || l.made >= state.turn - 13);
+    book.bids = book.bids.filter((b) => b.status === 'open' || b.made >= state.turn - 13);
+    book.trades = book.trades.filter((t) => t.turn >= first);
+    // Paid invoices are many: a quarter is enough, bought claims stay a year.
+    state.contracts!.claims = state.contracts!.claims.filter(
+      (c) => c.paid < c.amount || (c.lot ? c.since >= first : c.kind !== 'invoice' || (c.due ?? c.since) >= state.turn - 13),
+    );
+  }
   if (state.contracts) {
     const book = state.contracts;
     book.offers = book.offers.filter((o) => o.status === 'open' || o.made >= state.turn - 13);

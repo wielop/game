@@ -9,6 +9,7 @@ import type { VentureRules } from './ventures';
 import type { CompetitionRules } from '../competition';
 import type { InvestmentRules } from './investment';
 import type { ContractRules } from './contracts';
+import type { DebtRules } from './debt';
 import type { FinanceRules } from './finance';
 import type { CapitalIncomeRules, ConsumerImportRules, ForeignRules, SavingsRules, ServiceRules } from './savings';
 import type { BySector, Cents, CyclePhase, DividendPolicy, MaintenanceLevel, SystemAccountId } from '../types';
@@ -58,6 +59,8 @@ export interface Balance {
   };
   /** FIN-05: supply contracts; absent = only the open market. */
   contracts?: ContractRules;
+  /** FIN-07: trade in claims, deferred payment, factoring and rescue finance. */
+  debt?: DebtRules;
   /** FIN-01: banks, savings, loans and collateral; absent = no credit. */
   finance?: FinanceRules;
   /** ECO-13B: market maker, household savings fund and foreign owners; absent = one market fund. */

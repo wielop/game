@@ -30,9 +30,11 @@ export interface ContractStyle {
   threshold: number;
   /** Signs between its own companies first. */
   integrate: boolean;
+  /** FIN-07: weeks of deferred payment it asks for as a buyer even when it has cash. */
+  credit: number;
 }
 
-const NEUTRAL: ContractStyle = { cover: 0.35, weeks: 13, fixedAt: 0.04, prepay: 0.15, reserve: false, threshold: -0.004, integrate: false };
+const NEUTRAL: ContractStyle = { cover: 0.35, weeks: 13, fixedAt: 0.04, prepay: 0.15, reserve: false, threshold: -0.004, integrate: false, credit: 0 };
 
 export const CONTRACT_STYLES: Record<string, Partial<ContractStyle>> = {
   // Secures strategic supply and books it away from rivals, paying for it.
@@ -40,21 +42,21 @@ export const CONTRACT_STYLES: Record<string, Partial<ContractStyle>> = {
   // The industrialist contracts what growth needs.
   hale: { cover: 0.55, weeks: 26, threshold: -0.01 },
   // Negotiator and integrator.
-  mercer: { cover: 0.5, integrate: true, threshold: -0.008 },
+  mercer: { cover: 0.5, integrate: true, threshold: -0.008, credit: 4 },
   // Chooses fixed or indexed by the price outlook and drives a hard bargain.
   voss: { cover: 0.4, fixedAt: 0.015, threshold: 0.004 },
   // Pays in advance where money is needed.
   crowe: { cover: 0.4, prepay: 0.3, threshold: 0 },
   sterling: { cover: 0.3, weeks: 13, threshold: 0.002 },
-  wolfe: { cover: 0.25, weeks: 4, fixedAt: 0.01 },
+  wolfe: { cover: 0.25, weeks: 4, fixedAt: 0.01, credit: 4 },
   brandt: { cover: 0.45, weeks: 52, fixedAt: 0.02 },
   lindqvist: { cover: 0.4, weeks: 26 },
   raman: { cover: 0.5, integrate: true },
-  reyes: { cover: 0.45, reserve: true },
+  reyes: { cover: 0.45, reserve: true, credit: 2 },
   falk: { cover: 0.25, threshold: 0.006 },
   zielinski: { cover: 0.45 },
   duval: { cover: 0.4, integrate: true },
-  cross: { cover: 0.3, weeks: 4 },
+  cross: { cover: 0.3, weeks: 4, credit: 2 },
 };
 
 export const styleOf = (controller: string | null): ContractStyle => ({ ...NEUTRAL, ...(controller ? CONTRACT_STYLES[controller] : {}) });
@@ -87,6 +89,25 @@ const percentPrice = (terms: ContractTerms, factor: number): ContractTerms => ({
     ? { type: 'fixed', price: Math.round(terms.pricing.price * factor) }
     : { type: 'indexed', multiplier: Math.round(terms.pricing.multiplier * factor * 1000) / 1000 },
 });
+
+/**
+ * FIN-07: how long a buyer asks to wait with payment: four weeks when it is short
+ * of money or saving for a project, two when its cash covers little beyond the
+ * month's bills, otherwise what its character asks.
+ */
+function wantedCredit(balance: Balance, draft: GameState, buyer: FirmId, style: ContractStyle): number {
+  const firm = draft.firms[buyer];
+  if (!balance.debt || firm.reports.length < 4) return 0;
+  if (needsMoney(balance, draft, buyer)) return 4;
+  return draft.accounts[buyer] < 16 * profile(balance, firm).fixedCost ? Math.max(2, style.credit) : style.credit;
+}
+
+/** Terms with deferred payment and the price that pays the seller for waiting, if allowed. */
+function onCredit(balance: Balance, draft: GameState, seller: FirmId, buyer: FirmId, terms: ContractTerms, weeks: number): ContractTerms | undefined {
+  if (!weeks || terms.prepay || !terms.penalty) return undefined;
+  const result = percentPrice({ ...terms, credit: weeks }, 1 + 0.0025 * weeks);
+  return termsError(balance, draft, seller, buyer, result) ? undefined : result;
+}
 
 /** Answers one offer addressed to a company run by its board. */
 function answer(balance: Balance, draft: GameState, offer: ContractOffer, news: NewsItem[]): void {
@@ -220,6 +241,8 @@ function propose(balance: Balance, draft: GameState, firmId: FirmId): void {
         if (paid.pricing.type === 'indexed') paid.pricing = { type: 'indexed', multiplier: Math.round((paid.pricing.multiplier - 0.12 * style.prepay) * 1000) / 1000 };
         if (ask(supplier.id, firmId, paid)) return;
       }
+      const later = onCredit(balance, draft, supplier.id, firmId, t, wantedCredit(balance, draft, firmId, style));
+      if (later && ask(supplier.id, firmId, later)) return;
       if (ask(supplier.id, firmId, t)) return;
     }
   }
@@ -245,6 +268,11 @@ function propose(balance: Balance, draft: GameState, firmId: FirmId): void {
     if (t.pricing.type === 'indexed' && t.penalty) t.pricing = { type: 'indexed', multiplier: 0.97 };
     if (needsMoney(balance, draft, firmId) && t.penalty) {
       if (ask(firmId, buyer.id, { ...t, prepay: 0.2, pricing: { type: 'indexed', multiplier: 0.95 } })) return;
+    }
+    // A seller short of customers offers time to pay, if it can afford to wait.
+    if (balance.debt && !needsMoney(balance, draft, firmId)) {
+      const later = onCredit(balance, draft, firmId, buyer.id, t, 2);
+      if (later && ask(firmId, buyer.id, later)) return;
     }
     if (ask(firmId, buyer.id, t)) return;
   }

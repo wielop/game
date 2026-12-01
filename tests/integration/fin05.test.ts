@@ -102,7 +102,7 @@ describe('balances and rights', () => {
     const old = createGame({ scenarioId: CAREER_SCENARIO, seed: 'con', turns: null, balanceVersion: 'fin01' });
     expect(old.contracts).toBeUndefined();
     expect(start().accounts).toEqual(old.accounts);
-    expect(DEFAULT_BALANCE_VERSION).toBe('fin05');
+    expect(DEFAULT_BALANCE_VERSION).toBe('fin07');
   });
 
   it('lets only the controller sign, with the same checks for the player and a competitor', () => {

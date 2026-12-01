@@ -5,6 +5,8 @@ import { firmConfig, worldOf } from '../config/world';
 import type { OrderContext } from '../orders';
 import type { AccountId, Cents, InvestorId, Order, Pledge } from '../types';
 import { isOpen, owed } from './books';
+import { rescueNeed } from '../debt/rescue';
+import type { CreditContext } from './credit';
 
 export type FinanceOrder = Extract<Order, { type: 'borrow' | 'repay' | 'deposit' | 'withdraw' | 'apply' | 'lend' | 'accept-loan' }>;
 
@@ -60,6 +62,12 @@ export function checkFinanceOrder(context: OrderContext, investorId: InvestorId,
       if (!rules.loanTerms.includes(order.term)) return result(key, 'Niedostępny okres spłaty.');
       const investor = order.borrower === investorId;
       if (investor !== (order.purpose === 'shares') && order.purpose !== 'venture') return result(key, 'Cel finansowania nie pasuje do pożyczkobiorcy.');
+      if (order.purpose === 'rescue') {
+        if (!balance.debt || !context.firms[order.borrower]) return result(key, 'Finansowanie ratunkowe dotyczy spółek w nowszej karierze.');
+        const need = rescueNeed(balance, context as unknown as CreditContext, order.borrower);
+        if (need.total <= 0) return result(key, 'Spółka nie ma dziś potrzeby ratunkowej.');
+        if (order.amount > Math.round(balance.debt.rescueCover * need.total)) return result(key, 'Kwota przekracza rozpoznaną potrzebę ratunkową.');
+      }
       const error = collateralError(order.collateral);
       if (error) return result(key, error);
       if (order.type === 'borrow') {

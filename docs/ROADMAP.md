@@ -5,6 +5,8 @@ Gra jest **karierą bez limitu czasu** (decyzja właściciela, 2026-11-29). Każ
 
 ## Zrobione
 
+- **FIN-07** (0.2.2): rynek wierzytelności, odroczone płatności, faktoring, finansowanie ratunkowe.
+  `DEBT_MARKET_DESIGN.md`, `FACTORING_DESIGN.md`, `FIN_07_REPORT.md`.
 - **M0** silnik, **M1** pierwszy grywalny scenariusz (0.1.0).
 - **BAL-01** (0.1.1): wersjonowany balans, konserwacja, laboratorium, kariera bez limitu ze stabilną gospodarką.
 - **FIN-05** (0.2.1): kontrakty dostaw — negocjacje, ceny stałe i indeksowane, przedpłaty, rezerwacje, kontrakty
@@ -28,16 +30,19 @@ Gra jest **karierą bez limitu czasu** (decyzja właściciela, 2026-11-29). Każ
 - **DOM-01** (0.1.2): żywa gospodarka — koniunktura, dynamiczne awarie i naprawy, zdarzenia popytowe i sektorowe,
   skalibrowane sygnały, reguła uprawnień zarządu. Szczegóły: `DOMINO_SYSTEM.md`, `DOM_01_REPORT.md`.
 
-## Następne — kolejność wynika z tego, co dziś psuje karierę
+## Następne
 
-| # | Zadanie | Cel | Co rozwiązuje |
+| # | Zadanie | Priorytet | Cel |
 |---|---|---|---|
-| 1 | **FIN-07** (kolejność wg właściciela) | handel wierzytelnościami, faktoring, inwestowanie w zadłużone spółki | należności z FIN-01 i FIN-05 mają stałe identyfikatory |
-| 2 | **M2** reszta finansów (FIN-13) | upadłość, restrukturyzacja i aukcje | realne bankructwo (zastąpi ochronę gotówki obrotowej). Warunek: rentowność niższa niż koszt kredytu (D-39) |
-| 3 | **TIME-01** | czas gry | odłożone przez właściciela |
+| 1 | **AI-01A — Strategic Rivals** | **wysoki** (playtest 002) | rywale budują gospodarkę, poziomy trudności, delegowanie, rankingi gospodarcze (`AI_01A_DIRECTION.md`); osobny prompt właściciela |
+| 2 | **Balans CORE (D-39)** | **obowiązkowy** | wyceny startowe, dywidendy wobec kosztu finansowania; warunek sensownego AI-01A i FIN-13 |
+| 3 | **FIN-13** | po powyższych | bankructwa, restrukturyzacje, likwidacje i aukcje majątku |
+| 4 | **TIME-01** | odłożone | czas gry |
 
-Danina od gotówki inwestorów to nadal dług projektowy (właściciel jej nie akceptuje jako docelowej): ECO-13B
-pokazało, że potrzebne jest ujście oszczędności, a FIN-01, że same lokaty i kredyty nim nie są (D-37).
+Kolejność 1–3 do potwierdzenia przez właściciela (po FIN-07 wskazał FIN-13 w prompcie, a w uwadze z playtestu AI-01A
+„przed dalszą rozbudową mechanik” — nowsza uwaga ma tu pierwszeństwo).
+
+Danina od gotówki inwestorów to nadal dług projektowy (D-37).
 
 ## Dalej (M3)
 

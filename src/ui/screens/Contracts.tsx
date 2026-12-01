@@ -9,10 +9,10 @@ import { checkOrders } from '../../engine/orders';
 import { toQty, toUnits, valueOf } from '../../engine/resources';
 import { publicView } from '../../engine/view';
 import type { ContractOffer, ContractTerms, Order, SectorId, SupplyContract } from '../../engine/types';
-import { CONTRACT_STATUS, knownContracts, priceText, SHORTFALL } from '../components/ContractViews';
+import { CONTRACT_STATUS, knownContracts, paymentText, priceText, SHORTFALL } from '../components/ContractViews';
 import { FirmLink, Panel, Stat } from '../components/common';
 import { useUi } from '../context';
-import { amount, firmName, money, percent, sectorName, signedMoney, signedPercent } from '../format';
+import { amount, firmName, money, partyLabel, percent, sectorName, signedMoney, signedPercent } from '../format';
 import { withOrder } from '../useGame';
 
 const TABS = [['active', 'Moje kontrakty'], ['new', 'Nowa oferta'], ['talks', 'Negocjacje'], ['market', 'Rynek kontraktów'], ['closed', 'Zakończone']] as const;
@@ -36,23 +36,24 @@ const num = (text: string) => Number(text.replace(',', '.')) || 0;
 
 interface Draft {
   weekly: string; weeks: number; delay: number; pricing: 'indexed' | 'fixed'; price: string; multiplier: string;
-  prepay: string; reserved: boolean; penalty: string; idle: string;
+  prepay: string; reserved: boolean; penalty: string; idle: string; credit?: number;
 }
 
 const toTerms = (product: SectorId, d: Draft): ContractTerms => ({
   product, weekly: toQty(num(d.weekly)), weeks: d.weeks, delay: d.delay,
   pricing: d.pricing === 'fixed' ? { type: 'fixed', price: Math.round(num(d.price) * 100) } : { type: 'indexed', multiplier: num(d.multiplier) / 100 },
-  prepay: num(d.prepay) / 100, reserved: d.reserved, penalty: num(d.penalty) / 100, idleFee: num(d.idle) / 100,
+  prepay: num(d.prepay) / 100, reserved: d.reserved, penalty: num(d.penalty) / 100, idleFee: num(d.idle) / 100, ...(d.credit ? { credit: d.credit } : {}),
 });
 
 const toDraft = (t: ContractTerms): Draft => ({
   weekly: String(toUnits(t.weekly)), weeks: t.weeks, delay: t.delay, pricing: t.pricing.type,
   price: t.pricing.type === 'fixed' ? String(t.pricing.price / 100) : '', multiplier: t.pricing.type === 'indexed' ? String(Math.round(t.pricing.multiplier * 1000) / 10) : '100',
   prepay: String(Math.round(t.prepay * 100)), reserved: t.reserved, penalty: String(Math.round(t.penalty * 100)), idle: String(Math.round(t.idleFee * 100)),
+  ...(t.credit ? { credit: t.credit } : {}),
 });
 
 function TermsForm({ draft, set, terms, product }: { draft: Draft; set: (d: Draft) => void; terms: number[]; product: SectorId }) {
-  const { game } = useUi();
+  const { game, rules } = useUi();
   const change = (part: Partial<Draft>) => set({ ...draft, ...part });
   return (
     <div className="form-grid">
@@ -74,6 +75,14 @@ function TermsForm({ draft, set, terms, product }: { draft: Draft; set: (d: Draf
         ? <label>Cena za jednostkę ($; dziś {money(game.prices[product])})<input value={draft.price} onChange={(e) => change({ price: e.target.value })} data-testid="offer-price" /></label>
         : <label>% ceny referencyjnej<input value={draft.multiplier} onChange={(e) => change({ multiplier: e.target.value })} data-testid="offer-multiplier" /></label>}
       <label>Przedpłata (% wartości)<input value={draft.prepay} onChange={(e) => change({ prepay: e.target.value })} data-testid="offer-prepay" /></label>
+      {rules.debt && (
+        <label>Płatność za dostawę
+          <select value={draft.credit ?? 0} onChange={(e) => change({ credit: Number(e.target.value) })} data-testid="offer-credit">
+            <option value={0}>od razu</option>
+            {rules.debt.creditTerms.map((w) => <option key={w} value={w}>po {w} tygodniach</option>)}
+          </select>
+        </label>
+      )}
       <label>Kara umowna (%)<input value={draft.penalty} onChange={(e) => change({ penalty: e.target.value })} data-testid="offer-penalty" /></label>
       <label>Opłata za nieodebrane (%)<input value={draft.idle} onChange={(e) => change({ idle: e.target.value })} data-testid="offer-idle" /></label>
       <label className="check"><input type="checkbox" checked={draft.reserved} onChange={(e) => change({ reserved: e.target.checked })} data-testid="offer-reserved" /> Rezerwacja mocy (pierwszeństwo przed innymi umowami)</label>
@@ -122,6 +131,12 @@ function Preview({ seller, buyer, side, terms, skip }: { seller: string; buyer: 
         Ocena dla {firmName(side === 'seller' ? seller : buyer)}: <b className={mine.score >= 0 ? 'up' : 'down'}>{signedPercent(mine.score)}</b> ({mine.parts.map((p) => `${p.label} ${signedPercent(p.value)}`).join(', ') || 'jak na rynku'}){mine.refuse ? ` — uwaga: ${mine.refuse}` : ''}.<br />
         Ta sama miara dla drugiej strony: <b className={theirs.score >= 0 ? 'up' : 'down'}>{signedPercent(theirs.score)}</b>{theirs.refuse ? ` — ${theirs.refuse}` : ''}. Zarząd może ocenić warunki surowiej lub łagodniej.
       </p>
+      {terms.credit ? (
+        <p className="gold" data-testid="credit-note">
+          Płatność po {terms.credit} tyg.: {side === 'buyer' ? 'dostajesz towar teraz, a dług powstaje po dostawie i trzeba go zapłacić w terminie' : 'sprzedajesz na kredyt — dopóki odbiorca nie zapłaci, masz fakturę zamiast gotówki; możesz ją sprzedać w „Wierzytelnościach”, a gdy nie zapłaci, tracisz'}.
+          Gdy odbiorca ma przeterminowany dług, kolejne dostawy są za gotówkę.
+        </p>
+      ) : null}
       <p className="muted">
         Kontrahent {firmName(other)}: gotówka {money(game.accounts[other])}, zaległości {money(risk.arrears)}, zobowiązania z kontraktów {money(risk.owed ?? 0)}, umowy z niewykonaniem po jego stronie: {failures}.
         {related(rules, game, seller, buyer) && ' Spółki powiązane: tylko cena indeksowana blisko rynku, bez przedpłat i kar.'} Prognoza nie gwarantuje realizacji.
@@ -196,7 +211,7 @@ function Incoming({ offer }: { offer: ContractOffer }) {
       <h3>{firmName(offer.from)} → {firmName(offer.to)}: {ends ? 'rozwiązanie umowy za porozumieniem' : offer.amends ? 'zmiana warunków' : side === 'seller' ? 'chce kupować' : 'chce sprzedawać'}</h3>
       {!ends && (
         <p>
-          {sectorName(offer.terms.product)} {amount(offer.terms.weekly)} jedn. tygodniowo przez {offer.terms.weeks} tyg., pierwsza dostawa za {offer.terms.delay} tyg. · {priceText(offer.terms)} · przedpłata {percent(offer.terms.prepay)} · kara {percent(offer.terms.penalty)} · opłata za nieodebrane {percent(offer.terms.idleFee)}{offer.terms.reserved ? ' · rezerwacja mocy' : ''}{offer.binding ? ' · wiążąca' : ' · niewiążąca'} · ważna do końca tygodnia {offer.expires - 1}
+          {sectorName(offer.terms.product)} {amount(offer.terms.weekly)} jedn. tygodniowo przez {offer.terms.weeks} tyg., pierwsza dostawa za {offer.terms.delay} tyg. · {priceText(offer.terms)} · przedpłata {percent(offer.terms.prepay)}{offer.terms.credit ? ` · płatność po ${offer.terms.credit} tyg.` : ''} · kara {percent(offer.terms.penalty)} · opłata za nieodebrane {percent(offer.terms.idleFee)}{offer.terms.reserved ? ' · rezerwacja mocy' : ''}{offer.binding ? ' · wiążąca' : ' · niewiążąca'} · ważna do końca tygodnia {offer.expires - 1}
         </p>
       )}
       {!ends && <Preview seller={offer.seller} buyer={offer.buyer} side={side} terms={offer.terms} skip={offer.amends} />}
@@ -298,7 +313,7 @@ function Active() {
   const [shown, setShown] = useState('');
   const mine = knownContracts(rules, game).filter((k) => k.mine && k.open).map((k) => k.contract);
   const own = (id: string) => game.firms[id].controller === 'player';
-  const claims = game.contracts!.claims.filter((c) => own(c.debtor) || own(c.creditor));
+  const claims = game.contracts!.claims.filter((c) => own(c.debtor) || own(c.creditor) || c.creditor === 'player');
   const upcoming = mine.flatMap((c) => [0, 1, 2, 3].map((i) => ({ c, week: game.turn + i, qty: dueQty(c, game.turn + i) }))).filter((u) => u.qty > 0).sort((a, b) => a.week - b.week);
   const risky = mine.filter((c) => {
     const s = game.firms[c.seller];
@@ -316,7 +331,7 @@ function Active() {
                 {mine.map((c) => (
                   <tr key={c.id} data-testid="contract-row" className={shown === c.id ? 'me' : ''}>
                     <td><FirmLink firmId={c.seller} /> → <FirmLink firmId={c.buyer} /><span className="muted block">{c.id} · {sectorName(c.product)}{c.reserved ? ' · rezerwacja' : ''} · tyg. {c.start}–{c.end}</span></td>
-                    <td>{amount(c.weekly)} jedn.<span className="muted block">{priceText(c)}</span><span className="muted block">dziś {money(priceAt(c, game.prices))}</span></td>
+                    <td>{amount(c.weekly)} jedn.<span className="muted block">{priceText(c)}</span>{c.credit ? <span className="gold block">{paymentText(c)}</span> : null}<span className="muted block">dziś {money(priceAt(c, game.prices))}</span></td>
                     <td className="num">{amount(c.delivered)} z {amount(c.weekly * c.weeks)}{c.backlog > 0 && <span className="down block">zaległe {amount(c.backlog)}</span>}</td>
                     <td className="num">{money(c.billed)}<span className="muted block">gotówką {money(c.paid)}</span>{c.advance > 0 && <span className="muted block">przedpłata do rozliczenia {money(c.advance)}</span>}</td>
                     <td className={c.status === 'active' ? 'up' : 'down'}>{CONTRACT_STATUS[c.status]}</td>
@@ -340,12 +355,12 @@ function Active() {
         )}
       </Panel>
       <Panel title="Płatności, zwroty i kary" testId="contract-claims">
-        {claims.length === 0 ? <p className="muted">Nie ma kar ani niezwróconych przedpłat.</p> : (
+        {claims.length === 0 ? <p className="muted">Nie ma faktur, kar ani niezwróconych przedpłat.</p> : (
           <table>
             <thead><tr><th>Z umowy</th><th>Rodzaj</th><th>Płaci → dostaje</th><th>Kwota</th><th>Zapłacono</th><th>Od tyg.</th></tr></thead>
             <tbody>
               {claims.slice(-30).reverse().map((c) => (
-                <tr key={c.id} data-testid="claim-row"><td>{c.contractId}</td><td>{{ refund: 'zwrot przedpłaty', penalty: 'kara umowna', idle: 'opłata za nieodebrane' }[c.kind]}</td><td>{firmName(c.debtor)} → {firmName(c.creditor)}</td><td className="num">{money(c.amount)}</td><td className={`num ${claimDue(c) ? 'down' : 'up'}`}>{money(c.paid)}</td><td>{c.since}</td></tr>
+                <tr key={c.id} data-testid="claim-row"><td>{c.contractId}</td><td>{{ refund: 'zwrot przedpłaty', penalty: 'kara umowna', idle: 'opłata za nieodebrane', invoice: `faktura, termin t${c.due}` }[c.kind]}</td><td>{firmName(c.debtor)} → {partyLabel(c.creditor)}</td><td className="num">{money(c.amount)}</td><td className={`num ${claimDue(c) ? 'down' : 'up'}`}>{money(c.paid)}</td><td>{c.since}</td></tr>
               ))}
             </tbody>
           </table>
